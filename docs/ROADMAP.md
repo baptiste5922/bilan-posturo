@@ -1245,6 +1245,39 @@ gratuits.
 
 ### C6-T2 — Limitation des tentatives d'authentification
 
+> **État : livrée le 30 novembre 2026** sur la branche `c6-t2-limitation-auth`
+> (fusion dans `main` à faire) ; audit CONFORME au réaudit
+> (`docs/audits/C6-T2.md`), revue À LIVRER (`docs/revues/C6-T2.md`), CI verte
+> sur les sept travaux (run 45860882477). Contrat : `docs/contrats/C6-T2.md`.
+> Ne part au cabinet qu'avec C1-T4b. Au-delà de dix identifiants **présentés et
+> refusés**, chaque refus attend 0,5 s, puis 1, 2, plafonné à 3 s ; un
+> identifiant valide n'attend jamais et remet à zéro ; une requête sans
+> identifiants n'est pas comptée ; oubli après 5 min sans nouvel échec ;
+> `/sante` hors du mécanisme. `AUTH_REFUSEE` porte
+> `route= identifiants= echecs= attente=`, sans adresse. Dix mutations
+> rougissent (`docs/audits/C6-T2-mises-en-echec.md`). Effort réel : **M**.
+>
+> **Écart assumé au libellé (D1 du contrat).** Le compteur est **global au
+> processus**, pas « par source » : un dictionnaire indexé sur l'adresse serait
+> non borné, nourri par le client, et placerait une adresse en mémoire à côté de
+> `/etat`. Avec une seule tablette, un compteur global protège au moins autant.
+>
+> **Deux constats faibles de l'audit, ouverts, sans correction de code** (ils
+> découlent de D1, D2 et D5) :
+> - **n° 2 — ce n'est pas une borne de cadence.** Des connexions parallèles ne
+>   sont pas ralenties entre elles, et chaque succès légitime remet le compteur
+>   à zéro. La vraie borne reste PBKDF2. **Aucun dossier d'audit ne doit écrire
+>   « cadence limitée »** : écrire « chaque refus est retardé ».
+> - **n° 3 — l'activité de la tablette est observable.** Un adversaire sans
+>   identifiants qui maintient le compteur au-dessus du seuil voit ses refus
+>   revenir sans délai dès que la tablette s'authentifie : il apprend quand un
+>   bilan est en cours. Aucune donnée de santé ni aucun nom ne sort.
+>
+> Une tablette au mot de passe périmé franchit seule le seuil en une dizaine de
+> minutes (fenêtre glissante, relance toutes les 60 s) : ses refus reviennent
+> alors avec au plus 3 s de retard, sans perte de bilan (constat faible n° 1,
+> clos par un commentaire corrigé et un test).
+
 - **Effort :** S
 - **Process :** Complet — touche l'authentification.
 - **Dépendances :** aucune

@@ -21,7 +21,10 @@ dernière ligne (`OK` / `FAILED`).
   Le script **refuse une mutation sans effet** : chaque motif remplacé doit se
   trouver **exactement une fois**.
 - Commande jouée sur chaque arbre muté : `python3 -m unittest
-  tests.test_limitation_auth` (22 tests), puis la même sous `python3 -O` pour
+  tests.test_limitation_auth` (22 tests ; le 23ᵉ,
+  `test_u3_tablette_au_mot_de_passe_perime_franchit_seule_le_seuil`, ajouté
+  après audit, est éprouvé par ses propres mutations dans le réaudit de
+  `docs/audits/C6-T2.md`), puis la même sous `python3 -O` pour
   M1, M2, M6 et M10, celles qu'un `assert` nu aurait laissées passer. Le script
   de la série est resté hors du dépôt (scratchpad de la session).
 

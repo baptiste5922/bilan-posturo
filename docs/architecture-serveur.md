@@ -1,6 +1,6 @@
 # Carte des deux gros fichiers du serveur
 
-> **Objet.** Dire **où regarder** dans `serveur/serveur.py` (~3 060 l.) et
+> **Objet.** Dire **où regarder** dans `serveur/serveur.py` (~3 200 l.) et
 > `serveur/maj.py` (~2 600 l.) : ce que fait chaque section, quel état elle
 > partage avec les autres, et quelles gardes de tests la couvrent.
 >
@@ -114,7 +114,11 @@ sous-bannière `# --- Protection du dossier réservé ---` : la lecture des
 droits Windows (SDDL, `icacls`, SID). Ce bloc est **partagé avec `maj.py`**,
 qui en importe quatre fonctions.
 
-**Serveur.** Les deux classes, et rien d'autre. `ServeurBilan` porte l'écoute
+**Serveur.** Une sous-bannière, puis les deux classes. La sous-bannière
+« Limitation des tentatives d'authentification » (C6-T2) porte `_verrou_auth`,
+les deux globales du compteur et les quatre fonctions que `authentifie` appelle ;
+`attendre` y est le seul site de sommeil du chemin d'authentification, et les
+gardes G1 et G2 de `tests/test_limitation_auth.py` l'exigent. `ServeurBilan` porte l'écoute
 (double pile IPv6, `SO_REUSEADDR` conditionné à `os.name`, `server_bind` qui
 saute `getfqdn()`) et surtout `finish_request`, où la négociation TLS a lieu
 **dans le fil de la connexion**, bornée par `DELAI_NEGOCIATION_TLS_SECONDES`

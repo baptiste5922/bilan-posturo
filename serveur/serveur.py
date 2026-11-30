@@ -304,10 +304,10 @@ ATTENTE_AUTH_MAX_SECONDES = 3.0
 # chaque échec) et la file d'attente de la tablette retente une fois par minute
 # (RELANCE_FILE) : une tablette dont le mot de passe est périmé n'est jamais
 # oubliée entre deux relances, et franchit seule le seuil au bout d'une dizaine
-# de minutes. Ses refus reviennent
-# alors avec au plus ATTENTE_AUTH_MAX_SECONDES de retard, très au-dessous de
-# DELAI_DEPOT (script.js) : la file ne prend pas ce 401 pour une panne et aucun
-# bilan n'est perdu. Le bon mot de passe passe sans délai et remet tout à zéro.
+# de minutes. Ses refus reviennent alors avec au plus ATTENTE_AUTH_MAX_SECONDES
+# de retard, très au-dessous de DELAI_DEPOT (script.js) : la file ne prend pas ce
+# 401 pour une panne et aucun bilan n'est perdu. Le bon mot de passe passe sans
+# délai et remet tout à zéro.
 FENETRE_ECHECS_AUTH_SECONDES = 300
 # Reprises d'une écriture atomique dont le remplacement est refusé : sous Windows,
 # CPython ouvre ses fichiers sans FILE_SHARE_DELETE, et un os.replace sur un

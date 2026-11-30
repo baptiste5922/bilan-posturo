@@ -181,7 +181,12 @@ without a valid certificate: no silent fallback to plain HTTP.
 **Authentication** — HTTP Basic over TLS. The password is checked by
 constant-time comparison over bytes. Both checks (username and password) always
 run, with no short-circuit that would reveal through response timing whether
-the username exists.
+the username exists. After ten rejected credentials, each further rejection is
+delayed (0.5 s, doubling, capped at 3 s); valid credentials are never delayed
+and reset the count, and a request without credentials is never counted. The
+count is global and kept in memory only, forgotten after five minutes without a
+new failure. Rejections are logged in `technique.log` as an aggregate count,
+with no address.
 
 **Exposed surface** — two independent barriers. The web root is
 `formulaire/`, which contains nothing but the form itself: `config.json`, the
@@ -220,8 +225,10 @@ header is a plain `bilan-posturo`, with no Python version.
 ### Known limitations
 
 This system is designed for a trusted local network, on a single workstation.
-It is not suitable for exposure to the internet: no rate limiting on attempts,
-no encryption at rest for the delivered PDFs.
+It is not suitable for exposure to the internet: the delay on rejected
+credentials slows each rejection but does not bound the rate of attempts
+(parallel connections are not throttled; PBKDF2 remains the real cost), and
+there is no encryption at rest for the delivered PDFs.
 
 The delivery queue only makes progress while the form is open in the browser:
 queued assessments survive a closed tab, but retries resume when the page is
