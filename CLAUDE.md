@@ -5,10 +5,10 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 25 novembre 2026, par `/cloture-projet`
+**Dernière mise à jour :** 1er décembre 2026, par `/cloture-projet`
 **Version :** V1 en production au cabinet ; `main` porte la 1.1.0
 (`formulaire/version.json`), sous **BUSL 1.1** depuis le 14 octobre 2026
-**Jalon en cours :** V2 — 26 tâches livrées, C1-T5 et C9-T2 fusionnées en
+**Jalon en cours :** V2 — 27 tâches livrées, C1-T5 et C9-T2 fusionnées en
 attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 **`d43350a` (26 août)**, étiquette `production-cabinet-01`, fiche
 `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
@@ -29,7 +29,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 
 | Composant | Rôle |
 |---|---|
-| `serveur/serveur.py` (~3 030 l.) | HTTPS, dépôt, authentification, `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, arrêt concerté |
+| `serveur/serveur.py` (~3 200 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, arrêt concerté |
 | `serveur/maj.py` (~2 550 l.) | Client de mise à jour (C5-T2) : télécharge, vérifie, applique la nuit, revient en arrière ; tâche `BilanPosturo-MiseAJour` ; **désactivé** sans adresse de publication |
 | `serveur/generer_autorite.py` | Autorité de certification locale + certificat serveur |
 | `formulaire/script.js` | PDF, stylet, brouillon, dépôt, file d'attente, tokens de couleur |
@@ -44,7 +44,8 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 | `serveur/paquet_signe.py`, `signature_ed25519.py`, `outils/signer-paquet.py` | Paquet signé (C5-T1) : vérification Ed25519 en Python pur au cabinet, signature par `cryptography` chez l'éditeur ; fiche `docs/cle-publication.md` |
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
-| `tests/` | 1 130 tests Python + 16 suites Node |
+| `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
+| `tests/` | 1 153 tests Python + 16 suites Node |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -93,7 +94,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C3 | Adressage, certificat et installateur | T1, **T3a livrés** (T3a : VM Windows à faire) ; T2, T3, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4 **livrés** ; T5 **sortie de la V2** ; T6 |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T4, T5, T6, T7, T8 (négociation TLS bornée) livrés** ; T1, T2, T3 |
+| C6 | Durcissement de sécurité | **T2 (refus temporisés), T4 à T8 livrés** ; T1, T3 |
 | C7 | Filet de tests | **T1, T5 livrés** ; T2, T3, T4, T6 |
 | C8 | Mécanisme de licence d'abonnement | à faire (grâce de 30 j puis export bloqué : décidé) |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
@@ -139,8 +140,8 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 130 Python (23 sautés sur le Mac) et 16 suites Node, tous verts
-au 18 novembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 153 Python (23 sautés sur le Mac) et 16 suites Node, tous verts
+au 30 novembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : les lancer en arrière-plan, sortie dans un fichier.
 
@@ -169,6 +170,8 @@ rejouer A5 de C6-T5 sur la liste réelle des fichiers de son formulaire.
 
 ## Dernières sessions
 
+- [2026-12-01 — Un mot de passe faux coûte du temps, jamais un bilan](docs/resumes/2026-12-01-limitation-authentification.md) :
+  C6-T2 livrée ; audit CONFORME au réaudit ; deux faibles versés dans la ROADMAP.
 - [2026-11-25 — Un client de mise à jour, et un serveur qu'une connexion muette ne fige plus](docs/resumes/2026-11-25-client-de-mise-a-jour.md) :
   C5-T2a, C5-T2b, C6-T8 livrées ; audits CONFORMES ; C5-T2 attend la VM.
 - [2026-11-09 — Un paquet de mise à jour que le cabinet sait authentifier](docs/resumes/2026-11-09-paquet-signe.md) :
@@ -177,8 +180,6 @@ rejouer A5 de C6-T5 sur la liste réelle des fichiers de son formulaire.
   C6-T5 livrée ; audit CONFORME au premier passage.
 - [2026-11-07 (2) — Un serveur qui refuse de démarrer sur une racine web dangereuse](docs/resumes/2026-11-07-racine-web-refusee.md) :
   C6-T7 livrée ; audit CONFORME au réaudit.
-- [2026-11-07 — L'atelier de composition, et un serveur qui ne suit plus les liens](docs/resumes/2026-11-07-atelier-et-liens-servis.md) :
-  C9-T2 fusionnée (mesure à faire) ; C6-T6 livrée ; C6-T7 ouverte.
 
 ## Comment on travaille ici
 

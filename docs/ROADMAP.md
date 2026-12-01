@@ -1245,10 +1245,10 @@ gratuits.
 
 ### C6-T2 — Limitation des tentatives d'authentification
 
-> **État : livrée le 30 novembre 2026** sur la branche `c6-t2-limitation-auth`
-> (fusion dans `main` à faire) ; audit CONFORME au réaudit
-> (`docs/audits/C6-T2.md`), revue À LIVRER (`docs/revues/C6-T2.md`), CI verte
-> sur les sept travaux (run 45860882477). Contrat : `docs/contrats/C6-T2.md`.
+> **État : livrée le 30 novembre 2026** sur `main` (`cd88478`) ; audit CONFORME
+> au réaudit (`docs/audits/C6-T2.md`), revue À LIVRER (`docs/revues/C6-T2.md`),
+> CI verte sur les sept travaux (branche : run 45860882477 ; `main` : run
+> 46402291809). Contrat : `docs/contrats/C6-T2.md`.
 > Ne part au cabinet qu'avec C1-T4b. Au-delà de dix identifiants **présentés et
 > refusés**, chaque refus attend 0,5 s, puis 1, 2, plafonné à 3 s ; un
 > identifiant valide n'attend jamais et remet à zéro ; une requête sans
