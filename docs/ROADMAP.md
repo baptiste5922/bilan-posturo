@@ -1294,7 +1294,8 @@ gratuits.
 - **Effort :** S
 - **Process :** Allégé + audit — validation des données relues.
 - **Dépendances :** aucune
-- **Périmètre :** `formulaire/script.js` (`restaurerBilan`, ligne 845)
+- **Périmètre :** `formulaire/script.js` (`proposerBrouillon` et `restaurerBilan`, relevés à
+  `e1f1576` en `:1367` et `:1317` ; la mention « ligne 845 » était périmée)
 - **Travail :** contrôler la forme de ce qui sort de `localStorage` avant de le
   réinjecter dans le DOM. Le brouillon est écrit par le site lui-même, mais il
   est modifiable depuis la console et sa structure survit aux changements de
