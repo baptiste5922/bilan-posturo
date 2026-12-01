@@ -1577,6 +1577,21 @@ gratuits.
 
 ### C6-T9 — La sauvegarde automatique n'efface plus un brouillon proposé
 
+> **État : livrée le 1er décembre 2026** sur `main` ; audit CONFORME
+> (`docs/audits/C6-T9.md`), revue À LIVRER (`docs/revues/C6-T9.md`), CI verte sur
+> les sept travaux (run 46657269532). Contrat : `docs/contrats/C6-T9.md`. Ne part
+> au cabinet qu'avec C1-T4b. Un drapeau `brouillonPropose`, posé quand la barre
+> s'affiche, empêche un formulaire **vide** d'effacer le brouillon proposé : le
+> filet de 15 s, un `change` sur formulaire vierge, une case cochée puis décochée
+> et un « Restaurer » sans correspondance l'effaçaient (quatre chemins mesurés).
+> Une saisie réelle reste écrite ; « Ignorer », « Nouveau bilan » confirmé et un
+> « Restaurer » qui applique quelque chose lèvent la protection. Rien de visible
+> ne change. Constat Chrome à 20 s sur les deux pages, preuve au pixel
+> (`docs/references-visuelles/CONSTAT-2026-12-01-C6-T9.md`), dix mutations dont
+> trois de sévérité excessive (`docs/audits/C6-T9-mises-en-echec.md`). Effort
+> réel : **M**. **À rejouer à la visite C1-T4b :** veille réelle de la tablette
+> et onglet déchargé.
+>
 > **Ouverte le 1er décembre 2026**, par le contrat de C6-T3 (§4, hors
 > périmètre) et confirmée par son audit. Défaut **antérieur**, présent en
 > production sur `d43350a`.
@@ -1600,6 +1615,37 @@ gratuits.
   rechargement simulé ; « Ignorer » l'efface toujours ; test Node mis en échec
   par mutation ; preuve au pixel de `index-v1.html` (la fiche de secours charge
   `script.js`).
+
+### C6-T10 — Ni une saisie ni « Ignorer » ne font perdre un bilan pendant qu'un brouillon est proposé
+
+> **Ouverte le 1er décembre 2026**, par le contrat, l'audit et la revue de C6-T9.
+> Défauts **antérieurs**, présents en production sur `d43350a`, non aggravés par
+> C6-T9. Tâche candidate : à cadrer si la visite C1-T4b ou l'usage les montrent
+> réels.
+
+- **Effort :** S à M
+- **Process :** Allégé + audit — touche à la conservation d'un bilan en cours.
+- **Dépendances :** C6-T9 (livrée)
+- **Périmètre :** `formulaire/script.js` (`sauvegarder`, `proposerBrouillon`)
+- **Constats :**
+  - **Une saisie écrase le brouillon proposé.** Si la praticienne saisit avant
+    de trancher, l'ancien brouillon n'existe plus qu'en mémoire (la barre) et
+    disparaît au rechargement (C6-T9, D3).
+  - **« Ignorer » après une saisie efface la saisie en cours**, et non l'ancien
+    brouillon déjà remplacé dans le stockage (revue de C6-T9, mineur) ; au plus
+    15 s de saisie perdues, jusqu'au filet suivant.
+  - **« Restaurer » lève la protection dès qu'une clé correspond**, même vide :
+    un brouillon dont le contenu tient sous des clés absentes de la page annonce
+    « Bilan restauré. » puis s'efface au filet (audit de C6-T9, faible ; chemin
+    quasi inexistant tant que les clés sont gelées).
+  - **Plusieurs onglets** : un onglet ouvert avant le brouillon, formulaire vide,
+    efface la clé à chaque filet (audit de C6-T9, observation).
+- **Piste :** garder le brouillon proposé sous une **seconde clé** tant qu'il n'est
+  pas tranché, ne lever la protection de « Restaurer » que si le formulaire est
+  devenu non vide, et faire porter « Ignorer » sur la seconde clé.
+- **Critères d'acceptation :** aucun des quatre chemins ne perd de contenu sans
+  geste explicite ; clés et format écrits inchangés ; test Node mis en échec par
+  mutation ; preuve au pixel des deux pages.
 
 ---
 
