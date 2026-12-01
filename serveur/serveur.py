@@ -367,8 +367,10 @@ _POLITIQUE_NAVIGATION = (
 #              capture (Sn, appelée par Mn). Le hachage est celui de ce texte
 #              exact, dérivé de lib/html2canvas.min.js par un test : une montée
 #              de version de la bibliothèque le fait rougir ;
-#   data:    — l'image data:image/svg+xml que html2canvas charge pour détecter
-#              SUPPORT_SVG_DRAWING, à chaque image mise en cache.
+#   data:    — deux images que html2canvas charge de lui-même : le SVG de la
+#              détection SUPPORT_SVG_DRAWING (à chaque image mise en cache) et
+#              le GIF d'un pixel de sa mesure de ligne de base des polices (à
+#              chaque mesure de texte).
 # Ni 'unsafe-inline', ni 'unsafe-eval' : aucune bibliothèque n'évalue de code.
 POLITIQUE_CONTENU_FORMULAIRE = (
     "default-src 'self'; script-src 'self'; "

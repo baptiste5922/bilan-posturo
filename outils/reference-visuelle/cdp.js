@@ -1,8 +1,9 @@
 // Pilotage de Chrome par le protocole de débogage, sans aucune dépendance.
 // Node 24 expose WebSocket en global : il n'y a rien à installer.
 //
-// Lance Chrome, ouvre un canal sur l'onglet, et rend un objet avec deux
-// fonctions : `cmd(methode, params)` et `attendre(evenement)`.
+// Lance Chrome, ouvre un canal sur l'onglet, et rend un objet avec, entre
+// autres, `cmd(methode, params)`, `attendre(evenement)` (une seule fois) et
+// `ecouter(evenement, rappel)` (en permanence, rend la fonction qui désabonne).
 
 const { spawn } = require("child_process");
 const fs = require("fs");
@@ -105,6 +106,11 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
     let compteur = 0;
     const attentes = new Map();
     const guetteurs = [];
+    // Abonnements permanents (C6-T1) : contrairement aux guetteurs, qui ne
+    // servent qu'une fois, ceux-ci voient chaque évènement jusqu'à ce qu'on les
+    // retire. Les violations de politique de contenu arrivent en nombre, et
+    // l'essai doit toutes les compter.
+    const ecouteurs = [];
 
     ws.addEventListener("message", (message) => {
         const donnees = JSON.parse(message.data);
@@ -121,6 +127,10 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
                 guetteurs.splice(i, 1);
             }
         }
+        // Copie : un rappel peut se désabonner pendant la distribution.
+        ecouteurs.slice().forEach((e) => {
+            if (e.nom === donnees.method) e.rappel(donnees.params);
+        });
     });
 
     function cmd(methode, params = {}) {
@@ -154,6 +164,20 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
         });
     }
 
+    /**
+     * S'abonne à un évènement du protocole, pour tous ses passages. Rend la
+     * fonction qui désabonne. Les évènements d'un domaine (Log, Audits) ne
+     * partent qu'après son `enable`, que l'appelant doit envoyer.
+     */
+    function ecouter(nom, rappel) {
+        const abonnement = { nom, rappel };
+        ecouteurs.push(abonnement);
+        return () => {
+            const rang = ecouteurs.indexOf(abonnement);
+            if (rang !== -1) ecouteurs.splice(rang, 1);
+        };
+    }
+
     /** Évalue une expression dans la page et rend sa valeur. */
     async function evaluer(expression) {
         const r = await cmd("Runtime.evaluate", {
@@ -180,7 +204,7 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
         try { processus.kill(); } catch (e) {}
     }
 
-    return { cmd, attendre, evaluer, aller, fermer, pause,
+    return { cmd, attendre, ecouter, evaluer, aller, fermer, pause,
              navigateur: version["User-Agent"], profil };
 }
 
