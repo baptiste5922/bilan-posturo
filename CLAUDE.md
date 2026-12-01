@@ -8,7 +8,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Dernière mise à jour :** 1er décembre 2026, par `/cloture-projet`
 **Version :** V1 en production au cabinet ; `main` porte la 1.1.0
 (`formulaire/version.json`), sous **BUSL 1.1** depuis le 14 octobre 2026
-**Jalon en cours :** V2 — 27 tâches livrées, C1-T5 et C9-T2 fusionnées en
+**Jalon en cours :** V2 — 29 tâches livrées, C1-T5 et C9-T2 fusionnées en
 attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 **`d43350a` (26 août)**, étiquette `production-cabinet-01`, fiche
 `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
@@ -45,7 +45,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 153 tests Python + 16 suites Node |
+| `tests/` | 1 180 tests Python + 17 suites Node |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -94,7 +94,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C3 | Adressage, certificat et installateur | T1, **T3a livrés** (T3a : VM Windows à faire) ; T2, T3, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4 **livrés** ; T5 **sortie de la V2** ; T6 |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T2 (refus temporisés), T4 à T8 livrés** ; T1, T3 |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3 (brouillon relu), T4 à T8 livrés** ; T9 ouverte |
 | C7 | Filet de tests | **T1, T5 livrés** ; T2, T3, T4, T6 |
 | C8 | Mécanisme de licence d'abonnement | à faire (grâce de 30 j puis export bloqué : décidé) |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
@@ -140,8 +140,8 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 153 Python (23 sautés sur le Mac) et 16 suites Node, tous verts
-au 30 novembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 180 Python (23 sautés sur le Mac) et 17 suites Node, tous verts
+au 1er décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : les lancer en arrière-plan, sortie dans un fichier.
 
@@ -170,6 +170,8 @@ rejouer A5 de C6-T5 sur la liste réelle des fichiers de son formulaire.
 
 ## Dernières sessions
 
+- [2026-12-01 (2) — Un brouillon relu ne casse plus rien, et chaque réponse porte sa politique](docs/resumes/2026-12-01-brouillon-et-politique-de-contenu.md) :
+  C6-T3 et C6-T1 livrées ; audits CONFORMES ; C6-T9 ouverte.
 - [2026-12-01 — Un mot de passe faux coûte du temps, jamais un bilan](docs/resumes/2026-12-01-limitation-authentification.md) :
   C6-T2 livrée ; audit CONFORME au réaudit ; deux faibles versés dans la ROADMAP.
 - [2026-11-25 — Un client de mise à jour, et un serveur qu'une connexion muette ne fige plus](docs/resumes/2026-11-25-client-de-mise-a-jour.md) :
@@ -178,8 +180,6 @@ rejouer A5 de C6-T5 sur la liste réelle des fichiers de son formulaire.
   C5-T1 livrée ; audit CONFORME au réaudit.
 - [2026-11-08 — Plus de silence sur une requête malformée, et un en-tête `Server` muet](docs/resumes/2026-11-08-requetes-malformees.md) :
   C6-T5 livrée ; audit CONFORME au premier passage.
-- [2026-11-07 (2) — Un serveur qui refuse de démarrer sur une racine web dangereuse](docs/resumes/2026-11-07-racine-web-refusee.md) :
-  C6-T7 livrée ; audit CONFORME au réaudit.
 
 ## Comment on travaille ici
 
@@ -274,8 +274,8 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   `DEMARRAGE` est un préfixe de `DEMARRAGE_REFUSE` (`verdict_certificat`).
 - **`python3 -O` lancé par `(… &)` d'un shell non interactif ignore SIGINT** :
   `test_arret_journalise` y échoue toujours. Jouer `-O` au premier plan.
-- **La fiche de secours charge `script.js`.** Toute modification de ce fichier
-  doit prouver que le PDF de `index-v1.html` reste identique au pixel.
+- **La fiche de secours charge `script.js`** : y toucher impose son PDF identique au
+  pixel. Sa CSP est de navigation seule tant que son `onclick` vit (C6-T1, D1).
 - **Un export n'est pas déterministe sous `serveur.py`** : comparer des
   ensembles d'exports, jamais un contre un. **G4 lit le SHA `d43350a`**, pas
   l'étiquette `production-cabinet-01`, qui bouge à chaque installation.
@@ -283,8 +283,8 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   elle est gardée par `tests/test_confidentialite_prospect.py` : fichiers,
   messages de commit, noms de référence et **tout blob de la plage** — sur le
   seul poste qui détient la fiche. Restent hors garde : messages d'étiquettes
-  annotées, image commitée en binaire. Elle mord aussi sur du vocabulaire
-  médical ordinaire : reformuler, et **effacer le brouillon refusé** du bloc-notes.
+  annotées, image commitée en binaire. Elle mord sur du vocabulaire ordinaire,
+  statistique compris : la jouer **avant** de commiter, jamais derrière `| tail`.
 
 ## Fichiers à ne jamais toucher
 
