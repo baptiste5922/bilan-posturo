@@ -1230,7 +1230,34 @@ gratuits.
 
 ### C6-T1 — Politique de sécurité de contenu
 
-- **Effort :** S
+> **État : livrée le 1er décembre 2026** sur `main` ; audit CONFORME après levée
+> de sa réserve CI (`docs/audits/C6-T1.md`), revue À LIVRER
+> (`docs/revues/C6-T1.md`), CI verte sur les sept travaux (run 46638087741).
+> Contrat : `docs/contrats/C6-T1.md`. Ne part au cabinet qu'avec C1-T4b.
+> Chaque réponse porte **une** CSP, émise par `end_headers` seul, fermée par
+> défaut : le formulaire reçoit `default-src 'self'` sans `unsafe-inline`, avec
+> le seul hachage du `<style>` de html2canvas (recalculé depuis la bibliothèque
+> par P8) et `data:` en `img-src` (détection SVG et mesure des polices) ; la
+> fiche de secours, dont l'`onclick` gelé demeure, reçoit une politique de
+> navigation seule (D1), pour qu'une politique fautive du formulaire ne la
+> désactive jamais ; `/etat` garde `style-src 'unsafe-inline'` sous
+> `default-src 'none'` ; tout le reste, `default-src 'none'`. Chrome 158 :
+> 0 violation sur les deux pages, MC1 à MC3 vues ; preuve au pixel des deux
+> pages (`docs/references-visuelles/CONSTAT-2026-12-01-C6-T1.md`) ; treize
+> mutations rougissent (`docs/audits/C6-T1-mises-en-echec.md`). Effort réel : **M**.
+>
+> **À mesurer à la visite C1-T4b :** un export depuis `index.html` **et** un
+> depuis le favori « Formulaire — secours V1 », sur la tablette, avec ce
+> serveur. C'est la seule mesure dans le navigateur réel du cabinet, qui n'est
+> documenté nulle part. Une violation y coûterait une ligne de console, jamais
+> un export : le PDF est déposé même sans le hachage ni `data:` (revue).
+>
+> **À retirer après C1-T4b** (audit, observation 6) : la fiche de secours
+> partage l'origine du formulaire sans `script-src`. Aucun chemin d'injection
+> aujourd'hui ; le jour où son `onclick` disparaîtra (P12 le dira), lui donner
+> la politique du formulaire.
+
+- **Effort :** S (réel : M)
 - **Process :** Allégé + audit — la politique elle-même est l'objet de l'audit ; le contrat serait une paraphrase.
 - **Dépendances :** C1-T2 (le style inline doit avoir disparu)
 - **Périmètre :** `serveur/serveur.py` (`end_headers`, aujourd'hui à la ligne

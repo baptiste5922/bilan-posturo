@@ -60,7 +60,7 @@ function pdfDans(dossier) {
 }
 
 /**
- * Le sonde : deux compteurs, et le détail de chaque violation vue. `remettre`
+ * La sonde : deux compteurs, et le détail de chaque violation vue. `remettre`
  * repart de zéro, pour que chaque phase ait ses propres nombres.
  */
 function creerSonde(chrome) {

@@ -222,6 +222,20 @@ to the log.
 no-referrer`, `Cache-Control: no-store`, `X-Frame-Options: DENY`. The `Server`
 header is a plain `bilan-posturo`, with no Python version.
 
+**Content-Security-Policy** — every response carries exactly one, chosen
+closed by default. The form and its files get a strict policy:
+`default-src 'self'`, no `unsafe-inline` and no `unsafe-eval`; the only
+exceptions are the hash of the one `<style>` that html2canvas inserts during
+capture, and `data:` images, which html2canvas uses to probe SVG support and
+measure fonts. The backup form `index-v1.html`, frozen byte for byte, still
+starts its export from an inline `onclick`: it gets a navigation-only policy
+(`object-src`, `base-uri`, `form-action`, `frame-ancestors`), so that a faulty
+form policy can never take the backup down with it. The `/etat` page keeps
+`style-src 'unsafe-inline'` under `default-src 'none'`: no script can run
+there. Everything else — `/sante`, `/cabinet`, `/depot`, 401 and error
+responses — gets `default-src 'none'`. No `report-uri`: nothing is sent
+anywhere.
+
 ### Known limitations
 
 This system is designed for a trusted local network, on a single workstation.
