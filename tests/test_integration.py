@@ -941,9 +941,17 @@ class ServeurEnMarche(unittest.TestCase):
             self.assertNotIn(champ, etat)
 
     def test_etat_html(self):
-        entetes, page = self.etat_html()
+        # La liste des en-têtes, pas le dictionnaire : un dictionnaire ne garde
+        # que le dernier et laisserait passer une seconde politique, que le
+        # navigateur appliquerait en plus de la première (C6-T1, M4).
+        statut, retour, corps = self.requete("GET", "/etat")
+        self.assertEqual(statut, 200)
+        page = corps.decode("utf-8")
+        entetes = {c.lower(): v for c, v in retour}
         self.assertEqual(entetes["content-type"], "text/html; charset=utf-8")
-        self.assertIn("default-src 'none'", entetes["content-security-policy"])
+        politiques = [v for c, v in retour if c.lower() == "content-security-policy"]
+        self.assertEqual(politiques, [serveur.POLITIQUE_CONTENU_ETAT])
+        self.assertIn("default-src 'none'", politiques[0])
         self.assertNotIn("<script", page.lower())
         self.assertIn('<html lang="fr">', page)
         version = serveur.lire_version(

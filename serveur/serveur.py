@@ -348,6 +348,69 @@ DEMARRE_MONOTONIC = None      # time.monotonic() du démarrage, posé dans demar
 # pas FORMULAIRE) — inatteignable même maintenant que l'extension est servie.
 EXTENSIONS_SERVIES = {".html", ".css", ".js", ".json", ".png", ".jpg", ".jpeg", ".svg", ".ico"}
 
+# Politiques de sécurité de contenu (C6-T1). Quatre valeurs fixes, jamais
+# composées à l'exécution ; `Gestionnaire.end_headers` en écrit une, et une
+# seule, sur toute réponse. Elles sont la seconde barrière du formulaire : si
+# une valeur de schéma, d'identité ou de brouillon atteignait un jour le DOM
+# comme du HTML, aucun script injecté ne s'exécuterait. Aucune n'a de
+# `report-uri` : un rapport de violation porte l'adresse de la page, et rien
+# ne doit sortir du cabinet (D6). Chacune ferme la navigation de la même façon
+# (`frame-ancestors` double `X-Frame-Options`, gardé pour les vieux navigateurs).
+_POLITIQUE_NAVIGATION = (
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+# Le formulaire (index.html et toutes ses ressources). Chaque source permise
+# est exigée par un code précis, et prouvée nécessaire par une mutation dans
+# Chrome (constat C6-T1) :
+#   'self'   — scripts, feuille de style, images et fetch sont tous relatifs ;
+#   sha256   — le <style> que html2canvas insère dans le clone à CHAQUE
+#              capture (Sn, appelée par Mn). Le hachage est celui de ce texte
+#              exact, dérivé de lib/html2canvas.min.js par un test : une montée
+#              de version de la bibliothèque le fait rougir ;
+#   data:    — l'image data:image/svg+xml que html2canvas charge pour détecter
+#              SUPPORT_SVG_DRAWING, à chaque image mise en cache.
+# Ni 'unsafe-inline', ni 'unsafe-eval' : aucune bibliothèque n'évalue de code.
+POLITIQUE_CONTENU_FORMULAIRE = (
+    "default-src 'self'; script-src 'self'; "
+    "style-src 'self' 'sha256-UP0QZg7irvSMvOBz9mH2PIIE28+57UiavRfeVea0l3g='; "
+    "img-src 'self' data:; object-src 'none'; " + _POLITIQUE_NAVIGATION)
+
+# La fiche de secours index-v1.html : elle porte un onclick en ligne, que toute
+# politique de script refuserait. Elle ne reçoit donc que des directives de
+# navigation, qui ne peuvent empêcher ni un script, ni un style, ni une image,
+# ni un fetch. C'est ce qui la rend indépendante de la politique du formulaire :
+# une politique fautive ne lui retire pas son export, le jour où elle sert (D1).
+POLITIQUE_CONTENU_SECOURS = "object-src 'none'; " + _POLITIQUE_NAVIGATION
+
+# La page /etat en HTML : un bloc <style> en ligne, aucun script. Ses valeurs
+# passent toutes par html.escape.
+POLITIQUE_CONTENU_ETAT = (
+    "default-src 'none'; style-src 'unsafe-inline'; " + _POLITIQUE_NAVIGATION)
+
+# Tout le reste : 401, /sante, /cabinet, /depot, /etat en JSON, les refus
+# d'autorise_lecture, 405 et 501. C'est la valeur par défaut : une route qui
+# servirait demain du HTML sans choisir sa politique casse visiblement en
+# développement, sans ouvrir de faille. Elle ne dit rien de la version de
+# html2canvas, que le hachage de la politique du formulaire désigne.
+POLITIQUE_CONTENU_FERMEE = (
+    "default-src 'none'; " + _POLITIQUE_NAVIGATION)
+
+
+def est_fiche_de_secours(fichier, racine=FORMULAIRE):
+    """Vrai si `fichier`, celui que send_head ouvrira, est la fiche de secours.
+
+    La comparaison porte sur le fichier résolu, jamais sur la chaîne demandée :
+    `/./index-v1.html` et `/index-v1.html?x=1` désignent la même fiche (D4).
+    Un doute (casse sur un système de fichiers insensible à la casse que
+    normcase ne connaît pas) rend faux, donc la politique du formulaire : c'est
+    l'erreur dans le bon sens pour la sécurité, et elle ne touche pas le
+    favori, qui porte l'adresse exacte.
+    """
+    def forme(chemin):
+        return os.path.normcase(os.path.normpath(chemin))
+
+    return forme(fichier) == forme(os.path.join(racine, "index-v1.html"))
+
 # Logo du cabinet (C2-T2). PNG et JPEG seulement : le SVG est un contenu actif
 # et html2canvas le rend mal, l'ICO n'est pas un logo. Un sous-ensemble de
 # EXTENSIONS_SERVIES, jamais un élargissement du filtre : le logo est servi par
@@ -2523,6 +2586,10 @@ class Gestionnaire(SimpleHTTPRequestHandler):
     # Le logo validé au démarrage (C2-T2), seul chemin que /cabinet rend. Vide
     # par défaut : sans demarrer(), aucun logo n'est proposé (échoue fermé).
     logo = ""
+    # La politique de sécurité de contenu de la réponse en cours (C6-T1). Fermée
+    # par défaut, élargie seulement par autorise_lecture et repondre_etat ; seul
+    # end_headers l'écrit.
+    politique_contenu = POLITIQUE_CONTENU_FERMEE
     # L'en-tête Server (C6-T5, D1) : le nom du produit, sans numéro. Celui de la
     # bibliothèque donnait la version exacte de Python à qui scanne le port,
     # /sante et la 401 comprises, sans qu'il ait à s'authentifier.
@@ -2556,6 +2623,11 @@ class Gestionnaire(SimpleHTTPRequestHandler):
         self._auth_motif = "absents"
         self._auth_echecs = 0
         self._auth_attente = 0.0
+        # Même raison pour la politique de contenu (C6-T1) : le serveur ferme
+        # chaque connexion après une requête, mais un passage à HTTP/1.1 ne
+        # doit pas faire hériter une réponse de la politique d'une autre, ni une
+        # 401 de celle du formulaire.
+        self.politique_contenu = POLITIQUE_CONTENU_FERMEE
         super().handle_one_request()
 
     def log_request(self, code="-", size="-"):
@@ -2676,6 +2748,9 @@ class Gestionnaire(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
+        # Le seul endroit qui écrit la politique : un second appel en ferait deux
+        # en-têtes, que le navigateur appliquerait ensemble (C6-T1, D3).
+        self.send_header("Content-Security-Policy", self.politique_contenu)
         super().end_headers()
 
     # --- GET ---------------------------------------------------------------
@@ -2729,6 +2804,12 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
             return False
 
+        # Le choix se fait ici, après l'authentification, le filtre d'extension
+        # et le confinement : un refus garde la politique fermée. Il porte sur
+        # le fichier résolu, pas sur le chemin demandé (D4).
+        self.politique_contenu = (
+            POLITIQUE_CONTENU_SECOURS if est_fiche_de_secours(fichier)
+            else POLITIQUE_CONTENU_FORMULAIRE)
         self.path = chemin
         return True
 
@@ -2766,6 +2847,16 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             return
         if self.autorise_lecture():
             super().do_HEAD()
+
+    def send_error(self, code, message=None, explain=None):
+        # Toute réponse d'erreur retombe sur la politique fermée (C6-T1). Les
+        # refus d'autorise_lecture la gardent déjà, mais un fichier ABSENT n'est
+        # constaté qu'à l'ouverture, dans send_head, donc après que
+        # autorise_lecture a choisi la politique du formulaire : sans cette
+        # remise, un 404 la porterait, et l'écart entre « absent » et « refusé »
+        # se lirait dans l'en-tête (C6-T5 veut les deux indiscernables).
+        self.politique_contenu = POLITIQUE_CONTENU_FERMEE
+        super().send_error(code, message, explain)
 
     def send_head(self):
         # Filet (C6-T5, D6), qui double confiner_fichier_servi : la
@@ -2872,8 +2963,8 @@ class Gestionnaire(SimpleHTTPRequestHandler):
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", type_contenu)
         if type_contenu.startswith("text/html"):
-            self.send_header("Content-Security-Policy",
-                             "default-src 'none'; style-src 'unsafe-inline'")
+            # end_headers() l'écrit : la page embarque un bloc <style>.
+            self.politique_contenu = POLITIQUE_CONTENU_ETAT
         self.send_header("Content-Length", str(len(corps)))
         # Pas de Cache-Control ici : end_headers() l'émet déjà.
         self.end_headers()
