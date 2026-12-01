@@ -1,7 +1,8 @@
 # C6-T3 — journal des mises en échec
 
 **Date :** 1er décembre 2026
-**Branche :** `c6-t3-brouillon-relu`, depuis `e1f1576` (contrat commité en `e76daa2`).
+**Branche :** `c6-t3-brouillon-relu`, depuis `e1f1576` (contrat commité en `9e5b4aa`, après rebasage sur
+`14db92c`, la correction de `main` qui date les journaux du paquet d'essai).
 **Règle :** un garde-fou non mis en échec ne garde rien (`CLAUDE.md`). Chaque
 résultat est lu sur le code de sortie de `node tests/test_brouillon.js` (`0` vert,
 `1` rouge) et sur sa dernière ligne (`N cas, M en échec`), les cas rouges étant
@@ -62,9 +63,21 @@ brouillon `"null"` lève `Cannot read properties of null (reading 'date')`.
 | M13 | Console sans donnée (A15) | `console.error("Brouillon écarté :", brut)` | 1 | T6, D7 vide, « la console ne reçoit jamais une valeur du brouillon » |
 | M14 | Brouillon vide effacé | `!bilanNonVide(relu.bilan)` retiré de la condition | 1 | D7 vide |
 | M15 | Seconde barrière de la restauration | le `catch` de « Restaurer » remplacé par un `finally` | 1 | D7 « restaurer qui lève » |
+| M16 | Un brouillon proposé reste dans le stockage (constat d'audit) | `localStorage.removeItem(CLE_BROUILLON)` ajouté juste après `relireBrouillon` dans `proposerBrouillon` | 1 | T10c (seul cas rouge) |
 
 M1 à M12 sont les douze mutations du contrat (§9) ; M13 à M15 sont ajoutées par
 l'implémenteur (garde de la console, brouillon vide, seconde barrière).
+
+**M16 et T10c, ajoutés après l'audit.** L'auditeur avait inséré ce `removeItem`
+et la suite était restée verte (24 cas sur 24) : aucun cas ne vérifiait qu'un
+brouillon valide survit pendant qu'il est proposé. T10c l'affirme (après
+`initSauvegarde()` sur la référence, sans clic ni minuterie avancée, `getItem`
+rend la chaîne d'origine, zéro `removeItem`, zéro écriture). M16 a été jouée dans
+le clone jetable sans `origin` (`git remote | wc -l` : `0`), avec la même méthode
+que M1 à M15 : témoin avant `25 cas, 0 en échec` (code 0) ; M16 `25 cas, 1 en
+échec`, code lu **1**, seul T10c rouge ; témoin après `25 cas, 0 en échec`
+(code 0), `cmp` clone / dépôt identiques. M1 à M15 ont été jouées avec les 24 cas
+d'origine ; T10c n'ajoute qu'un cas et ne modifie aucun autre.
 
 **Une correction faite en cours de route, à dire.** Dans sa première version, T6
 ne contrôlait que le message affiché, le stockage vidé et les écouteurs : or le

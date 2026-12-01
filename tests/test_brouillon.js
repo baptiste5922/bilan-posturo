@@ -701,6 +701,19 @@ cas("T10 nominal : la référence est proposée, restaurée, « Bilan restauré.
     });
 });
 
+cas("T10c un brouillon valide reste dans le stockage tant qu'il est proposé", () => {
+    // Proposer n'est pas consommer : sans clic, le brouillon doit survivre à un
+    // rechargement. Les minuteries ne sont pas avancées (le filet de 15 s qui
+    // efface un brouillon non restauré est un défaut préexistant, hors C6-T3).
+    const brut = fs.readFileSync(REFERENCE_JSON, "utf8");
+    const env = ouvrirProposition(brut, [champ("text", "nom")]);
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "la proposition est affichée");
+    assert.strictEqual(env.c.localStorage.getItem("bilan-posturo-brouillon"), brut,
+        "le brouillon doit rester, à l'identique, dans le stockage");
+    assert.strictEqual(env.stockage.retraits, 0, "aucun removeItem avant le moindre clic");
+    assert.strictEqual(env.stockage.ecritures, 0, "aucune écriture non plus");
+});
+
 cas("T10b « Ignorer » efface le brouillon et cache la barre", () => {
     const env = ouvrirProposition(brouillonDe(), [champ("text", "nom")]);
     env.elements["btn-abandonner"].ecouteurs.click();
