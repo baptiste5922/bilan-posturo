@@ -56,6 +56,13 @@ footprints are saved into the final PDF.
 
 > **The draft is saved automatically.** If the tablet shuts down or Chrome
 > closes, the entry is offered for recovery at the next launch.
+>
+> A red message about the **draft** ("Un brouillon illisible a été écarté",
+> "Bilan restauré, sauf …", "Ce brouillon ne correspond pas…", "La
+> restauration du brouillon a échoué…") only concerns the previous entry: the
+> form works, and there is no need to switch to the backup form. Check what
+> was recovered, and complete or re-enter what is missing (for example a
+> stroke that could not be read back).
 
 > **If the form does not display, or a red message says so,** tap the
 > **"Formulaire — secours V1"** bookmark — or, if it is gone, add

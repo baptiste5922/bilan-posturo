@@ -1291,7 +1291,28 @@ gratuits.
 
 ### C6-T3 — Validation des données relues
 
-- **Effort :** S
+> **État : livrée le 1er décembre 2026** sur `main` ; audit CONFORME
+> (`docs/audits/C6-T3.md`), revue À LIVRER (`docs/revues/C6-T3.md`), CI verte
+> (run 46624609357). Contrat : `docs/contrats/C6-T3.md`. Ne part au cabinet qu'avec
+> C1-T4b. Tout brouillon relu passe par `relireBrouillon()`, fonction pure :
+> rejet entier sur trois motifs seulement (`json`, `racine`, `version`), le
+> reste élément par élément, sans borne sur les coordonnées ni sur le nombre de
+> points. Un brouillon `null`, qui empêchait `demarrerApplication()` de finir
+> (formulaire **et** fiche de secours), est écarté avec un message. Un brouillon
+> écrit par `d43350a` est relu sans un écart (oracle T2 sur son
+> `collecterBilan`) ; preuve au pixel de `index-v1.html` et `index.html`
+> (`docs/references-visuelles/CONSTAT-2026-12-01-C6-T3.md`) ; seize mutations
+> rougissent (`docs/audits/C6-T3-mises-en-echec.md`). Effort réel : **M**.
+> Changement visible : un brouillon illisible, effacé en silence jusqu'ici,
+> affiche un message rouge persistant ; les deux guides le disent.
+>
+> **Contrainte pour toute future migration du format de brouillon** (audit) :
+> un `version` autre que `1` est rejeté **et effacé**. Le jour où le format
+> passera à `version: 2`, un retour arrière vers ce code effacerait le bilan en
+> cours. Une migration devra donc d'abord livrer une version qui **tolère**
+> `version: 2` sans l'effacer, puis seulement écrire le nouveau format.
+
+- **Effort :** S (réel : M)
 - **Process :** Allégé + audit — validation des données relues.
 - **Dépendances :** aucune
 - **Périmètre :** `formulaire/script.js` (`proposerBrouillon` et `restaurerBilan`, relevés à
@@ -1524,6 +1545,32 @@ gratuits.
   la connexion muette est fermée au plus tard au délai fixé ; Chrome négocie
   toujours (ALPN) ; test mis en échec par mutation, joué sous `-O` et en CI
   Windows.
+
+### C6-T9 — La sauvegarde automatique n'efface plus un brouillon proposé
+
+> **Ouverte le 1er décembre 2026**, par le contrat de C6-T3 (§4, hors
+> périmètre) et confirmée par son audit. Défaut **antérieur**, présent en
+> production sur `d43350a`.
+
+- **Effort :** S
+- **Process :** Allégé + audit — touche à la conservation d'un bilan en cours.
+- **Dépendances :** C6-T3 (livrée)
+- **Périmètre :** `formulaire/script.js` (`sauvegarder`, le filet de 15 s
+  posé par `initSauvegarde`)
+- **Constat :** quand un brouillon est proposé et pas encore restauré, le
+  formulaire est vierge ; le filet de 15 s appelle `sauvegarder()`, qui voit un
+  bilan vide et fait `removeItem(CLE_BROUILLON)`. Le brouillon reste
+  restaurable par le bouton, qui en garde une copie en mémoire, mais il est
+  **perdu si l'onglet se recharge** avant le clic. C'est un chemin réel de perte
+  d'une consultation en cours.
+- **Travail :** tant qu'un brouillon est proposé et ni restauré ni ignoré, ne
+  pas l'effacer du stockage (ni par le filet, ni par une saisie vide).
+  `tests/test_brouillon.js` porte déjà T10c (le brouillon proposé reste dans le
+  stockage après `initSauvegarde()`) : l'étendre à l'avance des minuteries.
+- **Critères d'acceptation :** un brouillon proposé survit à 15 s, à 60 s et à un
+  rechargement simulé ; « Ignorer » l'efface toujours ; test Node mis en échec
+  par mutation ; preuve au pixel de `index-v1.html` (la fiche de secours charge
+  `script.js`).
 
 ---
 

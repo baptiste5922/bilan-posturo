@@ -56,6 +56,13 @@ et les empreintes sont enregistrées dans le PDF final.
 > **Le brouillon est sauvegardé automatiquement.** Si la tablette s'éteint ou
 > que Chrome se ferme, la saisie est proposée à la reprise au lancement
 > suivant.
+>
+> Un message rouge qui parle du **brouillon** (« Un brouillon illisible a été
+> écarté », « Bilan restauré, sauf … », « Ce brouillon ne correspond pas… »,
+> « La restauration du brouillon a échoué… ») concerne seulement la saisie
+> précédente : le formulaire fonctionne, il n'y a pas lieu de passer au
+> formulaire de secours. Vérifier ce qui a été repris, et compléter ou
+> ressaisir ce qui manque (par exemple un trait qui n'a pas pu être relu).
 
 > **Si le formulaire ne s'affiche pas, ou qu'un message rouge le dit,**
 > toucher le favori **« Formulaire — secours V1 »** — ou, s'il a disparu,
