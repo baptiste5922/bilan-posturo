@@ -1233,12 +1233,14 @@ gratuits.
 - **Effort :** S
 - **Process :** Allégé + audit — la politique elle-même est l'objet de l'audit ; le contrat serait une paraphrase.
 - **Dépendances :** C1-T2 (le style inline doit avoir disparu)
-- **Périmètre :** `formulaire/index.html`, `serveur/serveur.py` (`end_headers`,
-  ligne 394)
+- **Périmètre :** `serveur/serveur.py` (`end_headers`, aujourd'hui à la ligne
+  2674 ; le contrat `docs/contrats/C6-T1.md` relève les références à `08c2be5`).
+  **Aucun fichier de `formulaire/` n'est modifié** (D1 du contrat).
 - **Travail :** toutes les bibliothèques sont vendorisées localement : une CSP
   stricte (`default-src 'self'`, pas de `unsafe-inline`) est presque gratuite.
-  Supprimer d'abord `onclick="exporterBilanPDF()"` (`index.html:26`) au profit
-  d'un `addEventListener`.
+  L'`onclick="exporterBilanPDF()"` a quitté `index.html` avec C1-T3b ; il ne
+  survit qu'à `index-v1.html:26`, la fiche de secours gelée, qui reçoit donc
+  une politique réduite à la navigation plutôt qu'une modification (D1).
 - **Critères d'acceptation :** l'en-tête CSP est présent, la console du
   navigateur ne signale aucune violation sur un parcours complet, et un test
   vérifie la présence de l'en-tête.
