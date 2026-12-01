@@ -1314,15 +1314,188 @@ function sauvegarderBientot() {
     minuterieSauvegarde = setTimeout(sauvegarder, DELAI_SAUVEGARDE);
 }
 
+/*
+ * Relecture du brouillon (C6-T3). Le brouillon EST la consultation en cours :
+ * deux risques opposés, et le second est le plus grave.
+ *   - un brouillon corrompu ne doit pas empêcher le formulaire de démarrer
+ *     (un `null` stocké faisait lever initSauvegarde(), donc tout le
+ *     démarrage, et la fiche de secours charge ce même fichier) ;
+ *   - un brouillon valide ne doit JAMAIS être écarté ni altéré : tout ce que
+ *     collecterBilan() écrit — par la production comme par le moteur — doit
+ *     ressortir à l'identique. D'où trois motifs de rejet entier seulement, et
+ *     le reste traité élément par élément, en comptant ce qu'on ignore.
+ */
+
+const MESSAGE_BROUILLON_ILLISIBLE =
+    "Un brouillon illisible a été écarté : il ne pouvait pas être restauré.";
+const MESSAGE_BROUILLON_SANS_CORRESPONDANCE =
+    "Ce brouillon ne correspond pas à ce formulaire : rien n'a été restauré.";
+const MESSAGE_RESTAURATION_ECHOUEE =
+    "La restauration du brouillon a échoué : la saisie peut être incomplète.";
+const TEXTE_BROUILLON_SANS_DATE = "Un bilan non terminé a été retrouvé.";
+
+// Les couleurs écrites par l'application sont toujours #RRGGBB : pastilles et
+// input type=color. Tout autre motif ne peut venir que d'une main extérieure.
+const MOTIF_COULEUR_TRAIT = /^#[0-9a-fA-F]{6}$/;
+// Bornes du curseur d'épaisseur (index.html : min=1 max=8).
+const EPAISSEUR_TRAIT_MIN = 1;
+const EPAISSEUR_TRAIT_MAX = 8;
+
+/** Vrai pour un objet tel que JSON.parse en produit : ni null, ni tableau. */
+function estObjetOrdinaire(valeur) {
+    return Object.prototype.toString.call(valeur) === "[object Object]";
+}
+
+/** Un nombre fini : JSON.parse rend Infinity pour 1e400. */
+function estNombreFini(valeur) {
+    return typeof valeur === "number" && Number.isFinite(valeur);
+}
+
+/**
+ * Recopie un trait en ne gardant que {points, couleur, epaisseur}. Rend null si
+ * le trait est inutilisable (à écarter), sinon {trait, remplace} où `remplace`
+ * dit qu'une couleur ou une épaisseur illisible a été ramenée à sa valeur par
+ * défaut : mieux vaut un trait de la mauvaise couleur que pas de trait.
+ *
+ * Délibérément NON contrôlés : les coordonnées hors de [0, 1] (la capture du
+ * pointeur livre des pointermove hors du calque) et le trait d'un seul point
+ * (un appui sans déplacement). Les écarter jetterait un dessin réel.
+ */
+function relireTrait(trait) {
+    if (!estObjetOrdinaire(trait)) return null;
+    if (!Array.isArray(trait.points) || trait.points.length === 0) return null;
+
+    const points = [];
+    for (let i = 0; i < trait.points.length; i += 1) {
+        const point = trait.points[i];
+        if (!estObjetOrdinaire(point) || !estNombreFini(point.x) || !estNombreFini(point.y)) {
+            return null;
+        }
+        points.push({ x: point.x, y: point.y });
+    }
+
+    const couleurLisible = typeof trait.couleur === "string"
+        && MOTIF_COULEUR_TRAIT.test(trait.couleur);
+    const epaisseurLisible = estNombreFini(trait.epaisseur)
+        && trait.epaisseur >= EPAISSEUR_TRAIT_MIN && trait.epaisseur <= EPAISSEUR_TRAIT_MAX;
+
+    return {
+        trait: {
+            points: points,
+            couleur: couleurLisible ? trait.couleur : DESSIN_COULEUR,
+            epaisseur: epaisseurLisible ? trait.epaisseur : DESSIN_EPAISSEUR
+        },
+        remplace: !(couleurLisible && epaisseurLisible)
+    };
+}
+
+/**
+ * Relit le texte brut d'un brouillon. Fonction pure : ni DOM, ni stockage, ni
+ * zonesDessin, et elle ne lève jamais. Rend
+ *   { ok: true, bilan, ecartes }  — `ecartes` : éléments ignorés ou ramenés à
+ *                                    une valeur par défaut ;
+ *   { ok: false, motif }          — « json », « racine » ou « version ».
+ *
+ * Les tables sont créées sans prototype : une clé « __proto__ » lue du
+ * stockage reste une clé comme une autre et ne modifie aucun prototype. Une clé
+ * inconnue du formulaire n'est pas un écart : c'est le cas normal d'un schéma
+ * qui a évolué, et la restauration l'ignore en silence.
+ */
+function relireBrouillon(brut) {
+    try {
+        if (typeof brut !== "string") return { ok: false, motif: "json" };
+        const racine = JSON.parse(brut);
+        if (!estObjetOrdinaire(racine)) return { ok: false, motif: "racine" };
+        // Strictement le nombre 1, comme collecterBilan() l'écrit depuis toujours.
+        if (racine.version !== 1) return { ok: false, motif: "version" };
+
+        let ecartes = 0;
+        const lireTable = function (section, typeAttendu) {
+            const table = Object.create(null);
+            if (!Object.prototype.hasOwnProperty.call(racine, section)) return table;
+            const source = racine[section];
+            if (!estObjetOrdinaire(source)) {
+                ecartes += 1;
+                return table;
+            }
+            Object.keys(source).forEach(function (cle) {
+                if (typeof source[cle] === typeAttendu) table[cle] = source[cle];
+                else ecartes += 1;
+            });
+            return table;
+        };
+        const valeurs = lireTable("valeurs", "string");
+        const coches = lireTable("coches", "boolean");
+
+        // Un dessins[i] va toujours à la zone i : on garde la position.
+        const dessins = [];
+        if (Object.prototype.hasOwnProperty.call(racine, "dessins")) {
+            if (!Array.isArray(racine.dessins)) {
+                ecartes += 1;
+            } else {
+                racine.dessins.forEach(function (traits) {
+                    const gardes = [];
+                    if (!Array.isArray(traits)) {
+                        ecartes += 1;
+                    } else {
+                        traits.forEach(function (brutTrait) {
+                            const relu = relireTrait(brutTrait);
+                            if (relu === null) {
+                                ecartes += 1;
+                                return;
+                            }
+                            if (relu.remplace) ecartes += 1;
+                            gardes.push(relu.trait);
+                        });
+                    }
+                    dessins.push(gardes);
+                });
+            }
+        }
+
+        // La date n'est jamais un motif de rejet : illisible, elle devient null.
+        const dateLisible = typeof racine.date === "string"
+            && !isNaN(new Date(racine.date).getTime());
+
+        return {
+            ok: true,
+            ecartes: ecartes,
+            bilan: {
+                version: 1,
+                date: dateLisible ? racine.date : null,
+                valeurs: valeurs,
+                coches: coches,
+                dessins: dessins
+            }
+        };
+    } catch (erreur) {
+        return { ok: false, motif: "json" };
+    }
+}
+
+/**
+ * Remet le bilan relu dans le formulaire et rend le nombre d'éléments
+ * appliqués (champs dont la clé figure au brouillon, zones qui reçoivent des
+ * traits) : zéro veut dire que le brouillon ne correspond pas à ce formulaire.
+ * Reste autonome, sans appel à une fonction de relecture : tests/test_grille.js
+ * l'extrait seule. La protection en profondeur est hasOwnProperty (« in »
+ * répondrait vrai pour « constructor ») et le try de l'appelant.
+ */
 function restaurerBilan(bilan) {
+    let appliques = 0;
+
     champsDuFormulaire().forEach(function (champ) {
         const cle = cleChamp(champ);
         if (!cle) return;
 
         if (champ.type === "checkbox" || champ.type === "radio") {
-            if (cle in bilan.coches) champ.checked = bilan.coches[cle];
-        } else if (cle in bilan.valeurs) {
+            if (Object.prototype.hasOwnProperty.call(bilan.coches, cle)) {
+                champ.checked = bilan.coches[cle];
+                appliques += 1;
+            }
+        } else if (Object.prototype.hasOwnProperty.call(bilan.valeurs, cle)) {
             champ.value = bilan.valeurs[cle];
+            appliques += 1;
             // Rejouer l'agrandissement automatique des zones de texte
             if (champ.classList.contains("input-auto-grow")) {
                 champ.style.height = "auto";
@@ -1335,8 +1508,11 @@ function restaurerBilan(bilan) {
         if (zonesDessin[i]) {
             zonesDessin[i].traits = traits;
             redessiner(zonesDessin[i]);
+            if (traits.length > 0) appliques += 1;
         }
     });
+
+    return appliques;
 }
 
 function effacerBilan() {
@@ -1365,38 +1541,79 @@ function effacerBilan() {
  * réafficher le dossier précédent. On propose, l'utilisateur tranche.
  */
 function proposerBrouillon() {
-    let bilan;
+    // Rien ne remonte d'ici jusqu'à demarrerApplication() : un brouillon, même
+    // empoisonné, ne doit jamais priver la praticienne de la sauvegarde
+    // automatique ni du bouton « Nouveau bilan ». La console ne reçoit qu'un
+    // motif ou un nom d'exception, jamais un contenu de brouillon.
     try {
         const brut = localStorage.getItem(CLE_BROUILLON);
         if (!brut) return;
-        bilan = JSON.parse(brut);
+
+        const relu = relireBrouillon(brut);
+        const barre = document.getElementById("barre-brouillon");
+        const texte = document.getElementById("texte-brouillon");
+
+        // Rejet entier, ou brouillon sans rien de saisi : il n'y a rien à
+        // proposer. On prévient seulement si quelque chose a été perdu.
+        if (!relu.ok || !bilanNonVide(relu.bilan)) {
+            localStorage.removeItem(CLE_BROUILLON);
+            if (barre) barre.hidden = true;
+            if (!relu.ok || relu.ecartes > 0) {
+                const motif = relu.ok ? "vide" : relu.motif;
+                console.error("Brouillon écarté :", motif);
+                annoncer(MESSAGE_BROUILLON_ILLISIBLE, "erreur", true);
+            }
+            return;
+        }
+
+        if (!barre || !texte) return;
+
+        if (relu.bilan.date === null) {
+            texte.textContent = TEXTE_BROUILLON_SANS_DATE;
+        } else {
+            const date = new Date(relu.bilan.date);
+            texte.textContent = "Un bilan non terminé du "
+                + date.toLocaleDateString("fr-FR")
+                + " à " + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+                + " a été retrouvé.";
+        }
+
+        barre.hidden = false;
+
+        document.getElementById("btn-restaurer").addEventListener("click", function () {
+            let appliques = 0;
+            let interrompue = false;
+            // Seconde barrière : relireBrouillon garantit la forme, mais une
+            // restauration à moitié sans un mot est ce qu'il faut éviter.
+            try {
+                appliques = restaurerBilan(relu.bilan);
+            } catch (erreur) {
+                interrompue = true;
+                console.error("Restauration interrompue :", erreur && erreur.name);
+            }
+            barre.hidden = true;
+
+            if (interrompue) {
+                annoncer(MESSAGE_RESTAURATION_ECHOUEE, "erreur", true);
+            } else if (appliques === 0) {
+                annoncer(MESSAGE_BROUILLON_SANS_CORRESPONDANCE, "erreur", true);
+            } else if (relu.ecartes === 1) {
+                annoncer("Bilan restauré, sauf 1 élément illisible, ignoré.", "erreur", true);
+            } else if (relu.ecartes > 1) {
+                annoncer("Bilan restauré, sauf " + relu.ecartes
+                    + " éléments illisibles, ignorés.", "erreur", true);
+            } else {
+                annoncer("Bilan restauré.", "succes");
+            }
+        });
+
+        document.getElementById("btn-abandonner").addEventListener("click", function () {
+            localStorage.removeItem(CLE_BROUILLON);
+            barre.hidden = true;
+        });
     } catch (erreur) {
-        localStorage.removeItem(CLE_BROUILLON);
-        return;
+        console.error("Brouillon non proposé :", erreur && erreur.name);
     }
-
-    const barre = document.getElementById("barre-brouillon");
-    const texte = document.getElementById("texte-brouillon");
-    if (!barre || !texte) return;
-
-    const date = new Date(bilan.date);
-    texte.textContent = "Un bilan non terminé du "
-        + date.toLocaleDateString("fr-FR")
-        + " à " + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-        + " a été retrouvé.";
-
-    barre.hidden = false;
-
-    document.getElementById("btn-restaurer").addEventListener("click", function () {
-        restaurerBilan(bilan);
-        barre.hidden = true;
-        annoncer("Bilan restauré.", "succes");
-    });
-
-    document.getElementById("btn-abandonner").addEventListener("click", function () {
-        localStorage.removeItem(CLE_BROUILLON);
-        barre.hidden = true;
-    });
 }
 
 function initSauvegarde() {
