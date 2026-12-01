@@ -14,6 +14,7 @@ jetables, tirées pour un test.
 """
 
 import atexit
+import datetime
 import hashlib
 import json
 import os
@@ -168,10 +169,16 @@ def fabriquer_installation(base, avec_certificats=True, client="cabinet-01", por
     os.makedirs(os.path.join(racine, dossier_pdf), exist_ok=True)
     with open(os.path.join(racine, dossier_pdf, "Bilan_fictif.pdf"), "wb") as f:
         f.write(b"%PDF-1.4\nbilan fictif\n%%EOF\n")
+    # Les lignes anciennes sont datées d'une heure avant maintenant, jamais en
+    # dur : le serveur archive un journal dont la première ligne a plus d'un
+    # mois (faire_tourner_journal), et une date figée faisait échouer, passé ce
+    # mois, tous les tests qui exigent que les journaux ne fassent que s'allonger.
+    ancien = (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime(
+        "%Y-%m-%dT%H:%M:%S")
     with open(os.path.join(racine, "journal.log"), "w", encoding="utf-8") as f:
-        f.write("2026-11-01T08:00:00 ligne ancienne du journal nominatif\n")
+        f.write(ancien + " ligne ancienne du journal nominatif\n")
     with open(os.path.join(racine, "technique.log"), "w", encoding="utf-8") as f:
-        f.write("2026-11-01T08:00:00 DEMARRAGE version=1.0.0\n")
+        f.write(ancien + " DEMARRAGE version=1.0.0\n")
     with open(os.path.join(racine, "fichier-inconnu.txt"), "w") as f:
         f.write("posé à la main par le cabinet\n")
     return racine
