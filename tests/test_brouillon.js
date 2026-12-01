@@ -88,7 +88,11 @@ function zoneDouble() {
  *   brouillon  — ce que getItem rend pour CLE_BROUILLON (chaîne ou null) ;
  *   champs     — les champs que querySelectorAll rend pour #form-bilan ;
  *   zones      — nombre de zones de dessin ;
- *   getItemLeve — getItem lève (stockage désactivé).
+ *   getItemLeve — getItem lève (stockage désactivé) ;
+ *   horloge    — setTimeout, clearTimeout et setInterval deviennent des doubles
+ *                dont le temps n'avance que par env.avancer(ms) (C6-T9) ;
+ *   sansBarre  — getElementById rend null pour « barre-brouillon » (une page
+ *                sans la barre de proposition).
  * Date et JSON ne sont PAS passés : ce sont ceux du contexte, comme au
  * navigateur, pour qu'un test ne dépende pas des prototypes de l'hôte.
  */
@@ -112,12 +116,18 @@ function charger(options) {
         };
     });
     const champs = options.champs || [];
+    const horloge = options.horloge ? horlogeSimulee() : null;
     const contexte = {
-        console: console_, setTimeout, clearTimeout, setInterval: () => 0,
+        console: console_,
+        setTimeout: horloge ? horloge.setTimeout : setTimeout,
+        clearTimeout: horloge ? horloge.clearTimeout : clearTimeout,
+        // Sans horloge, le filet ne tourne jamais : les cas qui le jouent la demandent.
+        setInterval: horloge ? horloge.setInterval : () => 0,
         AbortController: class { constructor() { this.signal = {}; } abort() {} },
         fetch: () => Promise.reject(new Error("fetch non simulé")),
         document: {
-            addEventListener() {}, getElementById: element,
+            addEventListener() {},
+            getElementById: (id) => (options.sansBarre && id === "barre-brouillon" ? null : element(id)),
             querySelectorAll: () => champs, querySelector: () => null
         },
         window: { addEventListener() {} },
@@ -139,7 +149,64 @@ function charger(options) {
     const zones = vm.runInContext("zonesDessin", contexte);
     for (let i = 0; i < (options.zones || 0); i += 1) zones.push(zoneDouble());
 
-    return { c: contexte, elements: elements, stockage: stockage, console: console_, zones: zones, champs: champs };
+    return {
+        c: contexte, elements: elements, stockage: stockage, console: console_, zones: zones, champs: champs,
+        avancer: horloge ? horloge.avancer : null
+    };
+}
+
+/**
+ * Une horloge à la main : les rappels attendent leur échéance, et avancer(ms)
+ * exécute chaque rappel échu dans l'ordre chronologique, les répétitions d'un
+ * setInterval comprises. À échéance égale, le plus ancien d'abord. Le temps
+ * n'avance jamais seul : un test qui n'appelle pas avancer() ne voit aucune
+ * minuterie partir.
+ */
+function horlogeSimulee() {
+    let maintenant = 0, ordre = 0;
+    const rappels = new Map();
+    const armer = function (id, f, delai, periode) {
+        ordre += 1;
+        rappels.set(id, { f: f, echeance: maintenant + Math.max(delai || 0, 0), periode: periode, ordre: ordre });
+    };
+    let dernierId = 0;
+    return {
+        setTimeout(f, delai) { dernierId += 1; armer(dernierId, f, delai, 0); return dernierId; },
+        // Une période nulle ferait tourner avancer() sans fin.
+        setInterval(f, delai) { dernierId += 1; armer(dernierId, f, delai, Math.max(delai || 0, 1)); return dernierId; },
+        clearTimeout(id) { rappels.delete(id); },
+        avancer(ms) {
+            const cible = maintenant + ms;
+            for (;;) {
+                let prochain = null;
+                rappels.forEach(function (rappel, id) {
+                    if (rappel.echeance > cible) return;
+                    if (prochain === null || rappel.echeance < prochain.rappel.echeance
+                        || (rappel.echeance === prochain.rappel.echeance && rappel.ordre < prochain.rappel.ordre)) {
+                        prochain = { id: id, rappel: rappel };
+                    }
+                });
+                if (prochain === null) break;
+                maintenant = prochain.rappel.echeance;
+                if (prochain.rappel.periode > 0) armer(prochain.id, prochain.rappel.f, prochain.rappel.periode, prochain.rappel.periode);
+                else rappels.delete(prochain.id);
+                prochain.rappel.f();
+            }
+            maintenant = cible;
+        }
+    };
+}
+
+/**
+ * Recharge la page : un nouveau contexte dont le stockage part de ce que
+ * l'ancien contenait, puis initSauvegarde() comme le fait le démarrage.
+ * `options` décrit le formulaire rechargé (champs, zones), vierge comme au
+ * navigateur : le contenu des champs ne survit pas à un rechargement.
+ */
+function recharger(env, options) {
+    const neuf = charger(Object.assign({ horloge: true }, options || {}, { brouillon: env.stockage.contenu }));
+    neuf.c.initSauvegarde();
+    return neuf;
 }
 
 /** Comparaison profonde indifférente au prototype (un contexte vm a le sien). */
@@ -703,8 +770,8 @@ cas("T10 nominal : la référence est proposée, restaurée, « Bilan restauré.
 
 cas("T10c un brouillon valide reste dans le stockage tant qu'il est proposé", () => {
     // Proposer n'est pas consommer : sans clic, le brouillon doit survivre à un
-    // rechargement. Les minuteries ne sont pas avancées (le filet de 15 s qui
-    // efface un brouillon non restauré est un défaut préexistant, hors C6-T3).
+    // rechargement. Les minuteries ne sont pas avancées ici : le filet de 15 s,
+    // qui effaçait un brouillon non restauré, est joué par la série T12 (C6-T9).
     const brut = fs.readFileSync(REFERENCE_JSON, "utf8");
     const env = ouvrirProposition(brut, [champ("text", "nom")]);
     assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "la proposition est affichée");
@@ -719,6 +786,210 @@ cas("T10b « Ignorer » efface le brouillon et cache la barre", () => {
     env.elements["btn-abandonner"].ecouteurs.click();
     assert.strictEqual(env.stockage.contenu, null);
     assert.strictEqual(env.elements["barre-brouillon"].hidden, true);
+});
+
+/* ===================================== T12 =================================== */
+
+/*
+ * C6-T9 : un brouillon proposé par la barre reste intact tant que la praticienne
+ * n'a rien tranché, que le filet de 15 s ou une saisie revenue au vide
+ * tournent. Une saisie RÉELLE, elle, reprend la main : c'est la consultation en
+ * cours, et l'export ne vide pas le brouillon, donc celui qu'on propose est
+ * souvent celui d'un patient déjà exporté.
+ *
+ * Tous les cas jouent sur une horloge simulée : sans elle, le filet ne tourne
+ * jamais et ces cas passeraient à vide (T12-0 le prouve).
+ */
+
+const VALEUR_BROUILLON_T12 = "ANCIEN-PATIENT-T12";
+const VALEUR_SAISIE_T12 = "SAISIE-PATIENT-T12";
+const environnementsT12 = [];
+
+/** Le brouillon proposé, et un formulaire vierge de deux champs de texte. */
+function ouvrirProposeT12(options) {
+    options = options || {};
+    const brut = JSON.stringify(brouillonDe({ valeurs: { nom: VALEUR_BROUILLON_T12 }, coches: {}, dessins: [] }));
+    const champs = options.champs || [champ("text", "nom"), champ("text", "prenom")];
+    const env = charger({
+        brouillon: options.sansBrouillon ? null : brut, champs: champs, horloge: true,
+        sansBarre: options.sansBarre
+    });
+    environnementsT12.push(env);
+    env.c.initSauvegarde();
+    return { env: env, brut: brut, champs: champs };
+}
+
+/** La barre n'est même pas cherchée quand il n'y a rien à proposer. */
+function barreVisible(env) {
+    const barre = env.elements["barre-brouillon"];
+    return Boolean(barre) && barre.hidden === false;
+}
+
+function assertIntact(env, brut, message) {
+    assert.strictEqual(env.c.localStorage.getItem("bilan-posturo-brouillon"), brut,
+        message + " : le brouillon doit être intact, octet pour octet");
+    assert.strictEqual(env.stockage.retraits, 0, message + " : aucun removeItem");
+    assert.strictEqual(env.stockage.ecritures, 0, message + " : aucune écriture");
+}
+
+cas("T12-0 témoin : le filet tourne sur l'horloge simulée", () => {
+    const nom = champ("text", "nom", { value: "rempli" });
+    const env = charger({ champs: [nom], horloge: true });
+    environnementsT12.push(env);
+    env.c.initSauvegarde();
+    assert.strictEqual(vm.runInContext("PERIODE_FILET", env.c), 15000);
+    env.avancer(14999);
+    assert.strictEqual(env.stockage.ecritures, 0, "le filet n'a pas encore tourné");
+    env.avancer(1);
+    assert.strictEqual(env.stockage.ecritures, 1, "le filet a écrit à 15 s");
+    env.avancer(15000);
+    assert.strictEqual(env.stockage.ecritures, 2, "et il se répète");
+});
+
+cas("T12a le filet de 15 s n'efface pas le brouillon proposé", () => {
+    const { env, brut } = ouvrirProposeT12();
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "la proposition est affichée");
+    env.avancer(15000);
+    assertIntact(env, brut, "après 15 s");
+});
+
+cas("T12b le filet ne l'efface pas non plus après 60 s", () => {
+    const { env, brut } = ouvrirProposeT12();
+    env.avancer(60000);
+    assertIntact(env, brut, "après 60 s");
+});
+
+cas("T12c rechargement après 60 s : la barre revient, « Restaurer » rend la valeur d'origine", () => {
+    const { env } = ouvrirProposeT12();
+    env.avancer(60000);
+    const nom = champ("text", "nom");
+    const neuf = recharger(env, { champs: [nom, champ("text", "prenom")] });
+    assert.ok(neuf.elements["barre-brouillon"] && neuf.elements["barre-brouillon"].hidden === false,
+        "la barre doit proposer le brouillon au rechargement");
+    cliquerRestaurer(neuf);
+    assert.strictEqual(nom.value, VALEUR_BROUILLON_T12);
+    environnementsT12.push(neuf);
+});
+
+cas("T12d un input et un change sur formulaire vierge n'effacent pas le brouillon proposé", () => {
+    const { env, brut } = ouvrirProposeT12();
+    const formulaire = env.elements["form-bilan"];
+    formulaire.ecouteurs.change();
+    formulaire.ecouteurs.input();
+    env.avancer(1200);
+    assertIntact(env, brut, "1,2 s après");
+    env.avancer(15000);
+    assertIntact(env, brut, "puis après le filet");
+});
+
+cas("T12e une saisie effacée avant l'écriture n'efface pas le brouillon proposé", () => {
+    const { env, brut, champs } = ouvrirProposeT12();
+    const formulaire = env.elements["form-bilan"];
+    champs[1].value = VALEUR_SAISIE_T12;
+    formulaire.ecouteurs.input();
+    champs[1].value = "";
+    formulaire.ecouteurs.input();
+    env.avancer(16200);
+    assertIntact(env, brut, "saisie revenue au vide");
+});
+
+cas("T12f une saisie réelle est écrite, et reprend la main : revenue au vide, elle efface", () => {
+    const { env, brut, champs } = ouvrirProposeT12();
+    const formulaire = env.elements["form-bilan"];
+    champs[1].value = VALEUR_SAISIE_T12;
+    formulaire.ecouteurs.input();
+    env.avancer(1200);
+    assert.notStrictEqual(env.stockage.contenu, brut, "le brouillon proposé est remplacé par la saisie");
+    assert.strictEqual(JSON.parse(env.stockage.contenu).valeurs.prenom, VALEUR_SAISIE_T12);
+    assert.strictEqual(env.stockage.ecritures, 1);
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "la barre n'est pas touchée par une saisie");
+
+    champs[1].value = "";
+    formulaire.ecouteurs.input();
+    env.avancer(1200);
+    assert.strictEqual(env.stockage.contenu, null, "plus rien n'est proposé : la sévérité d'avant revient");
+});
+
+cas("T12g « Ignorer » efface, et plus rien au rechargement", () => {
+    const { env } = ouvrirProposeT12();
+    env.elements["btn-abandonner"].ecouteurs.click();
+    assert.strictEqual(env.stockage.contenu, null, "effacé sans attendre le filet");
+    env.avancer(15000);
+    assert.strictEqual(env.stockage.contenu, null);
+    const neuf = recharger(env);
+    environnementsT12.push(neuf);
+    assert.strictEqual(barreVisible(neuf), false, "aucune proposition");
+});
+
+cas("T12h « Nouveau bilan » confirmé efface tout de suite, et plus rien au rechargement", () => {
+    const { env } = ouvrirProposeT12();
+    env.c.confirm = () => true;
+    env.elements["btn-nouveau"].ecouteurs.click();
+    assert.strictEqual(env.stockage.contenu, null, "effacé sans attendre le filet");
+    env.avancer(15000);
+    assert.strictEqual(env.stockage.contenu, null);
+    const neuf = recharger(env);
+    environnementsT12.push(neuf);
+    assert.strictEqual(barreVisible(neuf), false, "aucune proposition");
+});
+
+cas("T12h2 « Nouveau bilan » annulé laisse le brouillon proposé intact", () => {
+    const { env, brut } = ouvrirProposeT12();
+    env.c.confirm = () => false;
+    env.elements["btn-nouveau"].ecouteurs.click();
+    env.avancer(15000);
+    assertIntact(env, brut, "confirmation refusée");
+});
+
+cas("T12i « Restaurer » lève la protection : le bilan restauré puis vidé s'efface", () => {
+    const { env, champs } = ouvrirProposeT12();
+    cliquerRestaurer(env);
+    assert.strictEqual(champs[0].value, VALEUR_BROUILLON_T12);
+    champs.forEach(function (c) { c.value = ""; });
+    env.avancer(15000);
+    assert.strictEqual(env.stockage.contenu, null);
+});
+
+cas("T12j « Restaurer » sans correspondance ne lève pas la protection", () => {
+    const { env, brut } = ouvrirProposeT12({ champs: [champ("text", "champ-d-un-autre-schema")] });
+    cliquerRestaurer(env);
+    assert.strictEqual(env.elements["zone-messages"].textContent, MESSAGE_SANS_CORRESPONDANCE);
+    env.avancer(15000);
+    assertIntact(env, brut, "rien n'a été restauré");
+});
+
+cas("T12l sans barre, le brouillon n'est pas protégé : il ne serait jamais levé", () => {
+    // D5. Sans barre, aucun geste ne pourrait lever la protection : le brouillon
+    // deviendrait éternel. Vert avant comme après ; ne mord que si le drapeau
+    // est posé avant la garde `!barre || !texte`.
+    const { env } = ouvrirProposeT12({ sansBarre: true });
+    env.avancer(15000);
+    assert.strictEqual(env.stockage.contenu, null);
+    assert.strictEqual(env.stockage.retraits, 1);
+});
+
+cas("T12m un setItem qui lève laisse la protection en place", () => {
+    // D4. La saisie n'a pas pu être écrite : le brouillon proposé est toujours
+    // le seul bilan du stockage, une saisie revenue au vide ne doit pas l'effacer.
+    const { env, brut, champs } = ouvrirProposeT12();
+    env.c.localStorage.setItem = function () { throw new Error("quota"); };
+    const formulaire = env.elements["form-bilan"];
+    champs[1].value = VALEUR_SAISIE_T12;
+    formulaire.ecouteurs.input();
+    env.avancer(1200);
+    champs[1].value = "";
+    formulaire.ecouteurs.input();
+    env.avancer(1200);
+    assertIntact(env, brut, "setItem en échec");
+});
+
+cas("T12k la console ne reçoit aucune valeur du brouillon ni de la saisie, sur toute la série", () => {
+    assert.ok(environnementsT12.length >= 14, "la série a bien tourné : " + environnementsT12.length + " contextes");
+    environnementsT12.forEach(function (env, i) {
+        const journal = JSON.stringify(env.console.appels);
+        assert.ok(journal.indexOf(VALEUR_BROUILLON_T12) === -1, "contexte " + i + " : valeur du brouillon en console");
+        assert.ok(journal.indexOf(VALEUR_SAISIE_T12) === -1, "contexte " + i + " : valeur de la saisie en console");
+    });
 });
 
 /* ===================================== T11 =================================== */

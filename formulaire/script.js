@@ -1240,6 +1240,16 @@ const PERIODE_FILET = 15000;     // ms : sauvegarde périodique de sécurité
 
 let minuterieSauvegarde = null;
 
+// C6-T9. Vrai tant que la barre propose un brouillon et que la praticienne n'a
+// rien tranché : un formulaire VIDE ne doit pas alors l'effacer (le filet de 15 s
+// et un `change` sans contenu le faisaient, et un rechargement perdait le bilan
+// d'une consultation). Une saisie réelle n'est pas bridée : c'est la consultation
+// en cours, et l'export ne vide pas le brouillon, donc celui qu'on propose est
+// souvent celui d'un patient déjà exporté. Levé par une écriture réussie,
+// « Restaurer » (si quelque chose a été appliqué), « Ignorer » et « Nouveau
+// bilan ». Posé seulement si la barre s'affiche : sans elle, rien ne le lèverait.
+let brouillonPropose = false;
+
 /**
  * Identifiant stable d'un champ. Les boutons radio des tableaux n'ont pas
  * d'attribut id : on les distingue par leur couple name/value.
@@ -1296,10 +1306,15 @@ function sauvegarder() {
     try {
         const bilan = collecterBilan();
         if (!bilanNonVide(bilan)) {
+            // Un formulaire vide ne dit rien du brouillon proposé (C6-T9).
+            if (brouillonPropose) return;
             localStorage.removeItem(CLE_BROUILLON);
             return;
         }
         localStorage.setItem(CLE_BROUILLON, JSON.stringify(bilan));
+        // Après l'écriture seulement : si elle échoue, le brouillon proposé reste
+        // le seul bilan du stockage, et il reste protégé.
+        brouillonPropose = false;
     } catch (erreur) {
         // Quota dépassé ou stockage désactivé : on prévient une seule fois
         console.error("Sauvegarde impossible :", erreur);
@@ -1533,6 +1548,7 @@ function effacerBilan() {
     });
 
     localStorage.removeItem(CLE_BROUILLON);
+    brouillonPropose = false;
 }
 
 /**
@@ -1578,6 +1594,8 @@ function proposerBrouillon() {
                 + " a été retrouvé.";
         }
 
+        // Après la garde ci-dessus : sans barre, personne ne pourrait trancher.
+        brouillonPropose = true;
         barre.hidden = false;
 
         document.getElementById("btn-restaurer").addEventListener("click", function () {
@@ -1592,6 +1610,9 @@ function proposerBrouillon() {
                 console.error("Restauration interrompue :", erreur && erreur.name);
             }
             barre.hidden = true;
+            // Un « Restaurer » qui n'a rien appliqué laisse le brouillon proposé
+            // protégé : le formulaire vide ne doit pas l'effacer (C6-T9).
+            if (!interrompue && appliques > 0) brouillonPropose = false;
 
             if (interrompue) {
                 annoncer(MESSAGE_RESTAURATION_ECHOUEE, "erreur", true);
@@ -1609,6 +1630,7 @@ function proposerBrouillon() {
 
         document.getElementById("btn-abandonner").addEventListener("click", function () {
             localStorage.removeItem(CLE_BROUILLON);
+            brouillonPropose = false;
             barre.hidden = true;
         });
     } catch (erreur) {
