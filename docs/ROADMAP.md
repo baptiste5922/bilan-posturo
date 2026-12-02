@@ -1686,6 +1686,38 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 
 ### C7-T2 — Tester le moteur de rendu
 
+> **État : implémentée le 2 décembre 2026** sur la branche `c7-t2-moteur`
+> (contrat `docs/contrats/C7-T2.md`, journal `docs/audits/C7-T2-mises-en-echec.md`),
+> **CI des six combinaisons à lire après la poussée**. `tests/test_moteur.js`
+> (159 cas) : l'arbre exact des huit types, un refus par règle (1 à 20) et par
+> refus « sécurité du moteur » avec le conteneur intact, la table type par
+> disposition jugée par la signature du contrôle, une panne simulée à chaque appel
+> de construction, et quatre gardes dérivées du code et de la spécification.
+> `tests/test_suites_node.py` exige chaque `tests/test_*.js` dans `npm test` et
+> dans `tests.yml` : il a fait entrer `test_logo.js` en CI, absent depuis le
+> 6 novembre. Aucun fichier de `formulaire/` modifié. Les constats ci-dessous
+> sont **consignés, non traités**.
+>
+> - **Règle 8 : un seul emplacement nommé.** La spécification (§7) exige de
+>   nommer « les deux emplacements en cause » ; le message ne nomme que le
+>   second (`rendu.js:747`, `règle 8 : « cle » de champ dupliquée (bloc 0,
+>   champ 1) : x`). Les tests n'affirment que le second.
+> - **`defaut` accepté mais jamais rendu.** Permis sur `texte`, `zone-texte`,
+>   `date`, `case` (`rendu.js:145, 460`), décrit « Valeur préremplie »
+>   (`schema-formulaire.md:413`), mais `creerControleSaisie()` l'ignore en
+>   silence. Aucun schéma ne l'emploie (D4) : à trancher avant le premier client
+>   qui le demanderait (le rendre, ou le refuser).
+> - **Collision d'`id` non vue.** Une `cle` de bloc ou un `titre_cle` égal à la
+>   `cle` d'un champ est accepté (`validerSchema` rend `[]`) et produit deux
+>   éléments de même `id` ; le code le reconnaît (`rendu.js:362-365`, « défaut
+>   préexistant, hors périmètre »). Seul le cas des cellules de grille est fermé
+>   (règle 18).
+> - **Commentaire périmé.** `rendu.js:498` parle de « 14 règles numérotées » : il
+>   y en a 20.
+> - **Limite du groupe D** : une table de compatibilité qui se *restreint*
+>   (par exemple `date` retiré de `atcd`) ne fait rougir aucune suite (M26 du
+>   journal) ; la dérive échoue sûre, un schéma est refusé et non mal rendu.
+
 - **Effort :** M
 - **Process :** Allégé — le contrat court sert à fixer les cas couverts, pas à cadrer du code.
 - **Dépendances :** C1-T3
