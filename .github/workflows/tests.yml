@@ -68,6 +68,10 @@ jobs:
       - name: Run rendering engine comparison tests
         run: node tests/test_comparaison_dom.js
 
+      # Fixe le DOM de chaque type et un refus par règle du moteur (C7-T2).
+      - name: Run rendering engine unit tests
+        run: node tests/test_moteur.js
+
       - name: Run grid type tests
         run: node tests/test_grille.js
 
@@ -103,6 +107,11 @@ jobs:
       # par le vrai moteur. Cherche python3 puis python (amorce du Store).
       - name: Run workshop tool tests
         run: node tests/test_atelier.js
+
+      # Lit seulement script.js. Branché tard : absent d'ici depuis sa création
+      # (075d754), il passait en local sans que la CI le sache (C7-T2).
+      - name: Run logo tests
+        run: node tests/test_logo.js
 
   lint:
     runs-on: ubuntu-latest
