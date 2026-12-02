@@ -1686,9 +1686,10 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 
 ### C7-T2 — Tester le moteur de rendu
 
-> **État : implémentée le 2 décembre 2026** sur la branche `c7-t2-moteur`
-> (contrat `docs/contrats/C7-T2.md`, journal `docs/audits/C7-T2-mises-en-echec.md`),
-> **CI des six combinaisons à lire après la poussée**. `tests/test_moteur.js`
+> **État : livrée le 2 décembre 2026** sur la branche `c7-t2-moteur`
+> (contrat `docs/contrats/C7-T2.md`, journal `docs/audits/C7-T2-mises-en-echec.md`) ;
+> audit CONFORME (`docs/audits/C7-T2.md`), revue À LIVRER (`docs/revues/C7-T2.md`),
+> CI verte sur les sept travaux (run 46926540159), `test_logo.js` compris. `tests/test_moteur.js`
 > (159 cas) : l'arbre exact des huit types, un refus par règle (1 à 20) et par
 > refus « sécurité du moteur » avec le conteneur intact, la table type par
 > disposition jugée par la signature du contrôle, une panne simulée à chaque appel
