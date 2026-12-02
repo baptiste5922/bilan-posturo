@@ -717,7 +717,7 @@ ainsi (le brouillon se lit en parcourant le DOM, jamais l'inverse) :
 ## 7. Règles de validation
 
 Liste fermée et numérotée. Chaque règle est formulée pour qu'un test puisse
-la mettre en échec (C7-T2).
+la mettre en échec : `tests/test_moteur.js` en éprouve chacune (C7-T2).
 
 1. Le document racine est un objet JSON avec exactement les clés
    `version_schema` et `blocs` ; toute clé supplémentaire à la racine est
