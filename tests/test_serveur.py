@@ -11,6 +11,7 @@ import contextlib
 import copy
 import datetime
 import email
+import html
 import importlib.util
 import io
 import ipaddress
@@ -1317,16 +1318,21 @@ class PageEtat(unittest.TestCase):
     def test_interrupteur_par_defaut(self):
         self.assertIs(serveur.CONFIG_DEFAUT["page_etat"], True)
 
-    def test_quinze_cles_horodatage_inclus(self):
+    def test_seize_cles_horodatage_inclus(self):
         # Neuf depuis C4-T3, cinq de plus (maj_*) depuis C5-T2a, une depuis C5-T2b
-        # (maj_controle_le), placée juste après maj_version.
-        self.assertEqual(len(serveur.CLES_ETAT), 15)
-        self.assertEqual(len(set(serveur.CLES_ETAT)), 15)
+        # (maj_controle_le), placée juste après maj_version, une depuis C3-T2a
+        # (certificat_echeance), placée juste après certificat_expire_le.
+        self.assertEqual(len(serveur.CLES_ETAT), 16)
+        self.assertEqual(len(set(serveur.CLES_ETAT)), 16)
         self.assertTrue(serveur.CHAMPS_ETAT_HORODATES <= set(serveur.CLES_ETAT))
         self.assertIn("maj_le", serveur.CHAMPS_ETAT_HORODATES)
         self.assertIn("maj_controle_le", serveur.CHAMPS_ETAT_HORODATES)
         rang = serveur.CLES_ETAT.index("maj_version")
         self.assertEqual(serveur.CLES_ETAT[rang + 1], "maj_controle_le")
+        rang = serveur.CLES_ETAT.index("certificat_expire_le")
+        self.assertEqual(serveur.CLES_ETAT[rang + 1], "certificat_echeance")
+        # Un jeton, pas un horodatage : jamais dans la liste des exceptions.
+        self.assertNotIn("certificat_echeance", serveur.CHAMPS_ETAT_HORODATES)
 
     def test_explications_couvrent_les_verdicts(self):
         self.assertEqual(set(serveur.EXPLICATIONS_ADRESSE), serveur.VERDICTS_ADRESSE)
@@ -1499,6 +1505,7 @@ class PageEtat(unittest.TestCase):
             "dernier_depot": "2026-11-06T09:30:00",
             "disque_libre_octets": int(12.34 * 1024 ** 3),
             "certificat_expire_le": "2029-02-03T04:05:06Z",
+            "certificat_echeance": "valide",
             "certificat_empreinte": "0123456789abcdef",
             "certificat_adresse": "conforme", "identite_cabinet": True,
             "maj_etape": "repos", "maj_resultat": "appliquee", "maj_code": None,
@@ -1577,6 +1584,38 @@ class PageEtat(unittest.TestCase):
         self.assertIn("export des bilans est refusé", page)
         vide = self.etat_complet(journal_technique=[])
         self.assertIn("Aucune ligne", serveur.rendre_etat_html(vide))
+
+    def test_html_dit_chaque_echeance(self):
+        # La ligne « Échéance du certificat » porte le jeton ET sa phrase, qui
+        # dit quoi faire : le jeton seul ne le dirait pas (C3-T2a).
+        for jeton in serveur.ECHEANCES_CERTIFICAT:
+            with self.subTest(jeton=jeton):
+                page = serveur.rendre_etat_html(
+                    self.etat_complet(certificat_echeance=jeton))
+                self.assertIn("Échéance du certificat", page)
+                self.assertIn(jeton, page)
+                self.assertIn(
+                    html.escape(serveur.EXPLICATIONS_ECHEANCE[jeton]), page)
+
+    def test_echeance_calculee_sur_le_certificat_charge(self):
+        # construire_etat lit CERTIFICAT_CHARGE (ce qui est servi, D8), à chaque
+        # requête, et ne rend qu'un jeton du vocabulaire.
+        maintenant = datetime.datetime.now(datetime.timezone.utc)
+        for jours, attendu in ((400, "valide"), (20, "a-renouveler"),
+                               (5, "urgent"), (-3, "expire")):
+            charge = {"expire_le": maintenant + datetime.timedelta(days=jours, hours=1),
+                      "adresses": (), "empreinte": "0123456789abcdef"}
+            with self.subTest(jours=jours), unittest.mock.patch.object(
+                    serveur, "CERTIFICAT_CHARGE", charge):
+                etat = serveur.construire_etat(self.config(), self.dossier)
+                self.assertEqual(etat["certificat_echeance"], attendu)
+                self.assertIn(etat["certificat_echeance"],
+                              serveur.ECHEANCES_CERTIFICAT)
+        for charge in (None, {}, {"expire_le": None, "adresses": ()}):
+            with self.subTest(charge=charge), unittest.mock.patch.object(
+                    serveur, "CERTIFICAT_CHARGE", charge):
+                etat = serveur.construire_etat(self.config(), self.dossier)
+                self.assertEqual(etat["certificat_echeance"], "inconnue")
 
     def test_html_dit_chaque_verdict(self):
         for verdict in sorted(serveur.VERDICTS_ADRESSE):

@@ -932,8 +932,9 @@ class ServeurEnMarche(unittest.TestCase):
         statut, entetes, etat = self.etat()
         self.assertEqual(statut, 200)
         self.assertEqual(entetes["content-type"], "application/json; charset=utf-8")
-        self.assertEqual(len(serveur.CLES_ETAT), 15)
-        self.assertEqual(set(etat), set(serveur.CLES_ETAT))
+        self.assertEqual(len(serveur.CLES_ETAT), 16)
+        self.assertEqual(list(etat), list(serveur.CLES_ETAT))
+        self.assertIn(etat["certificat_echeance"], serveur.ECHEANCES_CERTIFICAT)
         # Aucune clé de configuration n'y figure (« journal_technique » est
         # un nom partagé : ici, ce sont les lignes du journal, pas le réglage).
         for champ in ("mot_de_passe", "utilisateur", "port", "dossier_pdf",

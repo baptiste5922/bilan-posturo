@@ -164,6 +164,8 @@ EVENEMENTS_TECHNIQUES = frozenset({
     "DEMARRAGE", "ARRET", "TLS_REFUSE", "AUTH_REFUSEE",
     "REPONSE", "DEPOT", "ECHEC_ECRITURE", "ROTATION", "LOGO",
     "DEMARRAGE_REFUSE",
+    # Veille du certificat (C3-T2a) : échéance et adresse, sans adresse.
+    "CERTIFICAT",
     # Mise à jour (C5-T2a). MAJ_CONTROLE ne sert qu'en C5-T2b : déclaré ici pour
     # ne toucher le vocabulaire qu'une fois. Aucun n'est préfixe d'un autre.
     "MAJ_REFUSEE", "MAJ_REPORTEE", "MAJ_APPLIQUEE", "MAJ_RETOUR", "MAJ_CONTROLE",
@@ -216,11 +218,11 @@ JOURNAL_TECHNIQUE_ACTIF = True
 
 # Page d'état (C4-T3) : la liste fermée des informations, dans l'ordre où
 # la page les présente. Source dont les tests se dérivent, jamais recopiée ;
-# C3-T2 y ajoutera son champ le jour venu.
+# C3-T2a y a ajouté le sien (certificat_echeance).
 CLES_ETAT = (
     "version", "demarre_le", "dernier_depot", "disque_libre_octets",
-    "certificat_expire_le", "certificat_empreinte", "certificat_adresse",
-    "identite_cabinet",
+    "certificat_expire_le", "certificat_echeance", "certificat_empreinte",
+    "certificat_adresse", "identite_cabinet",
     "maj_etape", "maj_resultat", "maj_code", "maj_le", "maj_version",
     "maj_controle_le",
     "journal_technique",
@@ -244,6 +246,31 @@ LIGNES_ETAT = 30
 QUEUE_ETAT_OCTETS = 64 * 1024
 # Sous ce nombre de jours restants, la page ajoute « à renouveler ».
 JOURS_CERTIFICAT_A_RENOUVELER = 30
+# À partir de ce nombre de jours restants (inclus) et en deçà, l'échéance est
+# « urgent » : c'est aussi le seuil de l'avertissement de la console (C3-T2a).
+JOURS_CERTIFICAT_URGENT = 14
+# Vocabulaire fermé de l'échéance du certificat, du plus sain au moins connu.
+# Un seul vocabulaire ASCII, partagé par /etat (JSON) et technique.log (D5) :
+# la valeur d'un `clé=valeur` du journal ne doit contenir ni espace ni accent.
+ECHEANCES_CERTIFICAT = ("valide", "a-renouveler", "urgent", "expire", "inconnue")
+# Les verdicts d'adresse de VERDICTS_ADRESSE, en jetons ASCII pour le seul
+# journal : « adresse changée » contient une espace et casserait le découpage
+# `clé=valeur`. /etat garde, lui, les mots de VERDICTS_ADRESSE, inchangés.
+JETONS_ADRESSE = {
+    "conforme": "conforme",
+    "adresse changée": "changee",
+    "indéterminé": "indetermine",
+}
+if set(JETONS_ADRESSE) != VERDICTS_ADRESSE:
+    # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut) : un
+    # verdict ajouté sans son jeton ferait lever verdict_adresse -> la veille.
+    raise AssertionError(
+        "JETONS_ADRESSE doit couvrir exactement VERDICTS_ADRESSE")
+# Au-delà de ce délai, en temps monotone, un état qui n'est pas nominal est
+# écrit de nouveau, même inchangé : il doit figurer dans tout extrait récent.
+INTERVALLE_RAPPEL_CERTIFICAT = 24 * 3600
+# L'unique état sans rappel : échéance lointaine ET adresse couverte.
+ETAT_CERTIFICAT_NOMINAL = ("valide", JETONS_ADRESSE["conforme"])
 
 # Mise à jour (C5-T2a). Le dossier est nommé UNE fois ici : maj.py le reprend
 # par import, et le serveur n'y crée jamais rien (il est réservé à SYSTEM et aux
@@ -1169,12 +1196,22 @@ def boucle_purge_periodique(arret, attente=PURGE_PERIODIQUE_SECONDES,
     simulé et n'attend jamais. `arret.wait()` rend True quand l'événement est
     levé, ce qui arrête la boucle sans attendre le délai. Aucune exception
     n'arrête la boucle (un journal ne doit jamais coûter autre chose que
-    lui-même), et rien n'est journalisé : une erreur de purge se retrouvera
-    à l'écriture suivante, qui repasse par les mêmes fonctions.
+    lui-même), et la purge ne journalise rien : une erreur de purge se
+    retrouvera à l'écriture suivante, qui repasse par les mêmes fonctions.
+
+    La veille du certificat (C3-T2a) se greffe sur ce fil plutôt que d'en
+    ouvrir un autre : elle suit l'entretien, dans un `try` SÉPARÉ, de sorte
+    qu'une veille qui échoue n'empêche pas la purge, et l'inverse non plus.
+    Elle n'a pas d'horloge injectée ici : celle de la purge est locale et
+    naïve, la sienne est en UTC.
     """
     while not arret.wait(attente):
         try:
             entretenir_journaux(horloge() if horloge is not None else None)
+        except Exception:
+            pass
+        try:
+            veiller_certificat()
         except Exception:
             pass
 
@@ -1737,6 +1774,113 @@ def verdict_adresse(adresses, est_portee=adresse_portee):
     return "adresse changée"
 
 
+def echeance_certificat(expire_le, maintenant):
+    """Où en est l'échéance : (jeton d'ECHEANCES_CERTIFICAT, jours restants).
+
+    Fonction totale : une date absente, naïve face à une date avec fuseau, ou
+    qui n'est pas une date, donne ("inconnue", None). Les jours sont le plancher
+    de (expire_le - maintenant), comme sur la page d'état : « J+0 » désigne
+    donc les vingt-quatre dernières heures, encore « urgent ».
+    """
+    try:
+        jours = (expire_le - maintenant).days
+    except (TypeError, ValueError, OverflowError, AttributeError):
+        return "inconnue", None
+    if jours < 0:
+        return "expire", jours
+    if jours <= JOURS_CERTIFICAT_URGENT:
+        return "urgent", jours
+    if jours < JOURS_CERTIFICAT_A_RENOUVELER:
+        return "a-renouveler", jours
+    return "valide", jours
+
+
+def etat_certificat(expire_le, adresses, maintenant, est_portee=adresse_portee):
+    """(échéance, jours, jeton d'adresse) du certificat chargé : la matière
+    de la ligne CERTIFICAT, sans rien d'écrit ni d'affiché."""
+    echeance, jours = echeance_certificat(expire_le, maintenant)
+    adresse = JETONS_ADRESSE[verdict_adresse(adresses, est_portee)]
+    return echeance, jours, adresse
+
+
+def formater_detail_certificat(echeance, jours, adresse):
+    return "echeance={} jours={} adresse={}".format(
+        echeance, "inconnu" if jours is None else jours, adresse)
+
+
+def detail_certificat(expire_le, adresses, maintenant, est_portee=adresse_portee):
+    """Détail de la ligne CERTIFICAT : trois jetons, jamais une adresse.
+
+    Exactement `echeance=<jeton> jours=<entier ou inconnu> adresse=<jeton>` :
+    ni « . » ni « : », donc rien qu'un motif d'adresse puisse reconnaître. Le
+    nombre de jours est un entier, jamais un texte venu du certificat.
+    """
+    return formater_detail_certificat(
+        *etat_certificat(expire_le, adresses, maintenant, est_portee))
+
+
+# Dernier état écrit par veiller_certificat et instant monotone de l'écriture.
+# En mémoire seulement : perdu au redémarrage, qui réécrit de toute façon la
+# ligne (D6). Un verrou PROPRE : ni _verrou_journal ni _verrou_compteurs.
+_VEILLE_CERTIFICAT = {"etat": None, "mono": None}
+_verrou_veille = threading.Lock()
+
+
+def veiller_certificat(maintenant=None, mono=time.monotonic):
+    """Écrit la ligne CERTIFICAT quand D6 le demande, sinon se tait.
+
+    La ligne est écrite : toujours au premier appel (le démarrage) ; ensuite si
+    l'état (échéance, adresse) a changé ; ou, hors état nominal, si la dernière
+    écriture date d'au moins INTERVALLE_RAPPEL_CERTIFICAT. Les jours n'entrent
+    pas dans la comparaison, sans quoi chaque cabinet écrirait une ligne par
+    jour. Lit CERTIFICAT_CHARGE, ce qui est servi, jamais le fichier (D8).
+
+    Totale : sans certificat chargé elle ne fait rien. La décision se prend sous
+    un verrou propre, l'écriture hors de tout verrou : journaliser_technique
+    prend _verrou_journal, qui n'est pas réentrant.
+    """
+    charge = CERTIFICAT_CHARGE
+    if charge is None:
+        return
+    if maintenant is None:
+        maintenant = datetime.datetime.now(datetime.timezone.utc)
+    echeance, jours, adresse = etat_certificat(
+        charge.get("expire_le"), charge.get("adresses", ()), maintenant)
+    etat = (echeance, adresse)
+    with _verrou_veille:
+        instant = mono()
+        dernier = _VEILLE_CERTIFICAT["etat"]
+        ecrire = (
+            dernier is None
+            or etat != dernier
+            or (etat != ETAT_CERTIFICAT_NOMINAL
+                and instant - _VEILLE_CERTIFICAT["mono"]
+                >= INTERVALLE_RAPPEL_CERTIFICAT))
+        if ecrire:
+            _VEILLE_CERTIFICAT["etat"] = etat
+            _VEILLE_CERTIFICAT["mono"] = instant
+    if ecrire:
+        journaliser_technique(
+            "CERTIFICAT", formater_detail_certificat(echeance, jours, adresse))
+
+
+def avertissement_certificat(echeance, jours):
+    """La phrase de la console pour un certificat « urgent » ou « expire », ou
+    None. Sans adresse : la console peut être photographiée."""
+    if echeance == "expire":
+        return ("AVERTISSEMENT : certificat expiré — le serveur répond, mais "
+                "chaque tablette affichera un avertissement de sécurité. Le "
+                "réémettre sans attendre (mode d'emploi, « Le certificat "
+                "serveur expire »).")
+    if echeance == "urgent":
+        reste = ("moins d'un jour" if jours == 0
+                 else "{} jour{}".format(jours, "s" if jours > 1 else ""))
+        return ("AVERTISSEMENT : certificat expirant dans {} — le réémettre "
+                "sans attendre (mode d'emploi, « Le certificat serveur "
+                "expire »).".format(reste))
+    return None
+
+
 def dernieres_lignes_techniques():
     """Au plus LIGNES_ETAT dernières lignes de technique.log courant, ou None
     quand le journal technique est désactivé.
@@ -1868,6 +2012,9 @@ def construire_etat(config, dossier_pdf):
         "disque_libre_octets": libre,
         "certificat_expire_le": (
             expire_le.strftime("%Y-%m-%dT%H:%M:%SZ") if expire_le else None),
+        # Un jeton seul, recalculé à chaque requête sur ce qui est servi (D8).
+        "certificat_echeance": echeance_certificat(
+            expire_le, datetime.datetime.now(datetime.timezone.utc))[0],
         "certificat_empreinte": charge.get("empreinte", "indisponible"),
         "certificat_adresse": verdict_adresse(charge.get("adresses", ())),
         "identite_cabinet": identite_renseignee(config),
@@ -1893,6 +2040,32 @@ EXPLICATIONS_ADRESSE = {
         "rien à comparer : le certificat ne porte que des adresses de boucle "
         "(localhost), ou il n'a pas pu être lu."),
 }
+
+
+# Phrase affichée par échéance : le jeton seul ne dit pas quoi faire. Les clés se
+# dérivent d'ECHEANCES_CERTIFICAT (garde de module ci-dessous), sans adresse.
+EXPLICATIONS_ECHEANCE = {
+    "valide": "le certificat est valable encore longtemps : rien à faire.",
+    "a-renouveler": (
+        "le certificat expire dans moins de {} jours : prévoir sa réémission "
+        "à la prochaine séance (mode d'emploi, « Le certificat serveur "
+        "expire »).".format(JOURS_CERTIFICAT_A_RENOUVELER)),
+    "urgent": (
+        "le certificat expire dans {} jours ou moins : le réémettre sans "
+        "attendre (mode d'emploi, « Le certificat serveur expire »)."
+        .format(JOURS_CERTIFICAT_URGENT)),
+    "expire": (
+        "le certificat a expiré : le serveur répond encore, mais chaque "
+        "tablette affiche un avertissement de sécurité. Le réémettre "
+        "aujourd'hui (mode d'emploi, « Le certificat serveur expire »)."),
+    "inconnue": (
+        "la date d'expiration n'a pas pu être lue : envoyer technique.log au "
+        "support (mode d'emploi, « Le second journal »)."),
+}
+if set(EXPLICATIONS_ECHEANCE) != set(ECHEANCES_CERTIFICAT):
+    # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut).
+    raise AssertionError(
+        "EXPLICATIONS_ECHEANCE doit couvrir exactement ECHEANCES_CERTIFICAT")
 
 
 def _go(octets):
@@ -1975,6 +2148,9 @@ def rendre_etat_html(etat, maintenant=None):
          if etat["disque_libre_octets"] is None
          else _go(etat["disque_libre_octets"])),
         ("Certificat valable jusqu'au", _texte_certificat(etat, maintenant)),
+        ("Échéance du certificat", "{} — {}".format(
+            etat["certificat_echeance"],
+            EXPLICATIONS_ECHEANCE.get(etat["certificat_echeance"], ""))),
         ("Empreinte du certificat", etat["certificat_empreinte"]),
         ("Adresse du PC et certificat", "{} — {}".format(verdict, explication)),
         ("Identité du cabinet", "renseignée" if etat["identite_cabinet"]
@@ -3227,6 +3403,15 @@ def demarrer():
     CERTIFICAT_CHARGE = dict(lire_certificat(certificat), empreinte=empreinte)
     journaliser_technique("DEMARRAGE", "version={} port={} certificat={} {}".format(
         VERSION_EN_COURS, config["port"], empreinte, verdict_certificat(empreinte)))
+    # La veille écrit sa première ligne ici, avant serve_forever(), et ne peut
+    # rien refuser : un certificat expiré démarre et alerte (D3). Aucun
+    # `return 1` : le refus de démarrer reste celui du chargement du certificat.
+    veiller_certificat()
+    avertissement = avertissement_certificat(*echeance_certificat(
+        CERTIFICAT_CHARGE.get("expire_le"),
+        datetime.datetime.now(datetime.timezone.utc)))
+    if avertissement:
+        print("\n" + avertissement)
     if motif_logo:
         # !r : le chemin est une saisie libre, qu'un retour à la ligne ou un
         # caractère de contrôle ne doit pas laisser forger une ligne du
