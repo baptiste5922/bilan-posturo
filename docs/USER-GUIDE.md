@@ -238,10 +238,12 @@ that `https://<the_new_IP>:8000/sante` answers.
 
 **Warning: assessments left in the queue under the old address will not be
 sent from the new shortcut.** The tablet keeps the queue and the draft
-separately for each address: a new shortcut opens an empty queue. Before
-changing the shortcut, check whether the tablet has assessments waiting; if it
-does, prefer step 2, or get those assessments out (restore the old address long
-enough to send them) before changing address.
+separately for each address: a new shortcut opens an empty queue, and the old
+shortcut no longer loads anything. So there is no way, that morning, to check
+whether assessments are still waiting: **assume they are**. Choose step 2
+whenever the old address can be restored; it sends them on its own. Step 3 is
+only suitable if the queue is known to be empty, for instance because a tab of
+the old shortcut, left open, shows it empty.
 
 To stop this recurring, make the reservation of step 2 as soon as everything
 works.

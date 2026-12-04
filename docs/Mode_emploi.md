@@ -247,9 +247,12 @@ répond.
 **Attention : les bilans restés en file d'attente sous l'ancienne adresse ne
 partiront pas depuis le nouveau favori.** La tablette garde la file et le
 brouillon séparément pour chaque adresse : un favori neuf ouvre une file
-vide. Avant de changer le favori, regarder si la tablette a des bilans en
-attente ; si oui, préférer l'étape 2, ou récupérer ces bilans (rétablir
-l'ancienne adresse le temps de les envoyer) avant de changer d'adresse.
+vide, et l'ancien favori ne charge plus rien. On ne peut donc pas vérifier, ce
+matin-là, s'il reste des bilans en attente : **les tenir pour présents**.
+Choisir l'étape 2 chaque fois que l'ancienne adresse peut être rétablie ; elle
+les envoie d'elle-même. L'étape 3 ne convient que si la file est vide de façon
+certaine, par exemple parce qu'un onglet de l'ancien favori, resté ouvert,
+l'affiche vide.
 
 Pour éviter que cela se reproduise, faire la réservation de l'étape 2 dès que
 tout fonctionne.
