@@ -1848,8 +1848,8 @@ def veiller_certificat(maintenant=None, mono=time.monotonic):
         charge.get("expire_le"), charge.get("adresses", ()), maintenant)
     etat = (echeance, adresse)
     with _verrou_veille:
-        instant = mono()
         dernier = _VEILLE_CERTIFICAT["etat"]
+        instant = mono()
         ecrire = (
             dernier is None
             or etat != dernier

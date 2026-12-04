@@ -517,11 +517,12 @@ class TestRepetition(unittest.TestCase):
 
     def test_des_appels_simultanes_ne_doublent_pas_la_premiere_ligne(self):
         # Déterministe, sans compter sur la chance de l'ordonnanceur : l'horloge
-        # monotone injectée est lue À L'INTÉRIEUR de la section critique, et
-        # chaque fil y attend l'autre au plus un instant. Sous le verrou, le
-        # second fil ne peut pas y entrer : la barrière lâche au délai, le
-        # premier écrit, le second voit l'état posé. Sans verrou, les deux fils
-        # s'y retrouvent, lisent tous deux « rien d'écrit » et écrivent chacun.
+        # monotone injectée est lue À L'INTÉRIEUR de la section critique, entre
+        # la lecture du dernier état et son écriture, et chaque fil y attend
+        # l'autre au plus un instant. Sous le verrou, le second fil ne peut pas
+        # y entrer : la barrière lâche au délai, le premier écrit, le second voit
+        # l'état posé. Sans verrou, les deux fils s'y retrouvent, ont lu tous
+        # deux « rien d'écrit » et écrivent chacun.
         self.charger(400)
         barriere = threading.Barrier(2, timeout=0.5)
 
