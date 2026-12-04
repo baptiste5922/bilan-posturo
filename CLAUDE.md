@@ -5,10 +5,10 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 2 décembre 2026, par `/cloture-projet`
+**Dernière mise à jour :** 4 décembre 2026, par `/cloture-projet`
 **Version :** V1 en production au cabinet ; `main` porte la 1.1.0
 (`formulaire/version.json`), sous **BUSL 1.1** depuis le 14 octobre 2026
-**Jalon en cours :** V2 — 30 tâches livrées, C1-T5 et C9-T2 fusionnées en
+**Jalon en cours :** V2 — 31 tâches livrées, C1-T5 et C9-T2 fusionnées en
 attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 **`d43350a` (26 août)**, étiquette `production-cabinet-01`, fiche
 `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
@@ -45,7 +45,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 180 tests Python + 17 suites Node |
+| `tests/` | 1 184 tests Python + 18 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -95,7 +95,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4 **livrés** ; T5 **sortie de la V2** ; T6 |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
-| C7 | Filet de tests | **T1, T5 livrés** ; T2, T3, T4, T6 |
+| C7 | Filet de tests | **T1, T2 (moteur), T5 livrés** ; T3, T4, T6 |
 | C8 | Mécanisme de licence d'abonnement | à faire (grâce de 30 j puis export bloqué : décidé) |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
 
@@ -140,10 +140,11 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 180 Python (23 sautés sur le Mac) et 17 suites Node, tous verts
-au 2 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 184 Python (23 sautés sur le Mac) et 18 suites Node, tous verts
+au 4 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
-~7 min, `npm test` davantage : les lancer en arrière-plan, sortie dans un fichier.
+~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
+suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
 
 **Mises à jour (C5-T2)** : paquets par client sur un hébergement statique (D-M1),
 adresse imprévisible gardée hors du dépôt. **Ne pas activer le client au cabinet
@@ -152,14 +153,13 @@ rapide (B-5 variante 4). Fiches A et B (`docs/essais/C5-T2-windows.md`) : VM.
 
 **Mesures de Baptiste en attente** : C1-T5 (`docs/essais/C1-T5-client-fictif.md`)
 et C9-T2 (`docs/essais/C9-T2-fabrication.md`). Avant le premier client hors
-pilote, trancher D-O1 (où vit son schéma) et D-O2 (sa palette), bloc C9-T2.
-**Et des gestes** : générer et sauvegarder la clé de publication
-(`docs/cle-publication.md`) ; choisir l'hébergeur et trancher D9 avant C5-T3.
+pilote, trancher D-O1 (où vit son schéma) et D-O2 (sa palette), bloc C9-T2, et
+fermer la collision d'`id` du moteur (constats de C7-T2). **Et des gestes** :
+générer la clé (`docs/cle-publication.md`), choisir l'hébergeur, trancher D9 avant C5-T3.
 
 **Une grille n'entre dans un schéma client** qu'aux trois conditions de
-`docs/schema-formulaire.md`, dont un export d'essai **sur la tablette du
-client**, à sa largeur : au-delà de 1 192 px, l'export est refusé ; sous
-~735 px de fenêtre, une grille de 20 lignes est coupée entre deux pages.
+`docs/schema-formulaire.md`, dont un export d'essai **sur sa tablette** : refusé
+au-delà de 1 192 px ; sous ~735 px, une grille de 20 lignes se coupe en deux pages.
 
 **Avant d'envoyer le paquet au prospect** : essai de C3-T3a sur une VM Windows
 propre, fiche `docs/essais/C3-T3a-windows.md`. Et annoncer à la praticienne
@@ -170,6 +170,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-02 — Le moteur de rendu a son filet](docs/resumes/2026-12-02-moteur-de-rendu-teste.md) :
+  C7-T2 livrée ; audit CONFORME ; `test_logo.js` enfin en CI ; 4 écarts du moteur consignés.
 - [2026-12-01 (3) — Un brouillon proposé attend qu'on le tranche](docs/resumes/2026-12-01-brouillon-propose.md) :
   C6-T9 livrée ; audit CONFORME ; C6-T10 candidate.
 - [2026-12-01 (2) — Un brouillon relu ne casse plus rien, et chaque réponse porte sa politique](docs/resumes/2026-12-01-brouillon-et-politique-de-contenu.md) :
@@ -178,8 +180,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C6-T2 livrée ; audit CONFORME au réaudit ; deux faibles versés dans la ROADMAP.
 - [2026-11-25 — Un client de mise à jour, et un serveur qu'une connexion muette ne fige plus](docs/resumes/2026-11-25-client-de-mise-a-jour.md) :
   C5-T2a, C5-T2b, C6-T8 livrées ; audits CONFORMES ; C5-T2 attend la VM.
-- [2026-11-09 — Un paquet de mise à jour que le cabinet sait authentifier](docs/resumes/2026-11-09-paquet-signe.md) :
-  C5-T1 livrée ; audit CONFORME au réaudit.
 
 ## Comment on travaille ici
 
