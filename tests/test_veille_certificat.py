@@ -516,18 +516,32 @@ class TestRepetition(unittest.TestCase):
             self.assertNotIn("2001", detail)
 
     def test_des_appels_simultanes_ne_doublent_pas_la_premiere_ligne(self):
+        # Déterministe, sans compter sur la chance de l'ordonnanceur : l'horloge
+        # monotone injectée est lue À L'INTÉRIEUR de la section critique, et
+        # chaque fil y attend l'autre au plus un instant. Sous le verrou, le
+        # second fil ne peut pas y entrer : la barrière lâche au délai, le
+        # premier écrit, le second voit l'état posé. Sans verrou, les deux fils
+        # s'y retrouvent, lisent tous deux « rien d'écrit » et écrivent chacun.
         self.charger(400)
-        depart = threading.Barrier(8)
+        barriere = threading.Barrier(2, timeout=0.5)
+
+        def mono_en_rendez_vous():
+            try:
+                barriere.wait()
+            except threading.BrokenBarrierError:
+                pass
+            return self.mono()
+
         erreurs = []
 
         def appel():
             try:
-                depart.wait(5)
-                self.passer()
+                serveur.veiller_certificat(
+                    maintenant=MAINTENANT, mono=mono_en_rendez_vous)
             except Exception as erreur:                # pragma: no cover
                 erreurs.append(erreur)
 
-        fils = [threading.Thread(target=appel) for _ in range(8)]
+        fils = [threading.Thread(target=appel) for _ in range(2)]
         for fil in fils:
             fil.start()
         for fil in fils:
