@@ -8,7 +8,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Dernière mise à jour :** 4 décembre 2026, par `/cloture-projet`
 **Version :** V1 en production au cabinet ; `main` porte la 1.1.0
 (`formulaire/version.json`), sous **BUSL 1.1** depuis le 14 octobre 2026
-**Jalon en cours :** V2 — 31 tâches livrées, C1-T5 et C9-T2 fusionnées en
+**Jalon en cours :** V2 — 32 tâches livrées, C1-T5 et C9-T2 fusionnées en
 attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 **`d43350a` (26 août)**, étiquette `production-cabinet-01`, fiche
 `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
@@ -29,7 +29,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 
 | Composant | Rôle |
 |---|---|
-| `serveur/serveur.py` (~3 200 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, arrêt concerté |
+| `serveur/serveur.py` (~3 500 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, veille du certificat (C3-T2a), arrêt concerté |
 | `serveur/maj.py` (~2 550 l.) | Client de mise à jour (C5-T2) : télécharge, vérifie, applique la nuit, revient en arrière ; tâche `BilanPosturo-MiseAJour` ; **désactivé** sans adresse de publication |
 | `serveur/generer_autorite.py` | Autorité de certification locale + certificat serveur |
 | `formulaire/script.js` | PDF, stylet, brouillon, dépôt, file d'attente, tokens de couleur |
@@ -45,7 +45,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 184 tests Python + 18 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | 1 231 tests Python + 18 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -91,7 +91,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C0 | Cadre juridique et licence | T1 **livré** ; T2 (contrat RGPD, modèles génériques) à faire |
 | C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b **livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
-| C3 | Adressage, certificat et installateur | T1, **T3a livrés** (T3a : VM Windows à faire) ; T2, T3, T4 |
+| C3 | Adressage, certificat et installateur | T1, **T2a (veille)**, T3a **livrés** (T3a : VM Windows à faire) ; **T2b** (réémission, D1 et D2 tranchées), T3, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4 **livrés** ; T5 **sortie de la V2** ; T6 |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
@@ -140,7 +140,7 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 184 Python (23 sautés sur le Mac) et 18 suites Node, tous verts
+**Tests :** 1 231 Python (23 sautés sur le Mac) et 18 suites Node, tous verts
 au 4 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
@@ -151,11 +151,11 @@ adresse imprévisible gardée hors du dépôt. **Ne pas activer le client au cab
 (D-M3) avant** C6-T8 installée (visite C1-T4b) **et** la mesure du Démarrage
 rapide (B-5 variante 4). Fiches A et B (`docs/essais/C5-T2-windows.md`) : VM.
 
-**Mesures de Baptiste en attente** : C1-T5 (`docs/essais/C1-T5-client-fictif.md`)
-et C9-T2 (`docs/essais/C9-T2-fabrication.md`). Avant le premier client hors
-pilote, trancher D-O1 (où vit son schéma) et D-O2 (sa palette), bloc C9-T2, et
-fermer la collision d'`id` du moteur (constats de C7-T2). **Et des gestes** :
-générer la clé (`docs/cle-publication.md`), choisir l'hébergeur, trancher D9 avant C5-T3.
+**Mesures de Baptiste en attente** : C1-T5 (`docs/essais/C1-T5-client-fictif.md`),
+C9-T2 (`docs/essais/C9-T2-fabrication.md`) et, sur VM, un `adresse=changee` passager
+au démarrage du PC (C3-T2a). Avant le premier client hors pilote, trancher D-O1
+(son schéma), D-O2 (sa palette) et fermer la collision d'`id` du moteur (C7-T2).
+**Et des gestes** : générer la clé (`docs/cle-publication.md`), choisir l'hébergeur, trancher D9 avant C5-T3.
 
 **Une grille n'entre dans un schéma client** qu'aux trois conditions de
 `docs/schema-formulaire.md`, dont un export d'essai **sur sa tablette** : refusé
@@ -170,6 +170,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-04 — Le certificat se surveille, et un changement d'adresse se voit](docs/resumes/2026-12-04-veille-du-certificat.md) :
+  C3-T2 découpée, D1-D3 tranchées ; C3-T2a livrée ; audit CONFORME ; C3-T2b à cadrer.
 - [2026-12-02 — Le moteur de rendu a son filet](docs/resumes/2026-12-02-moteur-de-rendu-teste.md) :
   C7-T2 livrée ; audit CONFORME ; `test_logo.js` enfin en CI ; 4 écarts du moteur consignés.
 - [2026-12-01 (3) — Un brouillon proposé attend qu'on le tranche](docs/resumes/2026-12-01-brouillon-propose.md) :
@@ -178,8 +180,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C6-T3 et C6-T1 livrées ; audits CONFORMES ; C6-T9 ouverte.
 - [2026-12-01 — Un mot de passe faux coûte du temps, jamais un bilan](docs/resumes/2026-12-01-limitation-authentification.md) :
   C6-T2 livrée ; audit CONFORME au réaudit ; deux faibles versés dans la ROADMAP.
-- [2026-11-25 — Un client de mise à jour, et un serveur qu'une connexion muette ne fige plus](docs/resumes/2026-11-25-client-de-mise-a-jour.md) :
-  C5-T2a, C5-T2b, C6-T8 livrées ; audits CONFORMES ; C5-T2 attend la VM.
 
 ## Comment on travaille ici
 
