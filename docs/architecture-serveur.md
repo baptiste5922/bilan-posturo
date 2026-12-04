@@ -88,18 +88,28 @@ sécurité**. Chercher « confinement » n'y mène pas ; chercher
 qui veut comprendre le reste, parce que **les tests s'en dérivent au lieu de
 recopier des listes** : `EVENEMENTS_TECHNIQUES`, `ROUTES_TECHNIQUES`,
 `MOTIFS_REFUS_DEPOT`, `MOTIFS_REFUS_LOGO`, `MOTIFS_REFUS_DEMARRAGE`,
-`CLES_ETAT`, `ETAPES_MAJ`, `RESULTATS_MAJ`, `EXTENSIONS_SERVIES`. Modifier un
+`CLES_ETAT`, `ECHEANCES_CERTIFICAT`, `JETONS_ADRESSE`, `ETAPES_MAJ`,
+`RESULTATS_MAJ`, `EXTENSIONS_SERVIES`. Modifier un
 de ces ensembles modifie du même geste ce que les tests exigent.
 
-On y trouve aussi deux `raise AssertionError` **explicites** au niveau du
-module (cohérence de `EVENEMENT_ROTATION` et de `CHAMPS_ETAT_HORODATES`) :
-jamais des `assert`, qui disparaîtraient sous `python -O`.
+On y trouve aussi des `raise AssertionError` **explicites** au niveau du
+module (cohérence de `EVENEMENT_ROTATION`, de `CHAMPS_ETAT_HORODATES`, de
+`JETONS_ADRESSE` avec `VERDICTS_ADRESSE` et de `EXPLICATIONS_ECHEANCE` avec
+`ECHEANCES_CERTIFICAT`) : jamais des `assert`, qui disparaîtraient sous
+`python -O`.
 
 **Journal.** La section la plus longue du fichier après `Serveur`, et la plus
 indépendante : rotation (5 Mo × 3), purge d'archive à la conservation
 configurée, et un **fil de purge périodique** (6 h) dont la raison est écrite
 dans les constantes — la promesse « au plus N mois » doit tenir même quand
-plus rien ne s'écrit. `ROTATION` échappe de nécessité à `journaliser_technique`
+plus rien ne s'écrit. Depuis C3-T2a, **le même fil porte aussi la veille du
+certificat** (`veiller_certificat`, événement `CERTIFICAT`) : elle suit
+l'entretien des journaux dans un `try/except` **séparé**, de sorte qu'une veille
+qui échoue n'empêche pas la purge et que l'inverse non plus. Pas de fil de plus
+(chaque fil a coûté cher sous Windows, C7-T5). Son état — dernier état écrit et
+instant monotone de l'écriture — vit dans `_VEILLE_CERTIFICAT`, sous son propre
+verrou : la ligne est écrite au démarrage, puis quand l'état change, ou toutes
+les 24 h tant qu'il n'est pas `valide` et `conforme`. `ROTATION` échappe de nécessité à `journaliser_technique`
 (le verrou n'est pas réentrant : interblocage certain), d'où la constante
 `EVENEMENT_ROTATION` dérivée une seule fois.
 
@@ -150,7 +160,7 @@ rendent le fichier difficile à couper.
 | `DERNIER_DEPOT` | Serveur (`traiter_post`) | Page d'état |
 | `DEPOTS_EN_COURS` | Arrêt concerté (`entrer_depot`/`sortir_depot`, appelés par `do_POST`) | Arrêt concerté |
 | `DERNIERE_ACTIVITE` | Arrêt concerté (`marquer_activite`, appelée par les routes) | Arrêt concerté |
-| `CERTIFICAT_CHARGE` | Démarrage | Page d'état |
+| `CERTIFICAT_CHARGE` | Démarrage | Page d'état, veille du certificat (fil périodique) |
 | `JOURNAL_TECHNIQUE_ACTIF` | Démarrage | Journal technique, Page d'état |
 | `CONSERVATION_JOURNAUX_MOIS` | Démarrage | Journal |
 | `_PROTECTION_SIGNALEE` | Arrêt concerté | Arrêt concerté |
@@ -277,7 +287,7 @@ l'on touche à une section.
 | Logo (et confinement) | `test_logo.py` (forme, confinement, casse Windows, défaut fermé, logo au démarrage) ; `test_liens_servis.py::ConfinementServi`, `ToleranceDeLaCasse`, `LiensServis`, `JonctionsReelles` ; `test_racine_web.py` (motif de refus, formes Unicode, signalement, jonctions) |
 | Nom de fichier | `test_serveur.py::AssainirNom`, `CheminLibre`, `EcritureAtomique`, `EcrituresPatientes`, `PortabiliteWindows` |
 | Journal | `test_serveur.py::RotationDuJournal` ; `test_conservation.py` (rotation mensuelle, purge des archives, purge à l'écriture, fil périodique, rotation atomique) |
-| Journal technique | `test_serveur.py::JournalTechnique`, `DepotEchecEcritureSansFuite` |
+| Journal technique | `test_serveur.py::JournalTechnique`, `DepotEchecEcritureSansFuite` ; `test_veille_certificat.py` (échéance, détail, répétition, fil, gardes de module, démarrage en bac) |
 | Page d'état | `test_serveur.py::PageEtat`, `LecteurCertificat`, `VerdictAdresse`, `EtatDeLaMiseAJour` ; `test_integration.py::InterrupteurPageEtat` |
 | Arrêt concerté | `test_serveur.py::DeciderArret`, `SurveillanceDeLArret`, `CompteursDeDepots`, `ObeissanceALaDemandeDArret` ; `test_maj_bout_en_bout.py::ArretConcerte`, `DepotEnCours`, `DepotFige` |
 | Serveur | `test_integration.py::ServeurEnMarche` (bout en bout, vrai TLS) ; `test_requetes_malformees.py` (requêtes malformées, version neutre, forme invalide, filet et index, journalisation) ; `test_negociation_tls.py::FinishRequest`, `NegociationEnBac` ; `test_serveur.py::ExpirationDuDelaiDInactivite` |

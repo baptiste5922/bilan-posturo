@@ -731,6 +731,26 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 
 ### C3-T2 — Renouvellement automatique du certificat
 
+> **Découpée le 4 décembre 2026 en C3-T2a et C3-T2b** (contrat
+> `docs/contrats/C3-T2.md`). La tâche dépassait un contrat dès qu'on
+> l'instruisait : la réémission hors ligne dépend d'un choix de signature qui
+> heurte « bibliothèque standard seule » (D1), et sa valeur pratique d'un choix
+> sur le changement d'adresse (D2). Tranchées par Baptiste le 4 décembre :
+> **D1 = (a)**, signature RSA en Python pur ; **D2 = (ii)**, un changement
+> d'adresse déclenche l'**alerte**, jamais une réémission ; **D3** : avec un
+> certificat expiré, le serveur démarre et alerte.
+> - **C3-T2a — veille** (effort M, bas de fourchette, Complet) : ligne
+>   `CERTIFICAT` dans `technique.log` au démarrage puis toutes les six heures,
+>   champ `certificat_echeance` sur `/etat`, démarrage figé par des tests, mode
+>   d'emploi corrigé. Porte les critères « l'échec est visible à distance avant
+>   l'expiration » et « le serveur ne démarre jamais sans certificat valide
+>   (comportement actuel préservé) ».
+> - **C3-T2b — réémission** (contrat à écrire, `docs/contrats/C3-T2b.md`) :
+>   réémission à J-30 par le fil périodique, rechargement du contexte TLS,
+>   `serveur/certificat.py`. Porte le critère « un certificat à 7 jours de
+>   l'expiration est renouvelé sans intervention ».
+> Rien d'autre ne change dans cette fiche : le reste est la rédaction d'origine.
+
 > **Reconfigurée par C3-T1 le 19 octobre 2026.** Le travail décrit ci-dessous
 > suppose un client ACME DNS-01 ; la voie n°1 n'ayant pas été retenue, il n'y a
 > **ni challenge, ni compte DNS, ni secret d'API** : le certificat serveur se

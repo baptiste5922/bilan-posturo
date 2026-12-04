@@ -214,17 +214,45 @@ de sécurité, alors que rien n'a été modifié. Une erreur
 `ERR_CONNECTION_REFUSED` désigne au contraire un PC joignable dont le serveur
 est arrêté : c'est la tâche planifiée qu'il faut regarder, pas l'adresse.
 
+**1. Confirmer.** Le serveur le note lui-même, au plus six heures après le
+changement : la dernière ligne `CERTIFICAT` de `technique.log` porte
+`adresse=changee`. Le même verdict se lit sur la page d'état, **sur le PC**, à
+`https://localhost:8000/etat` : le certificat couvre toujours `localhost`, la
+page reste donc ouverte même quand l'adresse du PC a changé. (`changee` peut
+aussi vouloir dire qu'une interface est débranchée, Wi-Fi coupé ou câble
+arraché : la rebrancher et recharger la page suffit alors.)
+
+**2. Réparation préférée : rétablir l'ancienne adresse.** Dans l'interface de
+la box, réserver l'adresse d'origine au PC (DHCP statique : associer l'adresse
+MAC du Wi-Fi du PC à `192.168.1.13`), puis redémarrer le PC ou reconnecter son
+réseau. **Rien n'est à réémettre ni à réinstaller**, le favori de la tablette
+redevient bon, et la file d'attente des bilans et le brouillon en cours sont
+préservés : la tablette les range selon l'adresse du favori, et c'est cette
+adresse que l'on a retrouvée.
+
+**3. À défaut, réémettre le certificat avec la nouvelle adresse :**
+
 ```powershell
 ipconfig | findstr IPv4
 python serveur/generer_autorite.py <la_nouvelle_IP>
-python serveur/serveur.py
+Stop-ScheduledTask  -TaskName BilanPosturo
+Start-ScheduledTask -TaskName BilanPosturo
 ```
 
 L'autorité de certification est réutilisée : **rien à réinstaller sur la
-tablette**. Penser ensuite à corriger le raccourci de l'écran d'accueil.
+tablette**. Il faut en revanche changer le favori de la tablette pour la
+nouvelle adresse, puis vérifier que `https://<la_nouvelle_IP>:8000/sante`
+répond.
 
-Pour éviter que cela se reproduise, réserver l'adresse en DHCP statique dans
-l'interface de la box (associer l'adresse MAC du Wi-Fi à `192.168.1.13`).
+**Attention : les bilans restés en file d'attente sous l'ancienne adresse ne
+partiront pas depuis le nouveau favori.** La tablette garde la file et le
+brouillon séparément pour chaque adresse : un favori neuf ouvre une file
+vide. Avant de changer le favori, regarder si la tablette a des bilans en
+attente ; si oui, préférer l'étape 2, ou récupérer ces bilans (rétablir
+l'ancienne adresse le temps de les envoyer) avant de changer d'adresse.
+
+Pour éviter que cela se reproduise, faire la réservation de l'étape 2 dès que
+tout fonctionne.
 
 ### Changer le mot de passe
 
@@ -234,13 +262,34 @@ python serveur/serveur.py --config
 
 ### Le certificat serveur expire
 
-Validité 825 jours. Le regénérer avant la date d'expiration :
+Validité 825 jours. Le serveur veille lui-même sur la date : la ligne
+`CERTIFICAT echeance=<jeton> jours=<n> adresse=<jeton>` de `technique.log`, et
+la ligne « Échéance du certificat » de la page d'état, disent où l'on en est.
+
+| Jeton | Sens | Geste |
+|---|---|---|
+| `valide` | 30 jours ou plus devant soi | rien |
+| `a-renouveler` | moins de 30 jours | prévoir la réémission à la prochaine séance |
+| `urgent` | 14 jours ou moins | réémettre sans attendre |
+| `expire` | la date est passée | réémettre aujourd'hui : le serveur répond encore, mais la tablette affiche un avertissement de sécurité à chaque ouverture |
+| `inconnue` | la date n'a pas pu être lue | envoyer `technique.log` au support |
+
+Un certificat expiré **n'arrête pas** le serveur : il démarre et laisse la ligne
+`CERTIFICAT echeance=expire`. Au démarrage, en console, un certificat `urgent`
+ou `expire` est signalé par `AVERTISSEMENT : certificat …`.
+
+Pour réémettre, avec l'adresse **actuelle** du PC (`ipconfig | findstr IPv4`),
+puis relancer le serveur pour qu'il charge le certificat neuf :
 
 ```powershell
 python serveur/generer_autorite.py 192.168.1.13
+Stop-ScheduledTask  -TaskName BilanPosturo
+Start-ScheduledTask -TaskName BilanPosturo
 ```
 
-L'autorité, elle, est valable 10 ans.
+L'autorité, elle, est valable 10 ans. La page d'état ne rend compte que du
+certificat **chargé** au dernier démarrage : tant que le serveur n'a pas été
+relancé, elle affiche encore l'ancienne date.
 
 ### Consulter le journal
 
@@ -288,6 +337,14 @@ différence entre les deux : `journal.log` ne doit jamais quitter le cabinet ;
 `technique.log` le peut, par courriel, à l'assistance, pour un diagnostic à
 distance sans qu'aucune donnée de santé ne sorte du PC.
 
+Chaque démarrage y laisse une ligne `CERTIFICAT echeance=… jours=… adresse=…` :
+l'échéance du certificat (`valide`, `a-renouveler`, `urgent`, `expire`,
+`inconnue`), le nombre de jours qui restent, et si le certificat couvre encore
+une adresse du PC (`conforme`, `changee`, `indetermine`). Le serveur la
+réécrit ensuite quand l'état change, et une fois par jour tant qu'il n'est pas
+normal (`valide` et `conforme`) : un état anormal figure donc toujours dans un
+extrait récent. Jamais l'adresse elle-même.
+
 Il tourne et se purge exactement comme l'autre journal : archivé au-delà de
 5 Mo ou d'un mois, et plus aucune ligne conservée au-delà de six mois
 (`"conservation_journaux_mois"`, voir plus haut). Une seule durée vaut pour
@@ -325,6 +382,9 @@ Elle dit, ligne à ligne :
 - **Espace libre** du disque qui porte le dossier des PDF ;
 - **Certificat valable jusqu'au** — avec les jours restants, et la mention
   « à renouveler » sous 30 jours (voir « Le certificat serveur expire ») ;
+- **Échéance du certificat** — `valide`, `a-renouveler`, `urgent`, `expire` ou
+  `inconnue`, avec la phrase qui dit quoi faire (voir « Le certificat serveur
+  expire ») ; la même valeur que la ligne `CERTIFICAT` de `technique.log` ;
 - **Empreinte du certificat** — la même que celle des lignes `DEMARRAGE` de
   `technique.log` ;
 - **Adresse du PC et certificat** — `conforme` (le certificat couvre une

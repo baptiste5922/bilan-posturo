@@ -236,8 +236,10 @@ du praticien se réduit à un appel. Le reste se fait à distance (§6).
   seulement que l'adresse est la bonne aujourd'hui), et que la racine est
   installée sur **tous** les appareils du cabinet, pas seulement celui qui a
   servi à l'essai.
-- **C4-T3 et C4-T5** gagnent en importance : le diagnostic à distance est ce
-  qui rend la faiblesse n°1 de la voie n°2 supportable (§6).
+- **C4-T3** gagne en importance : le diagnostic à distance est ce qui rend la
+  faiblesse n°1 de la voie n°2 supportable (§6). **C4-T5** (le réseau privé de
+  support) est depuis **sortie de la V2** (décision métier du 3 novembre 2026,
+  pas de tunnel de support) : le §6 ne s'y appuie plus.
 - Aucune autre tâche n'est touchée. Rien dans `serveur/` ne change du fait de
   cette décision seule.
 
@@ -249,27 +251,54 @@ C'est le seul coût récurrent de la voie retenue, et il faut l'écrire plutôt 
 de le découvrir.
 
 **Événement.** L'opérateur remplace la box ; le bail DHCP fixe disparaît ; le
-PC prend une autre adresse. Le favori de la tablette ne répond plus. Le
-certificat serveur, lui, ne porte plus la bonne adresse : il faut le réémettre.
+PC prend une autre adresse. Le favori de la tablette ne répond plus
+(`ERR_CONNECTION_TIMED_OUT`, ou `ERR_CONNECTION_REFUSED` si un autre appareil a
+repris l'ancienne adresse). Le formulaire ne se charge pas du tout : rien n'en
+est gardé en cache dans le navigateur. Le certificat serveur, lui, ne porte plus
+la bonne adresse.
 
 **Fréquence estimée.** Une box est remplacée tous quatre à cinq ans, soit
 ~0,2 incident par cabinet et par an.
 
-**Traitement.** Il se fait entièrement à distance, à deux conditions qui sont
-déjà des tâches de la feuille de route :
+**Deux faits que cette note ne disait pas.**
 
-- le réseau privé de support (**C4-T5**) ne dépend pas de l'adresse du LAN : il
-  reste joignable précisément quand l'adresse locale a changé ;
-- la page de diagnostic (**C4-T3**) affiche si le certificat couvre encore une
-  adresse du PC, et sa validité, donc l'incident se nomme en une minute au
-  lieu de se deviner. Elle n'écrit aucune adresse (décision du 6 novembre 2026,
-  voie A) : l'adresse nouvelle ne sert qu'au geste de réparation, fait dans la
-  même séance, où `ipconfig` est à portée de main.
+1. **Réémettre le certificat ne répare pas le favori.** Il pointe toujours
+   l'ancienne adresse.
+2. **Changer le favori change l'origine** du navigateur
+   (`https://<adresse>:8000`). La file d'attente des dépôts (IndexedDB) et le
+   brouillon (`localStorage`) sont rangés par origine : des bilans restés en
+   file sous l'ancienne adresse **ne partent plus** depuis le nouveau favori. La
+   réparation qui préserve tout est donc de **rétablir l'ancienne adresse**
+   (réservation DHCP dans la box) : favori, file et brouillon restent valables,
+   et le certificat aussi, tel quel.
 
-Avec ces deux-là, l'intervention est : refixer le bail, réémettre le certificat
-(automatique après C3-T2), vérifier le favori. **Sans elles**, c'est un
-déplacement — et c'est pourquoi cette décision rend C4-T3 et C4-T5 moins
-optionnelles qu'elles n'en avaient l'air.
+**Détection (C3-T2a).** Le support voit ce que le praticien lui transmet, et
+rien d'autre : pas de tunnel (décision métier n°1 du 3 novembre 2026, C4-T5
+sortie de la V2) et aucun flux sortant d'alerte, local-first oblige. Le serveur
+écrit donc la veille du certificat là où le praticien peut la transmettre :
+
+- la ligne `CERTIFICAT echeance=… jours=… adresse=…` de `technique.log`, qu'un
+  courriel suffit à envoyer, écrite au démarrage puis surveillée toutes les six
+  heures (`adresse=changee` : le certificat ne couvre plus aucune adresse du
+  PC) ;
+- la ligne « Échéance du certificat » et le verdict d'adresse de la page
+  d'état (**C4-T3**), lisibles sur le PC par `https://localhost:<port>/etat`
+  même après le changement, puisque le certificat couvre `localhost`.
+
+L'incident se nomme donc en une minute au lieu de se deviner. Aucune de ces
+sorties n'écrit l'adresse (décision du 6 novembre 2026, voie A) : l'adresse
+nouvelle ne sert qu'au geste de réparation, fait dans la séance que le
+praticien ouvre, où `ipconfig` est à portée de main.
+
+**Traitement.** Il se fait en séance avec le praticien, sur le PC : confirmer
+par la ligne `CERTIFICAT`, puis rétablir l'ancienne adresse par la réservation
+DHCP de la box (réparation préférée : rien à réémettre). À défaut seulement,
+réémettre le certificat avec la nouvelle adresse, relancer la tâche planifiée
+et changer le favori en prévenant que les bilans en file sous l'ancienne
+adresse ne partiront pas. La réémission automatique est écartée pour ce
+déclencheur (décision D2 de C3-T2 : un changement d'adresse déclenche l'alerte,
+jamais une réémission, car elle ne répare ni le favori ni la file). Sans la
+séance, c'est un déplacement.
 
 **Coût annuel équivalent :** de l'ordre de quelques euros par cabinet et par
 an, contre un déplacement — plusieurs dizaines d'euros et un créneau — si le

@@ -207,17 +207,44 @@ although nothing was changed. `ERR_CONNECTION_REFUSED` means the opposite: the
 PC is reachable and the server is not running on it — look at the scheduled
 task, not at the address.
 
+**1. Confirm.** The server notes it itself, at most six hours after the
+change: the latest `CERTIFICAT` line of `technique.log` carries
+`adresse=changee`. The same verdict can be read on the status page, **on the
+PC**, at `https://localhost:8000/etat`: the certificate still covers
+`localhost`, so the page stays open even when the PC's address has changed.
+(`changee` can also mean an interface is unplugged, Wi-Fi off or cable pulled:
+plugging it back in and reloading the page is then enough.)
+
+**2. Preferred repair: restore the old address.** In the router's interface,
+reserve the original address for the PC (static DHCP lease: bind the PC's Wi-Fi
+MAC address to `192.168.1.13`), then restart the PC or reconnect its network.
+**Nothing has to be reissued or reinstalled**, the tablet's shortcut works
+again, and the assessment queue and the draft in progress are preserved: the
+tablet files them by the shortcut's address, and that is the address you got
+back.
+
+**3. Failing that, reissue the certificate with the new address:**
+
 ```powershell
 ipconfig | findstr IPv4
 python serveur/generer_autorite.py <the_new_IP>
-python serveur/serveur.py
+Stop-ScheduledTask  -TaskName BilanPosturo
+Start-ScheduledTask -TaskName BilanPosturo
 ```
 
 The certificate authority is reused: **nothing to reinstall on the tablet**.
-Remember to fix the home screen shortcut afterwards.
+You do have to change the tablet's shortcut to the new address, then check
+that `https://<the_new_IP>:8000/sante` answers.
 
-To stop this recurring, reserve the address as a static DHCP lease in the
-router's interface (bind the Wi-Fi MAC address to `192.168.1.13`).
+**Warning: assessments left in the queue under the old address will not be
+sent from the new shortcut.** The tablet keeps the queue and the draft
+separately for each address: a new shortcut opens an empty queue. Before
+changing the shortcut, check whether the tablet has assessments waiting; if it
+does, prefer step 2, or get those assessments out (restore the old address long
+enough to send them) before changing address.
+
+To stop this recurring, make the reservation of step 2 as soon as everything
+works.
 
 ### Change the password
 
@@ -227,13 +254,34 @@ python serveur/serveur.py --config
 
 ### The server certificate is expiring
 
-Valid for 825 days. Regenerate it before the expiry date:
+Valid for 825 days. The server watches the date itself: the line
+`CERTIFICAT echeance=<token> jours=<n> adresse=<token>` of `technique.log`, and
+the "Échéance du certificat" line of the status page, say where things stand.
+
+| Token | Meaning | Action |
+|---|---|---|
+| `valide` | 30 days or more left | nothing |
+| `a-renouveler` | less than 30 days | plan the reissue for the next session |
+| `urgent` | 14 days or less | reissue without waiting |
+| `expire` | the date has passed | reissue today: the server still answers, but the tablet shows a security warning at every opening |
+| `inconnue` | the date could not be read | send `technique.log` to support |
+
+An expired certificate **does not stop** the server: it starts and writes the
+line `CERTIFICAT echeance=expire`. At startup, on the console, an `urgent` or
+`expire` certificate is flagged by `AVERTISSEMENT : certificat …`.
+
+To reissue, with the PC's **current** address (`ipconfig | findstr IPv4`), then
+restart the server so that it loads the new certificate:
 
 ```powershell
 python serveur/generer_autorite.py 192.168.1.13
+Stop-ScheduledTask  -TaskName BilanPosturo
+Start-ScheduledTask -TaskName BilanPosturo
 ```
 
-The authority itself is valid for 10 years.
+The authority itself is valid for 10 years. The status page only reports the
+certificate **loaded** at the last start: until the server has been restarted,
+it still shows the old date.
 
 ### Read the log
 
@@ -272,6 +320,14 @@ anything that belongs to a patient**. That is the difference between the two:
 `journal.log` must never leave the practice; `technique.log` can, by email, to
 support, for a remote diagnosis without any health data leaving the PC.
 
+Every startup leaves a line `CERTIFICAT echeance=… jours=… adresse=…` in it:
+the certificate's expiry status (`valide`, `a-renouveler`, `urgent`, `expire`,
+`inconnue`), the number of days left, and whether the certificate still covers
+an address of the PC (`conforme`, `changee`, `indetermine`). The server writes
+it again when the state changes, and once a day while it is not normal (`valide`
+and `conforme`): an abnormal state therefore always appears in a recent
+extract. Never the address itself.
+
 It rotates and is purged exactly like the other log: archived past 5 MB or one
 month, and no line kept beyond six months (`"conservation_journaux_mois"`, see
 above). A single duration applies to both files.
@@ -306,6 +362,10 @@ It tells, line by line:
 - **Free space** on the disk that holds the PDF folder;
 - **Certificate valid until** — with the days left, and the mention "to be
   renewed" under 30 days (see "The server certificate is expiring");
+- **Échéance du certificat** — `valide`, `a-renouveler`, `urgent`, `expire` or
+  `inconnue`, with the sentence that says what to do (see "The server
+  certificate is expiring"); the same value as the `CERTIFICAT` line of
+  `technique.log`;
 - **Certificate fingerprint** — the same as the `DEMARRAGE` lines of
   `technique.log`;
 - **PC address and certificate** — `conforme` (the certificate covers an
