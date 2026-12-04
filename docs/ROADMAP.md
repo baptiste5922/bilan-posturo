@@ -739,7 +739,11 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 > **D1 = (a)**, signature RSA en Python pur ; **D2 = (ii)**, un changement
 > d'adresse déclenche l'**alerte**, jamais une réémission ; **D3** : avec un
 > certificat expiré, le serveur démarre et alerte.
-> - **C3-T2a — veille** (effort M, bas de fourchette, Complet) : ligne
+> - **C3-T2a — veille** — **livrée le 4 décembre 2026** sur la branche
+>   `c3-t2a-veille-certificat`, audit CONFORME (`docs/audits/C3-T2a.md`), revue
+>   À LIVRER (`docs/revues/C3-T2a.md`), 1 231 tests Python. Reste à mesurer sur
+>   la VM Windows : un `adresse=changee` passager au démarrage du PC, avant le
+>   bail DHCP (audit, observation). (Effort M, bas de fourchette, Complet) : ligne
 >   `CERTIFICAT` dans `technique.log` au démarrage puis toutes les six heures,
 >   champ `certificat_echeance` sur `/etat`, démarrage figé par des tests, mode
 >   d'emploi corrigé. Porte les critères « l'échec est visible à distance avant

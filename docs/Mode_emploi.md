@@ -217,7 +217,8 @@ est arrêté : c'est la tâche planifiée qu'il faut regarder, pas l'adresse.
 **1. Confirmer.** Le serveur le note lui-même, au plus six heures après le
 changement : la dernière ligne `CERTIFICAT` de `technique.log` porte
 `adresse=changee`. Le même verdict se lit sur la page d'état, **sur le PC**, à
-`https://localhost:8000/etat` : le certificat couvre toujours `localhost`, la
+`https://localhost:8000/etat` (remplacer `8000` par le port de `config.json`) :
+le certificat couvre toujours `localhost`, la
 page reste donc ouverte même quand l'adresse du PC a changé. (`changee` peut
 aussi vouloir dire qu'une interface est débranchée, Wi-Fi coupé ou câble
 arraché : la rebrancher et recharger la page suffit alors.)

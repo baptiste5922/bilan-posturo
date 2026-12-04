@@ -758,7 +758,6 @@ class TestGardes(unittest.TestCase):
         self.assertEqual(nus, [], "assert nus (ligne) : {}".format(nus))
 
 
-
 class TestDemarrage(unittest.TestCase):
     """Le démarrage tel qu'il est, figé avant d'y toucher (§6, étape 1).
 

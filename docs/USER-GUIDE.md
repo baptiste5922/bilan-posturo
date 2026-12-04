@@ -210,7 +210,8 @@ task, not at the address.
 **1. Confirm.** The server notes it itself, at most six hours after the
 change: the latest `CERTIFICAT` line of `technique.log` carries
 `adresse=changee`. The same verdict can be read on the status page, **on the
-PC**, at `https://localhost:8000/etat`: the certificate still covers
+PC**, at `https://localhost:8000/etat` (replace `8000` with the port in
+`config.json`): the certificate still covers
 `localhost`, so the page stays open even when the PC's address has changed.
 (`changee` can also mean an interface is unplugged, Wi-Fi off or cable pulled:
 plugging it back in and reloading the page is then enough.)
