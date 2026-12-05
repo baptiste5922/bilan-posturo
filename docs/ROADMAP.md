@@ -757,6 +757,24 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   `reemission_automatique`. Porte le critère « un certificat à 7 jours de
 >   l'expiration est renouvelé sans intervention ». Mises en échec :
 >   `docs/audits/C3-T2b-mises-en-echec.md`. Rien n'est coché avant la clôture.
+>   Audit `docs/audits/C3-T2b.md` : CONFORME au réaudit du 5 décembre 2026.
+>   **Trois faibles versés, à traiter avant le premier renouvellement réel
+>   (fin octobre 2028 au pilote), au plus tard avec C3-T3 :**
+>   - **R1** : horloge revenue avant le début de l'autorité (pile du BIOS) — la
+>     clé de l'autorité est lue à chaque passage avant le refus `horloge`, sans
+>     limite de durée. Décider ce refus avec `autorite.crt` seul, avant d'ouvrir
+>     la clé ; à défaut, le nommer au §10 du contrat.
+>   - **R2** : un recul d'horloge de plus de 825 jours, resté après le début de
+>     l'autorité, réémet un certificat déjà expiré, que la garde `horloge`
+>     refuse ensuite de réparer à l'heure juste. Ne pas fabriquer ce que la même
+>     fonction interdira de réparer ; à défaut, le décrire au §12 et dans le
+>     guide (`etape=horloge` n'y est décrit que comme « horloge à plus d'un an »).
+>   - **R3** : la normalisation (`abspath`, `normcase`) de la garde des noms
+>     dérivés n'est mise en échec par aucun test (mutation Z8 survivante) ;
+>     ajouter le cas Windows `Certificat.precedent.pem`.
+>   - **Hors périmètre** : `PIECES_INDISPENSABLES` de `serveur/maj.py` ne liste
+>     pas `serveur/certificat.py` ; sans conséquence au démarrage (import
+>     paresseux, `etape=module`), à ajouter avec la prochaine tâche sur `maj.py`.
 > Rien d'autre ne change dans cette fiche : le reste est la rédaction d'origine.
 
 > **Reconfigurée par C3-T1 le 19 octobre 2026.** Le travail décrit ci-dessous
