@@ -281,6 +281,11 @@ aucun geste à faire.
 | `expire` | la date est passée | la réémission automatique aurait dû avoir lieu : envoyer `technique.log` au support, ou réémettre à la main (plus bas). Le serveur répond encore, mais la tablette affiche un avertissement de sécurité à chaque ouverture |
 | `inconnue` | la date n'a pas pu être lue | envoyer `technique.log` au support |
 
+Réglage `"reemission_automatique": false` : aucune réémission ne viendra. La page
+d'état le dit (« Réémission du certificat » : `desactivee`), et ses phrases
+`a-renouveler`, `urgent` et `expire` renvoient alors au geste à la main (« Réémettre
+à la main » plus bas), sans attendre une réémission automatique.
+
 Un certificat expiré **n'arrête pas** le serveur : il démarre et laisse la ligne
 `CERTIFICAT echeance=expire`. Au démarrage, en console, un certificat `urgent`
 ou `expire` est signalé par `AVERTISSEMENT : certificat …`.
@@ -305,7 +310,8 @@ racine), sans réseau et sans que personne n'ait rien à faire :
   connexions en cours ;
 - une ligne de `technique.log` en rend compte : `REEMISSION resultat=reemis`, ou
   `REEMISSION resultat=echec etape=<jeton>`, et la page d'état la reprend
-  (« Réémission du certificat » : `aucune`, `reemis` ou `echec`). Aucune adresse
+  (« Réémission du certificat » : `aucune`, `reemis`, `echec`, ou `desactivee` si
+  le réglage est à `false`, valeur que `technique.log` n'écrit jamais). Aucune adresse
   ni aucun chemin n'y figure.
 
 Un échec est retenté six heures plus tard, et l'ancien certificat reste servi.
@@ -341,14 +347,23 @@ n'ouvre plus la clé de l'autorité) : dans `config.json`, mettre
 `"reemission_automatique": false`, puis arrêter et relancer la tâche planifiée.
 Seul `true` active la réémission ; le certificat en place reste servi, et la veille
 continue d'alerter. Si la tablette refuse un certificat réémis (ce que la
-vérification doit exclure), rendre l'ancien, en PowerShell administrateur dans le
-dossier de l'application, puis relancer :
+vérification doit exclure), rendre l'ancien. **Mettre d'abord
+`"reemission_automatique": false` dans `config.json`** : sans cela, l'ancien
+certificat est encore dans la fenêtre de réémission, et le serveur le réémet de
+nouveau cinq minutes après la relance, ce que la tablette refuse encore. Puis, en
+PowerShell administrateur dans le dossier de l'application, rendre l'ancien et
+relancer :
 
 ```powershell
 Copy-Item certificat.precedent.pem certificat.pem -Force
 Stop-ScheduledTask  -TaskName BilanPosturo
 Start-ScheduledTask -TaskName BilanPosturo
 ```
+
+`certificat.precedent.pem` garde le certificat d'avant **la dernière** réémission :
+une seconde réémission l'écrase. Après une réparation d'horloge (voir plus haut),
+c'est donc le certificat « pas encore valide » qui s'y trouve, et il ne sert plus
+de retour arrière.
 
 #### Réémettre à la main
 
@@ -467,9 +482,11 @@ Elle dit, ligne à ligne :
   `inconnue`, avec la phrase qui dit quoi faire (voir « Le certificat serveur
   expire ») ; la même valeur que la ligne `CERTIFICAT` de `technique.log` ;
 - **Réémission du certificat** — `aucune` (rien n'a été nécessaire depuis le
-  démarrage), `reemis` ou `echec`, avec la phrase qui dit quoi faire (voir « Le
-  certificat serveur expire ») ; elle vient de la réémission automatique et se
-  remet à `aucune` à chaque démarrage du serveur ;
+  démarrage), `reemis`, `echec` ou `desactivee` (réglage
+  `reemission_automatique` à `false` : aucune réémission ne viendra, le geste est
+  manuel), avec la phrase qui dit quoi faire (voir « Le certificat serveur
+  expire ») ; elle vient de la réémission automatique et se remet à `aucune` (ou à
+  `desactivee`) à chaque démarrage du serveur ;
 - **Empreinte du certificat** — la même que celle des lignes `DEMARRAGE` de
   `technique.log` ;
 - **Adresse du PC et certificat** — `conforme` (le certificat couvre une

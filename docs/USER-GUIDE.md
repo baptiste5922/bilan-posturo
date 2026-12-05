@@ -272,6 +272,11 @@ nothing to do.
 | `expire` | the date has passed | the automatic reissue should have happened: send `technique.log` to support, or reissue by hand (below). The server still answers, but the tablet shows a security warning at every opening |
 | `inconnue` | the date could not be read | send `technique.log` to support |
 
+With the setting `"reemission_automatique": false`, no reissue will come. The
+status page says so ("Réémission du certificat": `desactivee`), and its sentences
+for `a-renouveler`, `urgent` and `expire` then point to the manual step
+("Reissuing by hand" below) instead of waiting for an automatic reissue.
+
 An expired certificate **does not stop** the server: it starts and writes the
 line `CERTIFICAT echeance=expire`. At startup, on the console, an `urgent` or
 `expire` certificate is flagged by `AVERTISSEMENT : certificat …`.
@@ -296,7 +301,8 @@ root), with no network and nothing for anyone to do:
   without cutting the connections under way;
 - a line of `technique.log` reports it: `REEMISSION resultat=reemis`, or
   `REEMISSION resultat=echec etape=<token>`, and the status page repeats it
-  ("Réémission du certificat": `aucune`, `reemis` or `echec`). No address and no
+  ("Réémission du certificat": `aucune`, `reemis`, `echec`, or `desactivee` if the
+  setting is `false`, a value that `technique.log` never writes). No address and no
   path appear in it.
 
 A failure is retried six hours later, and the old certificate stays in service.
@@ -331,14 +337,22 @@ from opening the authority's key): in `config.json`, set
 `"reemission_automatique": false`, then stop and restart the scheduled task. Only
 `true` enables the reissue; the certificate in place stays in service and the
 watch keeps alerting. If the tablet refuses a reissued certificate (which the
-check is meant to rule out), put the old one back, in an administrator
-PowerShell in the application folder, then restart:
+check is meant to rule out), put the old one back. **First set
+`"reemission_automatique": false` in `config.json`**: otherwise the old
+certificate is still inside the reissue window, and the server reissues it again
+five minutes after the restart, which the tablet refuses again. Then, in an
+administrator PowerShell in the application folder, put the old one back and
+restart:
 
 ```powershell
 Copy-Item certificat.precedent.pem certificat.pem -Force
 Stop-ScheduledTask  -TaskName BilanPosturo
 Start-ScheduledTask -TaskName BilanPosturo
 ```
+
+`certificat.precedent.pem` holds the certificate from before **the last** reissue:
+a second reissue overwrites it. After a clock repair (see above), what it holds is
+therefore the "not yet valid" certificate, and it no longer works as a fallback.
 
 #### Reissuing by hand
 
@@ -446,9 +460,10 @@ It tells, line by line:
   certificate is expiring"); the same value as the `CERTIFICAT` line of
   `technique.log`;
 - **Réémission du certificat** — `aucune` (nothing was needed since startup),
-  `reemis` or `echec`, with the sentence that says what to do (see "The server
-  certificate is expiring"); it comes from the automatic reissue and goes back
-  to `aucune` at every server start;
+  `reemis`, `echec` or `desactivee` (setting `reemission_automatique` at `false`:
+  no reissue will come, the step is manual), with the sentence that says what to
+  do (see "The server certificate is expiring"); it comes from the automatic
+  reissue and goes back to `aucune` (or `desactivee`) at every server start;
 - **Certificate fingerprint** — the same as the `DEMARRAGE` lines of
   `technique.log`;
 - **PC address and certificate** — `conforme` (the certificate covers an
