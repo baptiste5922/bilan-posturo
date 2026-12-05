@@ -775,6 +775,18 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   - **Hors périmètre** : `PIECES_INDISPENSABLES` de `serveur/maj.py` ne liste
 >     pas `serveur/certificat.py` ; sans conséquence au démarrage (import
 >     paresseux, `etape=module`), à ajouter avec la prochaine tâche sur `maj.py`.
+>   Revue `docs/revues/C3-T2b.md` : À LIVRER. Les deux remarques importantes
+>   sont corrigées (`da0581e`, `35c765d`) : `/etat` porte le jeton `desactivee`
+>   quand l'interrupteur est à `false`, et le retour arrière des guides pose
+>   l'interrupteur avant de rendre l'ancien certificat. **Deux mineurs versés,
+>   avec R1 à R3 :**
+>   - **R4** : après un échec `etape=rechargement` (fichier neuf posé, contexte
+>     non rechargé), `CERTIFICAT_CHARGE` garde l'ancienne empreinte et chaque
+>     passage suivant écrit `etape=fichier-change`, trompeur. Mettre à jour
+>     `CERTIFICAT_CHARGE` avant le rechargement, ou ne plus retenter.
+>   - **R5** : `charger_certificat` relit le fichier trois fois (date de fin,
+>     date de début, empreinte). Une lecture unique, si `lire_certificat` est
+>     retouchée.
 > Rien d'autre ne change dans cette fiche : le reste est la rédaction d'origine.
 
 > **Reconfigurée par C3-T1 le 19 octobre 2026.** Le travail décrit ci-dessous
@@ -1821,7 +1833,9 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 >   de `DEMARRAGE`, avant le `try:` de `demarrer()` (la synchronisation par
 >   `attendre_ligne_technique` ne garantit donc pas que le `try:` est franchi) ;
 >   et `port_libre` perd son port au profit d'un autre processus entre la
->   fermeture et le `bind` (« Address already in use », `LogoDemarrage`).
+>   fermeture et le `bind` (« Address already in use », `LogoDemarrage`) ;
+>   de nouveau le 5 décembre (CI macOS 3.13, run 47570469515, pendant C3-T2b, même
+>   test `test_pas_de_repli_sur_le_logo_par_defaut`).
 >   À traiter ensemble, effort S : signal envoyé après une ligne écrite
 >   *dans* le `try:`, et port choisi par le serveur (port 0) puis relu.
 > - **Reste :** `demarrer_sandbox_court` (`ServeurArret`) garde un `PIPE`

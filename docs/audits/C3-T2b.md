@@ -435,3 +435,94 @@ différente sous une `normcase` simulée, ou chemin à segment `..`.
 6. **Côté navigateur.** Sans objet.
 7. **Chaîne d'approvisionnement.** Sans objet.
 8. **Conformité.** Sans objet.
+
+## Réaudit des corrections de revue (5 décembre 2026)
+
+**Périmètre :** `4b2e62f..35c765d` (`da0581e`, `35c765d`) : `serveur/serveur.py`,
+`tests/test_reemission.py`, `docs/Mode_emploi.md`, `docs/USER-GUIDE.md`, `README.md`,
+`docs/architecture-serveur.md`, `docs/audits/C3-T2b-mises-en-echec.md`. Lu en regard des
+deux « Important » de `docs/revues/C3-T2b.md` et du §11 du contrat.
+**Verdict :** CONFORME — aucun constat ; une observation.
+
+### Ce qui a été vérifié
+
+- **`desactivee` ne sort que par `/etat`.** Le jeton est posé à un seul endroit, la branche
+  `else` de `demarrer()` (`serveur/serveur.py:3883-3887`), après le test `is True` qui seul
+  pose `REEMISSION`. Les deux seules écritures de `technique.log` par la réémission restent
+  `resultat=reemis` et `resultat=echec etape=<jeton>` (`serveur/serveur.py:2624-2630`), et
+  `reemettre_si_due` rend sans rien écrire quand `REEMISSION` vaut `None` (`:2612-2613`).
+  Le motif fermé du contrat est dérivé du vocabulaire, `aucune` et `desactivee` exclus
+  (`tests/test_reemission.py:92-101`) : il reste celui du §8. Le bac à sable démarré avec
+  `false` vérifie que `technique.log` ne contient pas `desactivee`.
+- **`/etat` reste muet.** Les 17 clés sont inchangées (`list(etat) == CLES_ETAT` dans le bac).
+  La valeur ajoutée est un jeton ASCII du vocabulaire fermé, gardé par la garde de module de
+  `EXPLICATIONS_REEMISSION` (`:2258`). Les trois phrases de `EXPLICATIONS_ECHEANCE_MANUELLE`
+  sont des constantes sans adresse, sans chemin et sans exception, avec leur propre garde
+  `raise AssertionError`, jamais `assert` (`:2223-2227`) ; un test les passe à
+  `chercher_adresse`. `explication_echeance` retombe sur `EXPLICATIONS_ECHEANCE.get(…, "")`
+  pour toute autre échéance : elle ne lève pas, et la page ne peut pas tomber. Le HTML échappe
+  toujours (`html.escape` dans les tests).
+- **Avec `false`, la clé de l'autorité n'est jamais ouverte.** `REEMISSION` reste `None`, et
+  c'est la seule porte vers `NOM_AUTORITE_CLE`. La correction n'ajoute qu'une affectation de
+  chaîne dans la branche `else`.
+- **`/sante` reste la seule route non authentifiée.** Aucune route, aucun gestionnaire
+  `do_*` ni aucune condition d'authentification ne figure dans le diff.
+- **Retour arrière des guides (FR et EN), comparé au §11.** Le geste n°2 du contrat est
+  `Copy-Item`, puis le geste 1 (interrupteur à `false`, relance). Les guides mettent
+  l'interrupteur à `false` **avant** le `Copy-Item`, puis relancent. Les deux ordres donnent
+  le même état, puisque `config.json` n'est lu qu'au démarrage. Celui des guides est le plus
+  sûr : une relance intercalée ne peut pas réémettre l'ancien certificat. La justification
+  écrite est exacte : `PREMIER_PASSAGE_SECONDES = 300` (`:313`), et un certificat qui a été
+  réémis était par construction dans la fenêtre. La phrase sur `certificat.precedent.pem`
+  (écrasé par une seconde réémission, et donc le certificat « pas encore valide » après une
+  réparation d'horloge) décrit exactement le scénario de la revue. Le geste ne touche à aucune
+  donnée patient. Le `README.md` ne fait que nommer `desactivee`.
+
+### Mutations rejouées par l'auditeur
+
+Clone jetable copié par `git ls-files -z` (sans `.git`, donc sans `origin`, et aucun fichier
+du cabinet, vérifié par `ls`). Une mutation de `serveur/serveur.py` à la fois, appliquée par
+un remplacement à occurrence unique vérifiée, puis restaurée dans un `finally`. Le fichier
+restauré est identique à celui du dépôt (`cmp`). Lot `python3 -m unittest test_reemission
+test_veille_certificat test_serveur`, Python 3.14 avec `cryptography` (le bac n'est pas sauté).
+
+| # | Mutation | Normal | `-O` | Tests rouges |
+|---|---|---|---|---|
+| Témoin | aucune | rc=0, 313 OK | rc=0, 313 OK | — |
+| MR1 | `demarrer()` pose `"aucune"` au lieu de `"desactivee"` | rc=1 | rc=1 | `test_le_reglage_a_false_pose_le_jeton_desactivee`, `test_interrupteur_a_false_aucune_reemission` |
+| MR2 | `demarrer()` écrit aussi `REEMISSION resultat=desactivee` dans `technique.log` | rc=1 | rc=1 | `test_interrupteur_a_false_aucune_reemission` |
+| MR3 | `explication_echeance` perd la condition `echeance in …MANUELLE` (`KeyError` sur `valide`/`inconnue`) | rc=1 | rc=1 | `test_reemission_desactivee_les_autres_echeances_ne_changent_pas`, `test_la_page_porte_la_ligne_et_sa_phrase` |
+| MR4 | `REEMISSION` posé dès que le réglage n'est pas `None` (`false` ouvrirait la clé de l'autorité) | rc=1 | rc=1 | `test_seul_true_active`, `test_interrupteur_a_false_aucune_reemission` (10 échecs) |
+
+Aucune mutation ne survit. MR1, MR2 et MR4 diffèrent de MD2, MD6 et des mutations de
+l'interrupteur de l'implémenteur : MR1 affecte une autre valeur au lieu de supprimer
+l'affectation, MR2 fuit depuis `demarrer()` et non depuis `reemettre_si_due`.
+
+### Observation
+
+**Une seule garde, en bac, contre `desactivee` dans le journal.** MR2 n'est vue que par
+`TestBacASable.test_interrupteur_a_false_aucune_reemission`, et ce test est sauté sur le
+3.9.6 du Mac, qui n'a pas `cryptography`. C'est la CI (3.9 et 3.13) qui la juge. Rien à
+corriger : la garde mord. Mais aucune garde statique n'interdit `journaliser_technique` dans
+la branche `else` de `demarrer()`, et il ne faut pas déclarer cette propriété verte sur le
+seul Python du Mac.
+
+### Rubriques
+
+1. **Données de santé.** Aucun nouveau contenu dans `technique.log`. `/etat` ne gagne qu'un
+   jeton et trois phrases constantes.
+2. **Surface exposée.** Aucune route nouvelle, `/sante` inchangée, 17 clés `/etat`
+   inchangées.
+3. **Authentification et cryptographie.** Inchangées. Avec `false`, la clé de l'autorité
+   n'est jamais ouverte (MR4).
+4. **Écriture de fichiers.** Sans objet : la correction n'écrit rien. Le retour arrière
+   documenté est exact.
+5. **Robustesse de service.** `explication_echeance` est totale (MR3 le prouve par
+   l'absurde). Le jeton est en mémoire seulement.
+6. **Côté navigateur.** Sans objet : texte serveur échappé.
+7. **Chaîne d'approvisionnement.** Sans objet.
+8. **Conformité.** Sans objet : aucun stockage, aucun sous-traitant, aucune aide à la
+   décision.
+
+Pendant ce réaudit, `git status` montre `docs/ROADMAP.md` modifié dans l'arbre de travail.
+Ce n'est pas l'auditeur, qui n'a écrit que ce document.
