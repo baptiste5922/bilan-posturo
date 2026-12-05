@@ -158,9 +158,15 @@ class AvecDossier(unittest.TestCase):
 
     def ecrire(self, nom, contenu):
         chemin = os.path.join(self.dossier, nom)
-        mode = "wb" if isinstance(contenu, bytes) else "w"
-        with open(chemin, mode) as f:
-            f.write(contenu)
+        # Texte écrit en UTF-8 et sans traduction des fins de ligne : sous
+        # Windows, le mode texte par défaut écrirait cp1252 et « \r\n », et un
+        # test qui relit les octets ne lirait plus ce qu'il a posé.
+        if isinstance(contenu, bytes):
+            with open(chemin, "wb") as f:
+                f.write(contenu)
+        else:
+            with open(chemin, "w", encoding="utf-8", newline="") as f:
+                f.write(contenu)
         return chemin
 
 
