@@ -134,7 +134,13 @@ ensuite : `.neuf.pem` écrit et vérifié par `ssl` (oracle en mémoire), contr�
 d'empreinte juste avant `os.replace`, ancien gardé en `.precedent.pem`, puis un
 contexte TLS **neuf** affecté d'un bloc à `ServeurBilan.contexte_tls`.
 `CERTIFICAT_CHARGE` est **réaffecté**, jamais muté (lu une fois, sans verrou,
-par la veille et `/etat`). `fabriquer_contexte_tls` est l'**unique** fabrique,
+par la veille et `/etat`) ; `charger_certificat` en est l'unique constructeur
+(démarrage et réémission) et y ajoute `valide_depuis`, le début de validité, que
+`lire_certificat` ne lit pas : second déclencheur, un certificat servi « pas
+encore valide » à l'heure du PC (horloge corrigée après un saut en avant) est
+réémis seul. Les noms `.neuf.pem` et `.precedent.pem` sont comparés aux fichiers
+de clé avant toute lecture ; le temporaire est écrit en `O_EXCL` après un
+`unlink` (jamais à travers un lien). `fabriquer_contexte_tls` est l'**unique** fabrique,
 celle du démarrage et celle de l'oracle. `ETAPES_REEMISSION` y est la copie de
 celle de `certificat.py`, qu'un test confronte. Les deux globales :
 `REEMISSION` (posée par `demarrer()` seulement si `reemission_automatique` vaut

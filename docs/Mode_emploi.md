@@ -299,6 +299,8 @@ racine), sans réseau et sans que personne n'ait rien à faire :
   `autorite.crt`, avec la vraie clé du serveur. Un certificat qui ne passerait
   pas cette vérification n'est jamais mis en service ;
 - l'ancien est gardé à côté, sous le nom `certificat.precedent.pem` ;
+- elle se déclenche aussi quand le certificat servi **ne commence pas encore** à
+  l'heure du PC (voir « une horloge du PC en avance » plus bas) ;
 - le neuf sert aux connexions suivantes, **sans redémarrage** et sans couper les
   connexions en cours ;
 - une ligne de `technique.log` en rend compte : `REEMISSION resultat=reemis`, ou
@@ -311,7 +313,7 @@ L'étape dit où cela s'est arrêté : `module` (le fichier `serveur/certificat.
 manque ou est cassé), `lecture` (le certificat en place n'est pas lisible tel
 quel, par exemple s'il porte deux certificats), `fichier-change` (le fichier a
 été remplacé à la main depuis le démarrage : la réémission ne l'écrase jamais),
-`horloge` (l'horloge du PC est à plus d'un an de la date d'expiration), `autorite`
+`horloge` (l'horloge du PC est à plus d'un an de la date d'expiration, ou antérieure à l'installation de l'autorité), `autorite`
 (`autorite.crt` illisible ou qui n'est pas l'émetteur du certificat),
 `cle-autorite` (`autorite-cle.pem` absente, chiffrée, ou qui n'est pas la clé de
 cette autorité), `signature`, `verification` (la vérification TLS a refusé le
@@ -320,9 +322,19 @@ tenu par un antivirus), `rechargement` (le fichier neuf est en place, et le
 prochain démarrage du serveur le chargera), `inattendue`. Si un échec dure plus
 d'une journée, envoyer `technique.log` au support.
 
-**Une horloge du PC en avance de plus d'un jour** pendant la fenêtre de 30 jours
-fait un certificat « pas encore valide » pour la tablette, qui affiche un
-avertissement jusqu'à ce que l'heure soit corrigée : vérifier la date du PC.
+**Une horloge du PC en avance** fait un certificat « pas encore valide » : si
+le PC saute en avant (pile du BIOS, mauvais réglage) à un moment où le
+certificat est dans la fenêtre de réémission, le serveur en fabrique un neuf qui
+commence à cette fausse date, et **la tablette refuse ce certificat, sans
+simple avertissement, tant que la vraie date n'a pas rattrapé la fausse**.
+L'heure corrigée, le serveur s'en aperçoit tout seul : un certificat servi qui
+ne commence pas encore à l'heure du PC est réémis au passage suivant (au plus
+six heures plus tard, cinq minutes après un démarrage), avec les mêmes adresses.
+Le temps de la panne est donc celui de l'écart : en attendant, corriger la
+date du PC, relancer le serveur pour hâter le passage, ou rendre l'ancien
+certificat (« Retour arrière » ci-dessous). Une horloge revenue **avant**
+l'installation de l'autorité (1970, 2000) est refusée : étape `horloge`, rien
+n'est écrit.
 
 **Retour arrière.** Pour que le serveur ne touche plus jamais au certificat (et
 n'ouvre plus la clé de l'autorité) : dans `config.json`, mettre

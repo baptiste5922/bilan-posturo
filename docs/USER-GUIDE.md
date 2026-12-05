@@ -290,6 +290,8 @@ root), with no network and nothing for anyone to do:
   server's real key. A certificate that did not pass that check is never put in
   service;
 - the old one is kept next to it, as `certificat.precedent.pem`;
+- it also triggers when the certificate in service **does not yet start** at the
+  PC's time (see "A PC clock that is too fast" below);
 - the new one is used for the following connections, **without a restart** and
   without cutting the connections under way;
 - a line of `technique.log` reports it: `REEMISSION resultat=reemis`, or
@@ -302,7 +304,7 @@ The stage says where it stopped: `module` (the file `serveur/certificat.py` is
 missing or broken), `lecture` (the certificate in place cannot be read as is,
 for instance if it holds two certificates), `fichier-change` (the file was
 replaced by hand since startup: the reissue never overwrites it), `horloge` (the
-PC's clock is more than a year away from the expiry date), `autorite`
+PC's clock is more than a year away from the expiry date, or earlier than the authority's installation), `autorite`
 (`autorite.crt` unreadable or not the certificate's issuer), `cle-autorite`
 (`autorite-cle.pem` missing, encrypted, or not that authority's key),
 `signature`, `verification` (the TLS check refused the new certificate),
@@ -311,9 +313,18 @@ PC's clock is more than a year away from the expiry date), `autorite`
 it), `inattendue`. If a failure lasts more than a day, send `technique.log` to
 support.
 
-**A PC clock that is more than a day fast** during the 30-day window makes a
-"not yet valid" certificate for the tablet, which shows a warning until the time
-is corrected: check the PC's date.
+**A PC clock that is too fast** makes a "not yet valid" certificate: if the PC
+jumps forward (BIOS battery, wrong setting) while the certificate is inside the
+reissue window, the server makes a new one that starts at that false date, and
+**the tablet refuses that certificate, with more than a mere warning, until the
+real date catches up with the false one**. Once the time is corrected, the
+server notices by itself: a certificate in service that does not yet start at
+the PC's time is reissued on the next pass (six hours at most, five minutes
+after a start), with the same addresses. The outage therefore lasts as long as
+the gap: meanwhile, correct the PC's date, restart the server to hasten the
+pass, or put the old certificate back ("Fallback" below). A clock set back to
+**before** the authority was installed (1970, 2000) is refused: stage
+`horloge`, nothing is written.
 
 **Fallback.** To stop the server from ever touching the certificate again (and
 from opening the authority's key): in `config.json`, set

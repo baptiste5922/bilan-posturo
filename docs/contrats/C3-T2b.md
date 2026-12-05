@@ -530,7 +530,10 @@ Consigner le tout dans `docs/audits/C3-T2b-mises-en-echec.md`.
     sans adresse de publication (D-M3).
   - Déplacer la clé (DPAPI) relève de l'installation (C3-T3).
   - Le serveur, sous SYSTEM, peut **déjà** lire ce fichier : ce qui s'ajoute,
-    c'est la présence de la clé en mémoire pendant ~1 s tous les 27 mois (§10).
+    c'est la présence de la clé en mémoire pendant ~1 s à chaque tentative : une
+    fois tous les 27 mois en fonctionnement normal, **jusqu'à quatre fois par
+    jour pendant toute la fenêtre de 30 jours si la réémission échoue de façon
+    durable** (§10).
 - **E2 — Rechargement à chaud par `get_request`, sans relance.**
   - L'API publique interdit d'échanger le contexte de la socket d'écoute (§3).
     Recharger le même `SSLContext` par un second `load_cert_chain` modifierait un
@@ -761,7 +764,10 @@ Consigner le tout dans `docs/audits/C3-T2b-mises-en-echec.md`.
 
 - **Clé de l'autorité lue en Python (nouveau, cœur de la tâche).**
   - Une seule fonction l'ouvre (`certificat.lire_cle_autorite`), seulement si la
-    réémission est due **et** activée.
+    réémission est due **et** activée. Due = une fois tous les 27 mois en
+    fonctionnement normal, mais **à chaque passage du fil (jusqu'à quatre fois
+    par jour) pendant toute la fenêtre de 30 jours si la réémission échoue de
+    façon durable**.
   - Aucune copie de la clé n'est écrite, aucune n'est journalisée.
   - `repr` est masqué, la référence est supprimée après la signature.
   - **Résiduel déclaré :** Python ne peut pas effacer un `int`. Les chiffres
@@ -795,15 +801,20 @@ Consigner le tout dans `docs/audits/C3-T2b-mises-en-echec.md`.
   (MB6).
 - **Journal qui circule** : `REEMISSION` ne porte que des jetons fermés, ni
   chemin, ni adresse, ni texte d'exception (MB9). `/etat` gagne un jeton fermé.
-- **Horloge du PC** : une horloge très en avance réémettrait un certificat « pas
-  encore valide » pour la tablette. Bornée par `JOURS_HORLOGE_INVRAISEMBLABLE`
-  et par le début reculé d'un jour. Le résiduel est au §12.
+- **Horloge du PC** : une horloge en avance réémettrait un certificat « pas
+  encore valide » pour la tablette, et l'oracle ne le voit pas (OpenSSL lit la
+  même horloge). Bornée par `JOURS_HORLOGE_INVRAISEMBLABLE`, par le début reculé
+  d'un jour, et, **depuis l'audit**, réparée seule : un certificat servi dont le
+  début est postérieur à l'heure du PC (`valide_depuis` de `CERTIFICAT_CHARGE`)
+  est réémis une fois l'heure corrigée. Une horloge antérieure au début de
+  l'autorité est refusée (`etape=horloge`). Le résiduel est au §12.
 - **Disponibilité** :
   - import paresseux (MB12) ;
   - troisième `try` séparé (MB8) ;
   - `reemettre_si_due` totale ;
-  - `pow` tient le GIL ~0,2 à 1 s une fois tous les 27 mois : les requêtes en
-    cours attendent d'autant, sans erreur.
+  - `pow` tient le GIL ~0,2 à 1 s par tentative (une fois tous les 27 mois en
+    fonctionnement normal, jusqu'à quatre fois par jour en cas d'échec durable) :
+    les requêtes en cours attendent d'autant, sans erreur.
 - **Concurrence** : `CERTIFICAT_CHARGE` et `contexte_tls` sont réaffectés d'un
   bloc, lus une fois par leurs lecteurs (MB11). La réémission ne vit que dans le
   fil périodique, sans réentrance. M5g est rejouée.
@@ -849,7 +860,7 @@ certificat, sa copie `.precedent.pem` et des lignes de `technique.log`.
 
 | Risque | Probabilité | Conséquence | Parade |
 |---|---|---|---|
-| Horloge du PC en avance de plus d'un jour **pendant** la fenêtre de 30 jours : certificat neuf « pas encore valide » pour la tablette | Faible (PC synchronisé par Windows) | Avertissement sur la tablette jusqu'à la correction | Début reculé d'un jour ; refus au-delà de 365 jours ; retour arrière n°2 ; à rappeler dans le guide |
+| Horloge du PC en avance, à **n'importe quel moment** des 27 mois où « maintenant » tombe entre `expire_le − 30 j` et `expire_le + 365 j` : certificat neuf « pas encore valide » pour la tablette (constat moyen de l'audit) | Faible (PC synchronisé par Windows ; W32Time borne les corrections) | **Refus du certificat par la tablette** (pas un simple avertissement) pendant toute la durée du saut, moins un jour | Début reculé d'un jour ; refus au-delà de 365 jours ; **second déclencheur : un certificat servi qui ne commence pas encore à l'heure du PC est réémis seul une fois l'heure corrigée** ; refus d'une horloge antérieure à l'autorité ; retour arrière n°2 ; décrit dans le guide |
 | Bug du code de réémission découvert seulement en 2028, au premier renouvellement réel | Moyenne (chemin exercé une fois tous les 27 mois) | Échec visible, réémission manuelle | Tests en bac sur trois OS, J+7 et J+31 ; l'échec ne casse rien (disque intact, `etape=` nommée) ; la veille alerte à J-14 |
 | Un test qui ne mord pas (aveuglement invisible en sortie, signature déterministe) | Élevée sans précaution | Contre-mesure fictive | Point d'injection `_exponentiation_privee` ; mutations MA1-MA9 sous `-O`, avec témoin |
 | `get_request` réintroduit une négociation sur le fil d'acceptation (régression de C6-T8) | Faible | Un client muet fige `/sante` et les dépôts | Test remplacé, garde `ast`, bac « connexion muette » inchangé, MB5 |
