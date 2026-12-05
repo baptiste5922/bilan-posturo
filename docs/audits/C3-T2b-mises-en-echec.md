@@ -148,3 +148,32 @@ tests.test_certificat` (182 tests).
 MC10 est la seule mutation qu'un test de comportement ne peut pas voir : avec l'`unlink`
 préalable, `O_TRUNC` et `O_EXCL` ne diffèrent plus. Le test `ast`
 `test_l_ecriture_du_neuf_est_exclusive` la garde ; MC8 et MC9 gardent le comportement.
+
+## Correction de revue : `/etat` quand `reemission_automatique` vaut `false`
+
+Jeton fermé `desactivee` ajouté à `RESULTATS_REEMISSION` (posé par `demarrer()` quand le
+réglage n'est pas `true`, jamais écrit dans `technique.log`), table
+`EXPLICATIONS_ECHEANCE_MANUELLE` (une phrase par échéance de `ECHEANCES_A_REEMETTRE`, avec sa
+garde de module) et fonction `explication_echeance`. Mêmes règles : clone jetable copié par
+`git ls-files -z` (sans `.git`, donc sans `origin`, sans aucun fichier du cabinet), mutation
+d'un seul motif de `serveur/serveur.py` à la fois, normal puis `python3 -O`, fichier restauré
+par le script (`cmp` avec le dépôt identique ensuite), sur `python3 -m unittest
+test_reemission test_veille_certificat test_serveur` (313 tests).
+
+- TEMOIN (normal) : rc=0, Ran 313 tests ; OK
+- TEMOIN (-O) : rc=0, Ran 313 tests ; OK
+
+| # | Mutation | Tests rouges (normal) | Normal | `-O` | Restaurée |
+|---|---|---|---|---|---|
+| MD1 | `explication_echeance` ignore le réglage (`if False and …`) | `test_reemission_desactivee_la_page_renvoie_au_geste_manuel` | rc=1 | rc=1 (3 rouges, sous-tests) | oui (`cmp` identique) |
+| MD2 | `demarrer()` ne pose plus `desactivee` (`pass`) | `test_le_reglage_a_false_pose_le_jeton_desactivee`, `test_interrupteur_a_false_aucune_reemission` | rc=1 | rc=1 (2 rouges) | oui (`cmp` identique) |
+| MD3 | La page lit `EXPLICATIONS_ECHEANCE` directement, sans la fonction | `test_reemission_desactivee_la_page_renvoie_au_geste_manuel` | rc=1 | rc=1 (3 rouges, sous-tests) | oui (`cmp` identique) |
+| MD4 | Condition inversée (`reemission != "desactivee"`) : la phrase manuelle sort quand la réémission est active | `test_html_dit_chaque_echeance`, `test_reemission_active_la_page_ne_change_pas`, `test_reemission_desactivee_la_page_renvoie_au_geste_manuel` | rc=1 | rc=1 (15 rouges, sous-tests) | oui (`cmp` identique) |
+| MD5 | `expire` oublié (seules `a-renouveler` et `urgent` passent au geste manuel) | `test_reemission_desactivee_la_page_renvoie_au_geste_manuel` (sous-test `expire`) | rc=1 | rc=1 (1 rouge) | oui (`cmp` identique) |
+| MD6 | `desactivee` aussi écrit dans `technique.log` (`resultat=desactivee`) | `test_interrupteur_a_false_aucune_reemission` | rc=1 | rc=1 (1 rouge) | oui (`cmp` identique) |
+| MD7 | Garde de module de `EXPLICATIONS_ECHEANCE_MANUELLE` retirée (`if False:`) | `test_les_explications_manuelles_sont_gardees` | rc=1 | rc=1 (1 rouge) | oui (`cmp` identique) |
+| MD8 | Phrase de la ligne « Réémission du certificat » remplacée par « aucune réémission n'a été nécessaire… » pour `desactivee` | `test_reemission_desactivee_la_page_renvoie_au_geste_manuel`, `test_interrupteur_a_false_aucune_reemission` | rc=1 | rc=1 (4 rouges, sous-tests) | oui (`cmp` identique) |
+
+Aucune survivante. Le témoin « réglage à `true` inchangé » est `test_reemission_active_la_page_ne_change_pas`
+(rouge sous MD4) ; l'effet bout en bout, sur un vrai serveur démarré avec `false`, est
+`test_interrupteur_a_false_aucune_reemission` (JSON, page, `technique.log` sans `desactivee`).

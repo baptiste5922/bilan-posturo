@@ -285,12 +285,14 @@ ETAT_CERTIFICAT_NOMINAL = ("valide", JETONS_ADRESSE["conforme"])
 # les seuls jetons que la réémission laisse atteindre technique.log et /etat :
 # jamais un chemin, une adresse ni le texte d'une exception.
 #   RESULTATS_REEMISSION : « aucune » (rien tenté depuis le démarrage), « reemis »,
-#                          « echec » ; la valeur de /etat et de resultat=<jeton>.
+#                          « echec », et « desactivee » (réglage `false` : aucune
+#                          réémission ne viendra) ; la valeur de /etat. Seuls « reemis »
+#                          et « echec » sont écrits dans technique.log (resultat=<jeton>).
 #   ETAPES_REEMISSION    : l'étape d'un échec (etape=<jeton>). Copie de celle de
 #                          certificat.py, que ce module ne peut pas importer au
 #                          niveau du sien (import paresseux : un module absent coûte
 #                          la réémission, jamais le démarrage). Un test les confronte.
-RESULTATS_REEMISSION = ("aucune", "reemis", "echec")
+RESULTATS_REEMISSION = ("aucune", "reemis", "echec", "desactivee")
 ETAPES_REEMISSION = (
     "module", "lecture", "fichier-change", "horloge", "autorite", "cle-autorite",
     "signature", "verification", "ecriture", "rechargement", "inattendue")
@@ -406,7 +408,8 @@ CERTIFICAT_CHARGE = None
 # réémission ne fait rien — pas même ouvrir la clé de l'autorité.
 REEMISSION = None
 # Résultat de la dernière réémission tentée, un membre de RESULTATS_REEMISSION.
-# En mémoire seulement : « aucune » à chaque démarrage. Lu par /etat.
+# En mémoire seulement : « aucune » à chaque démarrage, « desactivee » si le réglage
+# est à `false` (posé par demarrer()). Lu par /etat.
 RESULTAT_REEMISSION = "aucune"
 
 # Ce que la demande d'arrêt concerté lit (C5-T2a) : un compte de dépôts en cours
@@ -2196,6 +2199,43 @@ if set(EXPLICATIONS_ECHEANCE) != set(ECHEANCES_CERTIFICAT):
         "EXPLICATIONS_ECHEANCE doit couvrir exactement ECHEANCES_CERTIFICAT")
 
 
+# Les mêmes échéances quand la réémission automatique est désactivée (réglage
+# `false`, C3-T2b) : aucune réémission ne viendra, la phrase renvoie donc au geste
+# manuel. Seules les échéances que la réémission aurait traitées changent ; les
+# autres gardent EXPLICATIONS_ECHEANCE (voir explication_echeance).
+EXPLICATIONS_ECHEANCE_MANUELLE = {
+    "a-renouveler": (
+        "le certificat expire dans moins de {} jours et la réémission "
+        "automatique est désactivée : le réémettre à la main avant l'échéance "
+        "(mode d'emploi, « Le certificat serveur expire »).".format(
+            JOURS_CERTIFICAT_A_RENOUVELER)),
+    "urgent": (
+        "le certificat expire dans {} jours ou moins et la réémission "
+        "automatique est désactivée : le réémettre à la main sans attendre "
+        "(mode d'emploi, « Le certificat serveur expire »).".format(
+            JOURS_CERTIFICAT_URGENT)),
+    "expire": (
+        "le certificat a expiré : le serveur répond encore, mais chaque "
+        "tablette affiche un avertissement de sécurité. La réémission "
+        "automatique est désactivée : le réémettre à la main (mode d'emploi, "
+        "« Le certificat serveur expire »)."),
+}
+if set(EXPLICATIONS_ECHEANCE_MANUELLE) != ECHEANCES_A_REEMETTRE:
+    # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut).
+    raise AssertionError(
+        "EXPLICATIONS_ECHEANCE_MANUELLE doit couvrir exactement "
+        "ECHEANCES_A_REEMETTRE")
+
+
+def explication_echeance(echeance, reemission):
+    """La phrase de la ligne « Échéance du certificat » : celle de la réémission
+    automatique, sauf si `reemission` (la valeur de certificat_reemission) dit
+    qu'elle est désactivée, auquel cas la phrase renvoie au geste manuel."""
+    if reemission == "desactivee" and echeance in EXPLICATIONS_ECHEANCE_MANUELLE:
+        return EXPLICATIONS_ECHEANCE_MANUELLE[echeance]
+    return EXPLICATIONS_ECHEANCE.get(echeance, "")
+
+
 # Phrase affichée par résultat de réémission (C3-T2b), sur le modèle de la table
 # ci-dessus : sans adresse, sans chemin, sans texte d'exception.
 EXPLICATIONS_REEMISSION = {
@@ -2209,6 +2249,11 @@ EXPLICATIONS_REEMISSION = {
         "la retente toutes les six heures et garde l'ancien certificat. Si cela "
         "dure plus d'une journée, envoyer technique.log au support (mode "
         "d'emploi, « Le certificat serveur expire »)."),
+    "desactivee": (
+        "la réémission automatique est désactivée (réglage "
+        "reemission_automatique) : le serveur ne touche pas au certificat, qui "
+        "se réémet à la main (mode d'emploi, « Le certificat serveur "
+        "expire »)."),
 }
 if set(EXPLICATIONS_REEMISSION) != set(RESULTATS_REEMISSION):
     # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut).
@@ -2298,7 +2343,8 @@ def rendre_etat_html(etat, maintenant=None):
         ("Certificat valable jusqu'au", _texte_certificat(etat, maintenant)),
         ("Échéance du certificat", "{} — {}".format(
             etat["certificat_echeance"],
-            EXPLICATIONS_ECHEANCE.get(etat["certificat_echeance"], ""))),
+            explication_echeance(
+                etat["certificat_echeance"], etat["certificat_reemission"]))),
         ("Réémission du certificat", "{} — {}".format(
             etat["certificat_reemission"],
             EXPLICATIONS_REEMISSION.get(etat["certificat_reemission"], ""))),
@@ -3827,13 +3873,18 @@ def demarrer():
     # Posé AVANT le fil, qui le lit : seul `true` active la réémission (une
     # fonction facultative échoue fermée), et sans elle la clé de l'autorité n'est
     # jamais ouverte.
-    global REEMISSION
+    global REEMISSION, RESULTAT_REEMISSION
     if config.get("reemission_automatique") is True:
         REEMISSION = {
             "certificat": certificat, "cle": cle,
             "autorite_cert": os.path.join(RACINE, NOM_AUTORITE_CERT),
             "autorite_cle": os.path.join(RACINE, NOM_AUTORITE_CLE),
             "serveur": serveur}
+    else:
+        # /etat doit le dire : « aucune » laisserait croire qu'aucune réémission
+        # n'a été nécessaire, alors qu'aucune ne viendra. Jamais écrit dans
+        # technique.log, que seul reemettre_si_due alimente.
+        RESULTAT_REEMISSION = "desactivee"
     _, arret_purge = demarrer_purge_periodique()
 
     global CERTIFICAT_CHARGE

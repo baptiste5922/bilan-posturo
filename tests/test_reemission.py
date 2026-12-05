@@ -36,6 +36,7 @@ import builtins
 import copy
 import datetime
 import gc
+import html
 import inspect
 import json
 import os
@@ -91,7 +92,10 @@ def fonction_du_serveur(nom):
 def motif_du_detail():
     """Le motif d'un détail de REEMISSION, DÉRIVÉ des deux vocabulaires : jamais
     transcrit (§8 du contrat)."""
-    resultats = [r for r in serveur.RESULTATS_REEMISSION if r != "aucune"]
+    # « aucune » et « desactivee » sont des valeurs de /etat : le journal n'écrit
+    # jamais ni l'une ni l'autre.
+    resultats = [r for r in serveur.RESULTATS_REEMISSION
+                 if r not in ("aucune", "desactivee")]
     etapes = "|".join(certificat.ETAPES_REEMISSION)
     return re.compile(r"^resultat=({}|echec etape=({}))$".format(
         "|".join(r for r in resultats if r != "echec"), etapes))
@@ -104,7 +108,8 @@ def motif_du_detail():
 class TestVocabulaire(unittest.TestCase):
 
     def test_les_vocabulaires_sont_fermes_et_ascii(self):
-        self.assertEqual(serveur.RESULTATS_REEMISSION, ("aucune", "reemis", "echec"))
+        self.assertEqual(serveur.RESULTATS_REEMISSION,
+                         ("aucune", "reemis", "echec", "desactivee"))
         self.assertIn("REEMISSION", serveur.EVENEMENTS_TECHNIQUES)
         for jeton in serveur.RESULTATS_REEMISSION + serveur.ETAPES_REEMISSION:
             self.assertTrue(jeton.isascii(), jeton)
@@ -165,6 +170,23 @@ class TestVocabulaire(unittest.TestCase):
             self.jouer_la_garde("EXPLICATIONS_REEMISSION",
                                 EXPLICATIONS_REEMISSION=retiree)
         garde = garde_de_module("EXPLICATIONS_REEMISSION")
+        self.assertFalse(any(isinstance(n, ast.Assert) for n in ast.walk(garde)))
+
+    def test_les_explications_manuelles_sont_gardees(self):
+        # Une phrase manuelle par échéance que la réémission aurait traitée, ni
+        # plus ni moins.
+        self.jouer_la_garde("EXPLICATIONS_ECHEANCE_MANUELLE")
+        with self.assertRaises(AssertionError):
+            self.jouer_la_garde(
+                "EXPLICATIONS_ECHEANCE_MANUELLE",
+                EXPLICATIONS_ECHEANCE_MANUELLE=dict(
+                    serveur.EXPLICATIONS_ECHEANCE_MANUELLE, valide="x"))
+        retiree = dict(serveur.EXPLICATIONS_ECHEANCE_MANUELLE)
+        retiree.pop("urgent")
+        with self.assertRaises(AssertionError):
+            self.jouer_la_garde("EXPLICATIONS_ECHEANCE_MANUELLE",
+                                EXPLICATIONS_ECHEANCE_MANUELLE=retiree)
+        garde = garde_de_module("EXPLICATIONS_ECHEANCE_MANUELLE")
         self.assertFalse(any(isinstance(n, ast.Assert) for n in ast.walk(garde)))
 
     def test_les_echeances_a_reemettre_sont_gardees(self):
@@ -1288,6 +1310,27 @@ class TestInterrupteur(unittest.TestCase):
         config = {} if valeur is ABSENTE else {"reemission_automatique": valeur}
         return eval(compile(expression, "serveur.py", "eval"), {"config": config})
 
+    def test_le_reglage_a_false_pose_le_jeton_desactivee(self):
+        # La branche « sinon » de la condition qui pose REEMISSION doit affecter
+        # RESULTAT_REEMISSION d'un jeton du vocabulaire : lu dans l'arbre, jamais
+        # recopié. Sans elle /etat dirait « aucune » pour une réémission qui ne
+        # viendra pas.
+        noeud = next(
+            (n for n in ast.walk(fonction_du_serveur("demarrer"))
+             if isinstance(n, ast.If) and any(
+                 isinstance(s, ast.Assign) and any(
+                     isinstance(t, ast.Name) and t.id == "REEMISSION"
+                     for t in s.targets) for s in n.body)), None)
+        self.assertIsNotNone(noeud)
+        valeurs = [
+            sous.value.value
+            for sous in ast.walk(ast.Module(body=noeud.orelse, type_ignores=[]))
+            if isinstance(sous, ast.Assign) and isinstance(sous.value, ast.Constant)
+            and any(isinstance(t, ast.Name) and t.id == "RESULTAT_REEMISSION"
+                    for t in sous.targets)]
+        self.assertEqual(valeurs, ["desactivee"])
+        self.assertIn("desactivee", serveur.RESULTATS_REEMISSION)
+
     def test_defaut_actif(self):
         self.assertIs(serveur.CONFIG_DEFAUT["reemission_automatique"], True)
         self.assertTrue(self.active(True))
@@ -1456,6 +1499,61 @@ class TestEtat(unittest.TestCase):
             with self.subTest(jeton=jeton):
                 self.assertTrue(phrase.strip())
                 self.assertIsNone(chercher_adresse(phrase))
+        for jeton, phrase in serveur.EXPLICATIONS_ECHEANCE_MANUELLE.items():
+            with self.subTest(manuelle=jeton):
+                self.assertTrue(phrase.strip())
+                self.assertIsNone(chercher_adresse(phrase))
+
+    def page_pour(self, reemission, echeance):
+        """La page d'état d'un serveur dont la réémission vaut `reemission` et
+        dont l'échéance servie est `echeance` (jeton posé sur l'état construit :
+        le calcul de l'échéance a ses propres tests)."""
+        with unittest.mock.patch.object(serveur, "RESULTAT_REEMISSION", reemission):
+            etat = serveur.construire_etat(self.config(), self.dossier)
+        etat["certificat_echeance"] = echeance
+        return serveur.rendre_etat_html(etat)
+
+    def test_reemission_desactivee_la_page_renvoie_au_geste_manuel(self):
+        # L'interrupteur à `false` : aucune réémission ne viendra. La page ne doit
+        # ni promettre une réémission automatique, ni dire qu'elle n'a pas été
+        # nécessaire (revue C3-T2b).
+        for echeance in ("a-renouveler", "urgent", "expire"):
+            with self.subTest(echeance=echeance):
+                page = self.page_pour("desactivee", echeance)
+                manuelle = serveur.EXPLICATIONS_ECHEANCE_MANUELLE[echeance]
+                self.assertIn(html.escape(manuelle), page)
+                self.assertNotIn(
+                    html.escape(serveur.EXPLICATIONS_ECHEANCE[echeance]), page)
+                self.assertIn("à la main", manuelle)
+                self.assertIn("mode d'emploi", manuelle)
+                self.assertNotIn("doit l&#x27;avoir réémis seul", page)
+                self.assertNotIn("le serveur le réémet seul", page)
+                self.assertNotIn("aurait dû avoir lieu", page)
+                # La ligne « Réémission du certificat » le dit aussi.
+                self.assertIn("desactivee — {}".format(
+                    html.escape(serveur.EXPLICATIONS_REEMISSION["desactivee"])), page)
+                self.assertNotIn("aucune réémission n&#x27;a été nécessaire", page)
+                self.assertIsNone(chercher_adresse(page, ipv6=False))
+
+    def test_reemission_desactivee_les_autres_echeances_ne_changent_pas(self):
+        for echeance in ("valide", "inconnue"):
+            with self.subTest(echeance=echeance):
+                page = self.page_pour("desactivee", echeance)
+                self.assertIn(
+                    html.escape(serveur.EXPLICATIONS_ECHEANCE[echeance]), page)
+
+    def test_reemission_active_la_page_ne_change_pas(self):
+        # Témoin : réglage à `true`, quel que soit le résultat, la phrase est celle
+        # de la réémission automatique, jamais celle du geste manuel.
+        for reemission in ("aucune", "reemis", "echec"):
+            for echeance in ("a-renouveler", "urgent", "expire"):
+                with self.subTest(reemission=reemission, echeance=echeance):
+                    page = self.page_pour(reemission, echeance)
+                    self.assertIn(
+                        html.escape(serveur.EXPLICATIONS_ECHEANCE[echeance]), page)
+                    self.assertNotIn(html.escape(
+                        serveur.EXPLICATIONS_ECHEANCE_MANUELLE[echeance]), page)
+                    self.assertNotIn("est désactivée", page)
 
     def test_les_phrases_d_echeance_disent_automatique_et_renvoient_a_la_ligne(self):
         for jeton in ("a-renouveler", "urgent", "expire"):
@@ -1740,7 +1838,20 @@ class TestBacASable(unittest.TestCase):
         self.assertNotIn("certificat.precedent.pem", os.listdir(self.dossier))
         self.assertEqual(sante_sans_verification(self.port)[0], 200)
         statut, corps = etat_sans_verification(self.port)
-        self.assertEqual(json.loads(corps)["certificat_reemission"], "aucune")
+        # « desactivee » et non « aucune » : aucune réémission ne viendra, et
+        # /etat ne doit pas laisser croire qu'elle n'a pas été nécessaire. Jeton
+        # d'état seulement : le journal ne l'écrit jamais.
+        etat = json.loads(corps)
+        self.assertEqual(etat["certificat_reemission"], "desactivee")
+        self.assertEqual(list(etat), list(serveur.CLES_ETAT))
+        statut, page = etat_sans_verification(self.port, json_demande=False)
+        self.assertIn("désactivée", page)
+        self.assertIn("à la main", page)
+        self.assertNotIn("le serveur le réémet seul", page)
+        self.assertNotIn("aucune réémission n&#x27;a été nécessaire", page)
+        self.assertIsNone(chercher_adresse(page, ipv6=False))
+        with open(os.path.join(self.dossier, "technique.log"), encoding="utf-8") as f:
+            self.assertNotIn("desactivee", f.read())
 
     def test_le_bac_a_bien_regle_le_premier_passage(self):
         # Sans ce réglage, tous les tests ci-dessus attendraient cinq minutes, ou

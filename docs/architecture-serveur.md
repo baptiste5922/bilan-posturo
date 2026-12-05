@@ -97,7 +97,8 @@ On y trouve aussi des `raise AssertionError` **explicites** au niveau du
 module (cohérence de `EVENEMENT_ROTATION`, de `CHAMPS_ETAT_HORODATES`, de
 `JETONS_ADRESSE` avec `VERDICTS_ADRESSE`, de `EXPLICATIONS_ECHEANCE` avec
 `ECHEANCES_CERTIFICAT`, de `EXPLICATIONS_REEMISSION` avec
-`RESULTATS_REEMISSION` et de `ECHEANCES_A_REEMETTRE` avec
+`RESULTATS_REEMISSION`, de `EXPLICATIONS_ECHEANCE_MANUELLE` avec
+`ECHEANCES_A_REEMETTRE` et de `ECHEANCES_A_REEMETTRE` avec
 `ECHEANCES_CERTIFICAT`) : jamais des `assert`, qui disparaîtraient sous
 `python -O`.
 
@@ -144,7 +145,11 @@ de clé avant toute lecture ; le temporaire est écrit en `O_EXCL` après un
 celle du démarrage et celle de l'oracle. `ETAPES_REEMISSION` y est la copie de
 celle de `certificat.py`, qu'un test confronte. Les deux globales :
 `REEMISSION` (posée par `demarrer()` seulement si `reemission_automatique` vaut
-`true`) et `RESULTAT_REEMISSION`.
+`true`) et `RESULTAT_REEMISSION`, que `demarrer()` pose à `desactivee` dans le
+cas contraire : jeton de `/etat` seulement, jamais écrit dans `technique.log`.
+`explication_echeance` choisit alors, pour `a-renouveler`, `urgent` et `expire`,
+la phrase de `EXPLICATIONS_ECHEANCE_MANUELLE` (le geste à la main) au lieu de
+celle de la réémission automatique.
 
 **Arrêt concerté.** Contient elle aussi un corps étranger, sous sa propre
 sous-bannière `# --- Protection du dossier réservé ---` : la lecture des
@@ -191,7 +196,7 @@ rendent le fichier difficile à couper.
 | `DERNIERE_ACTIVITE` | Arrêt concerté (`marquer_activite`, appelée par les routes) | Arrêt concerté |
 | `CERTIFICAT_CHARGE` | Démarrage, puis la réémission (réaffecté d'un bloc) | Page d'état, veille du certificat, réémission (fil périodique) |
 | `REEMISSION` | Démarrage (seulement si `reemission_automatique` vaut `true`) | Réémission du certificat (fil périodique) |
-| `RESULTAT_REEMISSION` | Réémission du certificat (fil périodique) | Page d'état |
+| `RESULTAT_REEMISSION` | Démarrage (`desactivee` si le réglage est à `false`), puis la réémission du certificat (fil périodique) | Page d'état |
 | `JOURNAL_TECHNIQUE_ACTIF` | Démarrage | Journal technique, Page d'état |
 | `CONSERVATION_JOURNAUX_MOIS` | Démarrage | Journal |
 | `_PROTECTION_SIGNALEE` | Arrêt concerté | Arrêt concerté |
@@ -203,7 +208,9 @@ quatorze globales relient ces deux sections, qui sont aux deux extrémités du
 fichier. Et trois relient « Serveur » à « Arrêt concerté ». La réémission en
 ajoute une troisième paire : « Démarrage » pose `REEMISSION`, la section
 « Réémission du certificat » (dans le fil périodique) la lit et écrit
-`RESULTAT_REEMISSION`, que « Page d'état » lit.
+`RESULTAT_REEMISSION`, que « Page d'état » lit ; « Démarrage » écrit aussi cette
+dernière (`desactivee`, réglage à `false`), ce qui en fait une paire directe de
+plus.
 
 Les deux dernières lignes vivent sous leur **propre verrou**, `_verrou_auth`,
 distinct de `_verrou_journal` et de `_verrou_compteurs` : aucun sommeil ni
