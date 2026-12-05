@@ -741,6 +741,31 @@ class Orchestration(banc_certificat.Banc):
         self.assertNotIn("secret", self.lignes[0][1])
         self.assertNotIn("192.0.2.99", self.lignes[0][1])
 
+    def test_une_exception_hors_des_etapes_nommees_devient_inattendue(self):
+        # Les `except` des étapes ne voient pas tout : une faute dans la décision,
+        # la lecture de l'empreinte ou un OSError de lecture, ou une exception qui
+        # n'est ni OSError ni ValueError à l'écriture, remonte jusqu'au dernier
+        # filet de reemettre_si_due. Il ne doit laisser passer que le jeton fermé,
+        # jamais le texte de l'exception (MB9).
+        texte = "secret /chemin/privé 192.0.2.99 patient"
+        sources = [
+            (serveur, "empreinte_certificat"), (serveur, "echeance_certificat"),
+            (serveur, "_ecrire_certificat_neuf")]
+        for module, nom in sources:
+            with self.subTest(source=nom):
+                self.lignes.clear()
+                serveur.RESULTAT_REEMISSION = "aucune"
+                with unittest.mock.patch.object(
+                        module, nom, side_effect=RuntimeError(texte)):
+                    self.passer()
+                self.assertEqual(self.detail(), "resultat=echec etape=inattendue")
+                self.assertEqual(serveur.RESULTAT_REEMISSION, "echec")
+                self.assertNotIn("secret", self.lignes[0][1])
+                self.assertNotIn("192.0.2.99", self.lignes[0][1])
+                self.assertEqual(self.octets(), self.octets_initiaux)
+                self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+                self.assertNotIn("certificat.neuf.pem", self.fichiers())
+
     def test_une_etape_hors_vocabulaire_devient_inattendue(self):
         class Refus(Exception):
             etape = "n'importe-quoi : /chemin/secret"
