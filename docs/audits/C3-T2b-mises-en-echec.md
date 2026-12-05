@@ -115,3 +115,36 @@ Les lignes « Bonus » ne sont pas au contrat : ce sont dix autres gardes du lot
 
 M5g reste rouge, comme le contrat l'exige : `test_des_appels_simultanes_ne_doublent_pas_la_premiere_ligne`
 voit toujours deux fils écrire la première ligne sans le verrou.
+
+## Corrections demandées par l'audit (horloge, lien du temporaire, console, noms dérivés)
+
+Commits `28139c3` (code et tests) et `fcfaa91` (documents). Mêmes règles : clone jetable
+copié par `git ls-files -z` (sans `.git`, donc sans `origin`), normal puis `-O`, hachage
+avant et après, témoin avant et après, sur `python3 -m unittest tests.test_reemission
+tests.test_certificat` (182 tests).
+
+- TEMOIN-AVANT (normal) : rc=0, Ran 182 tests in 32.146s ; OK
+- TEMOIN-AVANT (-O) : rc=0, Ran 182 tests in 33.747s ; OK
+- TEMOIN-APRES (normal) : rc=0, Ran 182 tests in 33.062s ; OK
+- TEMOIN-APRES (-O) : rc=0, Ran 182 tests in 33.942s ; OK
+
+| # | Mutation | Tests rouges (normal) | Normal | `-O` | Restaurée |
+|---|---|---|---|---|---|
+| MC1 | Second déclencheur retiré : `pas_encore_valide` toujours faux | `test_la_reemission_pour_pas_encore_valide_ne_se_repete_pas`, `test_un_certificat_pas_encore_valide_est_reemis_une_fois_l_heure_corrigee`, `test_un_certificat_pas_encore_valide_est_repare_seul`, `test_une_horloge_revenue_avant_l_autorite_ne_fait_rien_d_irreparable` | rc=1 | rc=1 (4 rouges) | oui (hachage identique) |
+| MC2 | Comparaison inversée : `valide_depuis < maintenant` | `test_adresse_changee_et_echeance_valide_aucune_tentative`, `test_declencheurs_selon_l_echeance`, `test_deux_passages_la_seconde_n_a_plus_rien_a_faire`, `test_la_reemission_pour_pas_encore_valide_ne_se_repete_pas`, `test_un_certificat_a_trente_et_un_jours_n_est_pas_touche`, `test_un_certificat_deja_commence_et_valide_ne_declenche_rien`, `test_un_certificat_pas_encore_valide_est_reemis_une_fois_l_heure_corrigee`, `test_un_certificat_pas_encore_valide_est_repare_seul`, `test_une_echeance_lointaine_n_ouvre_pas_la_cle_de_l_autorite`, `test_une_horloge_revenue_avant_l_autorite_ne_fait_rien_d_irreparable` | rc=1 | rc=1 (10 rouges) | oui (hachage identique) |
+| MC3 | `valide_depuis` de l'ancien conservé après la réémission (état chargé non relu) | `test_la_reemission_pour_pas_encore_valide_ne_se_repete_pas`, `test_un_certificat_pas_encore_valide_est_reemis_une_fois_l_heure_corrigee` | rc=1 | rc=1 (2 rouges) | oui (hachage identique) |
+| MC4 | `charger_certificat` ne lit plus le début (`valide_depuis=None`, ni au démarrage ni après) | `test_la_reemission_pour_pas_encore_valide_ne_se_repete_pas`, `test_un_certificat_deja_commence_et_valide_ne_declenche_rien`, `test_un_certificat_pas_encore_valide_est_reemis_une_fois_l_heure_corrigee`, `test_un_certificat_pas_encore_valide_est_repare_seul`, `test_une_horloge_revenue_avant_l_autorite_ne_fait_rien_d_irreparable` | rc=1 | rc=1 (5 rouges) | oui (hachage identique) |
+| MC5 | Le déclencheur ne vérifie plus que l'échéance est lisible (`expire_le` vide) | `test_une_echeance_inconnue_ne_declenche_pas_meme_pas_encore_valide` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MC6 | Refus d'une horloge antérieure à l'autorité retiré (`if False:`) | `test_la_borne_est_le_debut_de_l_autorite`, `test_une_horloge_anterieure_a_l_autorite_est_refusee`, `test_une_horloge_revenue_avant_l_autorite_ne_fait_rien_d_irreparable` | rc=1 | rc=1 (3 rouges) | oui (hachage identique) |
+| MC7 | Refus comparé au début reculé d'un jour (`debut`) au lieu de `maintenant` | `test_la_borne_est_le_debut_de_l_autorite`, `test_sans_coupure_une_connexion_d_avant_la_bascule_est_servie`, `test_un_certificat_a_sept_jours_est_renouvele_sans_intervention`, `test_un_certificat_pas_encore_valide_est_repare_seul` | rc=1 | rc=1 (4 rouges) | oui (hachage identique) |
+| MC8 | Temporaire de nouveau ouvert en `O_TRUNC`, sans `unlink` préalable (à travers un lien) | `test_l_ecriture_du_neuf_est_exclusive`, `test_un_lien_pendant_est_remplace_sans_creer_sa_cible`, `test_un_lien_preexistant_vers_la_cle_n_ecrase_pas_la_cle`, `test_un_lien_vers_un_fichier_temoin_laisse_le_temoin_intact` | rc=1 | rc=1 (4 rouges) | oui (hachage identique) |
+| MC9 | `unlink` du résidu retiré (`O_EXCL` seul) | `test_un_lien_pendant_est_remplace_sans_creer_sa_cible`, `test_un_lien_preexistant_vers_la_cle_n_ecrase_pas_la_cle`, `test_un_lien_vers_un_fichier_temoin_laisse_le_temoin_intact`, `test_un_neuf_laisse_par_une_tentative_precedente_est_ecrase` | rc=1 | rc=1 (4 rouges) | oui (hachage identique) |
+| MC10 | `O_EXCL` remplacé par `O_TRUNC` (l'`unlink` reste) : seul le test `ast` le voit, le comportement est le même | `test_l_ecriture_du_neuf_est_exclusive` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MC11 | Garde des noms dérivés retirée (`if False:`) | `test_un_nom_derive_egal_a_la_cle_est_refuse_avant_toute_lecture`, `test_un_nom_derive_egal_a_un_fichier_de_l_autorite_est_refuse` | rc=1 | rc=1 (2 rouges) | oui (hachage identique) |
+| MC12 | Garde des noms dérivés limitée à `cle.pem` (les fichiers de l'autorité n'y sont plus) | `test_un_nom_derive_egal_a_un_fichier_de_l_autorite_est_refuse` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MC13 | Console : `reemission_active=True` en dur (réglage `false` ignoré) | `test_demarrer_passe_l_etat_de_la_reemission_a_l_avertissement` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MC14 | Console : retour à « le réémettre sans attendre » | `test_reemission_active_la_phrase_dit_que_le_serveur_reemet_seul` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+
+MC10 est la seule mutation qu'un test de comportement ne peut pas voir : avec l'`unlink`
+préalable, `O_TRUNC` et `O_EXCL` ne diffèrent plus. Le test `ast`
+`test_l_ecriture_du_neuf_est_exclusive` la garde ; MC8 et MC9 gardent le comportement.
