@@ -731,6 +731,10 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 
 ### C3-T2 — Renouvellement automatique du certificat
 
+> **Livrée le 5 décembre 2026** (C3-T2a le 4, C3-T2b le 5) : les trois critères
+> d'acceptation sont tenus. Les faibles et mineurs R1 à R5 restent à traiter
+> avant le premier renouvellement réel (voir C3-T2b ci-dessous).
+>
 > **Découpée le 4 décembre 2026 en C3-T2a et C3-T2b** (contrat
 > `docs/contrats/C3-T2.md`). La tâche dépassait un contrat dès qu'on
 > l'instruisait : la réémission hors ligne dépend d'un choix de signature qui
@@ -749,14 +753,16 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   d'emploi corrigé. Porte les critères « l'échec est visible à distance avant
 >   l'expiration » et « le serveur ne démarre jamais sans certificat valide
 >   (comportement actuel préservé) ».
-> - **C3-T2b — réémission** (contrat `docs/contrats/C3-T2b.md`, confirmé le
+> - **C3-T2b — réémission** — **livrée le 5 décembre 2026** sur la branche
+>   `c3-t2b-reemission`, audit CONFORME, revue À LIVRER, 1 428 tests Python,
+>   CI verte (run 47574711554). (Contrat `docs/contrats/C3-T2b.md`, confirmé le
 >   5 décembre 2026, en deux lots sur une branche : A, `serveur/certificat.py`
 >   et ses tests ; B, le branchement) : réémission à J-30 par le fil périodique,
 >   rechargement du contexte TLS à chaud (`get_request`), signature RSA en Python
 >   pur aveuglée et vérifiée, oracle `ssl` avant la bascule, interrupteur
 >   `reemission_automatique`. Porte le critère « un certificat à 7 jours de
 >   l'expiration est renouvelé sans intervention ». Mises en échec :
->   `docs/audits/C3-T2b-mises-en-echec.md`. Rien n'est coché avant la clôture.
+>   `docs/audits/C3-T2b-mises-en-echec.md`.
 >   Audit `docs/audits/C3-T2b.md` : CONFORME au réaudit du 5 décembre 2026.
 >   **Trois faibles versés, à traiter avant le premier renouvellement réel
 >   (fin octobre 2028 au pilote), au plus tard avec C3-T3 :**
