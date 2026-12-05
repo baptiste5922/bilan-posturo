@@ -801,12 +801,27 @@ class Orchestration(banc_certificat.Banc):
             suivies.append(weakref.ref(suivie))
             return suivie
 
-        with unittest.mock.patch.object(certificat, "lire_cle_autorite", lire_suivie):
+        # Le moment qui compte n'est pas le retour de la fonction (où tout local
+        # disparaît de toute façon) mais ce qui suit la signature : l'oracle, les
+        # écritures, le rechargement durent des secondes. À l'appel de l'oracle, la
+        # clé doit déjà être libérée.
+        vivante_pendant_l_oracle = []
+        oracle = certificat.verifier_par_ssl
+
+        def oracle_espion(*args, **kwargs):
+            gc.collect()
+            vivante_pendant_l_oracle.append(suivies[0]() is not None)
+            return oracle(*args, **kwargs)
+
+        with unittest.mock.patch.object(certificat, "lire_cle_autorite", lire_suivie), \
+                unittest.mock.patch.object(certificat, "verifier_par_ssl", oracle_espion):
             self.passer()
             self.assertEqual(self.detail(), "resultat=reemis")
+            self.assertEqual(vivante_pendant_l_oracle, [False])
             gc.collect()
             self.assertEqual(len(suivies), 1)
             self.assertIsNone(suivies[0]())
+
             # Même quand la signature échoue : la référence est supprimée. Une
             # fonction et non un Mock, qui garderait ses arguments, clé comprise.
             def echoue(*args, **kwargs):

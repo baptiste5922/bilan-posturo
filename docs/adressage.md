@@ -221,9 +221,11 @@ du praticien se réduit à un appel. Le reste se fait à distance (§6).
   réémission **hors ligne** depuis l'autorité locale déjà présente : plus de
   challenge, plus de compte DNS, plus de secret d'API à protéger, plus de
   dépendance réseau. Un seul déclencheur de réémission : l'approche de
-  l'expiration. **Le changement d'adresse IP du PC**, le vrai sujet, déclenche
-  une alerte et jamais une réémission (D2 de C3-T2, tranchée le 4 décembre
-  2026 ; réparation au §6 et dans le mode d'emploi). Les
+  l'expiration, et cette réémission est **automatique** (C3-T2b : le serveur
+  réémet seul à J-30, sans geste de personne, avec les mêmes adresses). **Le
+  changement d'adresse IP du PC**, le vrai sujet, déclenche une alerte et
+  jamais une réémission (D2 de C3-T2, tranchée le 4 décembre 2026 ;
+  réparation au §6 et dans le mode d'emploi). Les
   critères « renouvelé sans intervention », « échec visible à distance avant
   l'expiration » et « le serveur ne démarre jamais sans certificat valide »
   restent entiers. Le point 4 de son périmètre — garder le secret de l'API DNS

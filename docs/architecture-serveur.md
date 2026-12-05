@@ -40,7 +40,7 @@ l'effort de lecture, pas des mesures à maintenir.
 
 ---
 
-## 2. `serveur/serveur.py` — les dix sections
+## 2. `serveur/serveur.py` — les onze sections
 
 | Section | Rôle | Tâche | Taille |
 |---|---|---|---|
@@ -51,8 +51,9 @@ l'effort de lecture, pas des mesures à maintenir.
 | Journal | `journal.log` nominatif : rotation, purge, fil périodique | C4-T2 | ~390 l. |
 | Journal technique | `technique.log`, conçu pour circuler | C4-T1 | ~160 l. |
 | Page d'état | `GET /etat`, et l'analyseur DER du certificat | C4-T3 | ~470 l. |
+| Réémission du certificat | `fabriquer_contexte_tls` (la seule fabrique), `reemettre_si_due` : décision, bascule, trace | C3-T2b | ~230 l. |
 | Arrêt concerté | Compteurs de dépôts, demande d'arrêt, protection Windows du dossier réservé | C5-T2a | ~410 l. |
-| Serveur | `ServeurBilan` (écoute, TLS) et `Gestionnaire` (auth, routes, dépôt) | C6-T5, C6-T8 | ~550 l. |
+| Serveur | `ServeurBilan` (écoute, enveloppe TLS par `get_request`, négociation bornée) et `Gestionnaire` (auth, routes, dépôt) | C6-T5, C6-T8, C3-T2b | ~580 l. |
 | Démarrage | `demarrer()` : **l'ordre des refus**, puis `serve_forever` | C6-T7 | ~200 l. |
 
 ### 2.1 Une bannière qui dit moins que son contenu
@@ -89,12 +90,14 @@ qui veut comprendre le reste, parce que **les tests s'en dérivent au lieu de
 recopier des listes** : `EVENEMENTS_TECHNIQUES`, `ROUTES_TECHNIQUES`,
 `MOTIFS_REFUS_DEPOT`, `MOTIFS_REFUS_LOGO`, `MOTIFS_REFUS_DEMARRAGE`,
 `CLES_ETAT`, `ECHEANCES_CERTIFICAT`, `JETONS_ADRESSE`, `ETAPES_MAJ`,
-`RESULTATS_MAJ`, `EXTENSIONS_SERVIES`. Modifier un
+`RESULTATS_MAJ`, `RESULTATS_REEMISSION`, `EXTENSIONS_SERVIES`. Modifier un
 de ces ensembles modifie du même geste ce que les tests exigent.
 
 On y trouve aussi des `raise AssertionError` **explicites** au niveau du
 module (cohérence de `EVENEMENT_ROTATION`, de `CHAMPS_ETAT_HORODATES`, de
-`JETONS_ADRESSE` avec `VERDICTS_ADRESSE` et de `EXPLICATIONS_ECHEANCE` avec
+`JETONS_ADRESSE` avec `VERDICTS_ADRESSE`, de `EXPLICATIONS_ECHEANCE` avec
+`ECHEANCES_CERTIFICAT`, de `EXPLICATIONS_REEMISSION` avec
+`RESULTATS_REEMISSION` et de `ECHEANCES_A_REEMETTRE` avec
 `ECHEANCES_CERTIFICAT`) : jamais des `assert`, qui disparaîtraient sous
 `python -O`.
 
@@ -103,9 +106,12 @@ indépendante : rotation (5 Mo × 3), purge d'archive à la conservation
 configurée, et un **fil de purge périodique** (6 h) dont la raison est écrite
 dans les constantes — la promesse « au plus N mois » doit tenir même quand
 plus rien ne s'écrit. Depuis C3-T2a, **le même fil porte aussi la veille du
-certificat** (`veiller_certificat`, événement `CERTIFICAT`) : elle suit
-l'entretien des journaux dans un `try/except` **séparé**, de sorte qu'une veille
-qui échoue n'empêche pas la purge et que l'inverse non plus. Pas de fil de plus
+certificat** (`veiller_certificat`, événement `CERTIFICAT`), et depuis C3-T2b la
+**réémission** (`reemettre_si_due`, événement `REEMISSION`) : trois `try/except`
+**séparés**, dans l'ordre entretien, réémission, veille — de sorte qu'aucun ne
+peut empêcher les deux autres, et que la veille du même passage voie le
+certificat neuf. Le premier tour du fil a lieu à `PREMIER_PASSAGE_SECONDES`
+(5 min) et non à 6 h (paramètre `premier_delai`). Pas de fil de plus
 (chaque fil a coûté cher sous Windows, C7-T5). Son état — dernier état écrit et
 instant monotone de l'écriture — vit dans `_VEILLE_CERTIFICAT`, sous son propre
 verrou : la ligne est écrite au démarrage, puis quand l'état change, ou toutes
@@ -119,6 +125,21 @@ pour lire une date d'expiration et un `subjectAltName` sans `cryptography`.
 C'est du code pur, sans entrée-sortie ni globale — et donc le meilleur
 candidat à une extraction si l'on en venait là (§6).
 
+**Réémission du certificat (C3-T2b).** La décision et la trace ; la
+cryptographie vit dans `serveur/certificat.py`, **importé paresseusement** dans
+`_reemettre_certificat` (jamais au niveau du module : un module absent ou cassé
+coûte la réémission, `etape=module`, jamais le démarrage). L'échéance seule
+décide (aucun appel à `verdict_adresse` : D2). Le disque d'abord, la mémoire
+ensuite : `.neuf.pem` écrit et vérifié par `ssl` (oracle en mémoire), contrôle
+d'empreinte juste avant `os.replace`, ancien gardé en `.precedent.pem`, puis un
+contexte TLS **neuf** affecté d'un bloc à `ServeurBilan.contexte_tls`.
+`CERTIFICAT_CHARGE` est **réaffecté**, jamais muté (lu une fois, sans verrou,
+par la veille et `/etat`). `fabriquer_contexte_tls` est l'**unique** fabrique,
+celle du démarrage et celle de l'oracle. `ETAPES_REEMISSION` y est la copie de
+celle de `certificat.py`, qu'un test confronte. Les deux globales :
+`REEMISSION` (posée par `demarrer()` seulement si `reemission_automatique` vaut
+`true`) et `RESULTAT_REEMISSION`.
+
 **Arrêt concerté.** Contient elle aussi un corps étranger, sous sa propre
 sous-bannière `# --- Protection du dossier réservé ---` : la lecture des
 droits Windows (SDDL, `icacls`, SID). Ce bloc est **partagé avec `maj.py`**,
@@ -130,9 +151,11 @@ les deux globales du compteur et les quatre fonctions que `authentifie` appelle 
 `attendre` y est le seul site de sommeil du chemin d'authentification, et les
 gardes G1 et G2 de `tests/test_limitation_auth.py` l'exigent. `ServeurBilan` porte l'écoute
 (double pile IPv6, `SO_REUSEADDR` conditionné à `os.name`, `server_bind` qui
-saute `getfqdn()`) et surtout `finish_request`, où la négociation TLS a lieu
-**dans le fil de la connexion**, bornée par `DELAI_NEGOCIATION_TLS_SECONDES`
-(C6-T8). `Gestionnaire` porte l'authentification, les cinq routes et le dépôt.
+saute `getfqdn()`), `get_request` (C3-T2b : la socket d'écoute reste TCP, chaque
+connexion acceptée est enveloppée avec `contexte_tls`, relu après `accept()`,
+**sans négocier**, jamais en clair) et surtout `finish_request`, où la
+négociation TLS a lieu **dans le fil de la connexion**, bornée par
+`DELAI_NEGOCIATION_TLS_SECONDES` (C6-T8). `Gestionnaire` porte l'authentification, les cinq routes et le dépôt.
 
 **Démarrage.** À lire **comme une séquence**, pas comme une fonction : l'ordre
 des contrôles est lui-même une règle. Les interrupteurs de journal sont posés
@@ -146,8 +169,8 @@ disponibilité du port pour une relance ».
 
 ## 3. L'état global : le couplage réel du fichier
 
-Douze globales de module portent l'état partagé : sept sont posées au
-démarrage, les cinq autres pendant le service. Dix sont **lues par plusieurs
+Quatorze globales de module portent l'état partagé : huit sont posées au
+démarrage, les six autres pendant le service. Douze sont **lues par plusieurs
 sections à la fois** ; les deux dernières (limitation des tentatives, C6-T2)
 ne sortent pas de la section « Serveur ». C'est elles, et non la longueur, qui
 rendent le fichier difficile à couper.
@@ -160,7 +183,9 @@ rendent le fichier difficile à couper.
 | `DERNIER_DEPOT` | Serveur (`traiter_post`) | Page d'état |
 | `DEPOTS_EN_COURS` | Arrêt concerté (`entrer_depot`/`sortir_depot`, appelés par `do_POST`) | Arrêt concerté |
 | `DERNIERE_ACTIVITE` | Arrêt concerté (`marquer_activite`, appelée par les routes) | Arrêt concerté |
-| `CERTIFICAT_CHARGE` | Démarrage | Page d'état, veille du certificat (fil périodique) |
+| `CERTIFICAT_CHARGE` | Démarrage, puis la réémission (réaffecté d'un bloc) | Page d'état, veille du certificat, réémission (fil périodique) |
+| `REEMISSION` | Démarrage (seulement si `reemission_automatique` vaut `true`) | Réémission du certificat (fil périodique) |
+| `RESULTAT_REEMISSION` | Réémission du certificat (fil périodique) | Page d'état |
 | `JOURNAL_TECHNIQUE_ACTIF` | Démarrage | Journal technique, Page d'état |
 | `CONSERVATION_JOURNAUX_MOIS` | Démarrage | Journal |
 | `_PROTECTION_SIGNALEE` | Arrêt concerté | Arrêt concerté |
@@ -168,8 +193,11 @@ rendent le fichier difficile à couper.
 | `DERNIER_ECHEC_AUTH` | Serveur (mêmes fonctions) | Serveur (oubli après la fenêtre) |
 
 Lecture de ce tableau : **« Démarrage » écrit, « Page d'état » lit.** Six des
-douze globales relient ces deux sections, qui sont aux deux extrémités du
-fichier. Et trois relient « Serveur » à « Arrêt concerté ».
+quatorze globales relient ces deux sections, qui sont aux deux extrémités du
+fichier. Et trois relient « Serveur » à « Arrêt concerté ». La réémission en
+ajoute une troisième paire : « Démarrage » pose `REEMISSION`, la section
+« Réémission du certificat » (dans le fil périodique) la lit et écrit
+`RESULTAT_REEMISSION`, que « Page d'état » lit.
 
 Les deux dernières lignes vivent sous leur **propre verrou**, `_verrou_auth`,
 distinct de `_verrou_journal` et de `_verrou_compteurs` : aucun sommeil ni
@@ -325,6 +353,9 @@ du fichier et exigent une propriété de sa forme.
 | `Gardes::test_g2_le_controle_precede_l_ecriture_et_le_socket` | `test_racine_web.py` | L'ordre des refus au démarrage |
 | `VocabulaireDeLaMiseAJour::test_serveur_py_n_importe_ni_urllib_ni_http_client` | `test_serveur.py` | **Le serveur n'a aucun client réseau** |
 | `adresse_jamais_dans_la_page_etat` (parcours d'appels) | `test_serveur.py` | Aucune adresse n'atteint `/etat`, **en suivant les appels de proche en proche** |
+| `TestVocabulaire::test_aucun_import_de_certificat_au_niveau_du_module`, `…::test_la_decision_ne_consulte_jamais_l_adresse`, `…::test_cle_pem_n_est_jamais_lue_en_python` | `test_reemission.py` | L'import de `certificat` est paresseux ; la réémission ne consulte jamais l'adresse ; `cle.pem` ne se lit jamais en Python |
+| `GetRequest::test_aucune_negociation_dans_get_request`, `…::test_demarrer_n_enveloppe_plus_la_socket_d_ecoute` | `test_negociation_tls.py` | Aucune négociation sur le fil de `serve_forever()` ; la socket d'écoute reste TCP |
+| `TestFil::test_trois_try_independants_dans_le_source` | `test_reemission.py` | Entretien, réémission et veille ne se fusionnent pas |
 
 Et chacune de ces gardes possède **sa propre garde** : `test_la_garde_des_imports_mord`,
 `test_la_garde_des_appels_mord`, `test_la_garde_des_traces_mord`,

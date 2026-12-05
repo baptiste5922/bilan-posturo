@@ -269,21 +269,81 @@ python serveur/serveur.py --config
 Validité 825 jours. Le serveur veille lui-même sur la date : la ligne
 `CERTIFICAT echeance=<jeton> jours=<n> adresse=<jeton>` de `technique.log`, et
 la ligne « Échéance du certificat » de la page d'état, disent où l'on en est.
+**Il réémet aussi le certificat tout seul** quand il approche de l'expiration
+(réémission automatique, voir plus bas) : dans le cas ordinaire, il n'y a
+aucun geste à faire.
 
 | Jeton | Sens | Geste |
 |---|---|---|
 | `valide` | 30 jours ou plus devant soi | rien |
-| `a-renouveler` | moins de 30 jours | prévoir la réémission à la prochaine séance |
-| `urgent` | 14 jours ou moins | réémettre sans attendre |
-| `expire` | la date est passée | réémettre aujourd'hui : le serveur répond encore, mais la tablette affiche un avertissement de sécurité à chaque ouverture |
+| `a-renouveler` | moins de 30 jours | rien : le serveur le réémet seul, cinq minutes après son démarrage puis toutes les six heures tant qu'il n'a pas réussi |
+| `urgent` | 14 jours ou moins | rien si la ligne « Réémission du certificat » de la page d'état dit `reemis` ; sinon envoyer `technique.log` au support |
+| `expire` | la date est passée | la réémission automatique aurait dû avoir lieu : envoyer `technique.log` au support, ou réémettre à la main (plus bas). Le serveur répond encore, mais la tablette affiche un avertissement de sécurité à chaque ouverture |
 | `inconnue` | la date n'a pas pu être lue | envoyer `technique.log` au support |
 
 Un certificat expiré **n'arrête pas** le serveur : il démarre et laisse la ligne
 `CERTIFICAT echeance=expire`. Au démarrage, en console, un certificat `urgent`
 ou `expire` est signalé par `AVERTISSEMENT : certificat …`.
 
-Pour réémettre, avec l'adresse **actuelle** du PC (`ipconfig | findstr IPv4`),
-puis relancer le serveur pour qu'il charge le certificat neuf :
+#### La réémission automatique
+
+Dès que le certificat a moins de 30 jours devant lui, le serveur en fabrique un
+neuf, depuis l'autorité du cabinet (`autorite.crt` et `autorite-cle.pem`, à la
+racine), sans réseau et sans que personne n'ait rien à faire :
+
+- le certificat neuf porte **la même clé, la même autorité et les mêmes
+  adresses** que l'ancien ; seuls la date et le numéro de série changent. Une
+  réémission automatique ne change donc **jamais** une adresse : si l'adresse du
+  PC a changé, suivre « L'adresse du PC a changé » plus haut ;
+- avant de s'en servir, le serveur le fait vérifier par TLS contre
+  `autorite.crt`, avec la vraie clé du serveur. Un certificat qui ne passerait
+  pas cette vérification n'est jamais mis en service ;
+- l'ancien est gardé à côté, sous le nom `certificat.precedent.pem` ;
+- le neuf sert aux connexions suivantes, **sans redémarrage** et sans couper les
+  connexions en cours ;
+- une ligne de `technique.log` en rend compte : `REEMISSION resultat=reemis`, ou
+  `REEMISSION resultat=echec etape=<jeton>`, et la page d'état la reprend
+  (« Réémission du certificat » : `aucune`, `reemis` ou `echec`). Aucune adresse
+  ni aucun chemin n'y figure.
+
+Un échec est retenté six heures plus tard, et l'ancien certificat reste servi.
+L'étape dit où cela s'est arrêté : `module` (le fichier `serveur/certificat.py`
+manque ou est cassé), `lecture` (le certificat en place n'est pas lisible tel
+quel, par exemple s'il porte deux certificats), `fichier-change` (le fichier a
+été remplacé à la main depuis le démarrage : la réémission ne l'écrase jamais),
+`horloge` (l'horloge du PC est à plus d'un an de la date d'expiration), `autorite`
+(`autorite.crt` illisible ou qui n'est pas l'émetteur du certificat),
+`cle-autorite` (`autorite-cle.pem` absente, chiffrée, ou qui n'est pas la clé de
+cette autorité), `signature`, `verification` (la vérification TLS a refusé le
+certificat neuf), `ecriture` (le fichier n'a pas pu être remplacé, par exemple
+tenu par un antivirus), `rechargement` (le fichier neuf est en place, et le
+prochain démarrage du serveur le chargera), `inattendue`. Si un échec dure plus
+d'une journée, envoyer `technique.log` au support.
+
+**Une horloge du PC en avance de plus d'un jour** pendant la fenêtre de 30 jours
+fait un certificat « pas encore valide » pour la tablette, qui affiche un
+avertissement jusqu'à ce que l'heure soit corrigée : vérifier la date du PC.
+
+**Retour arrière.** Pour que le serveur ne touche plus jamais au certificat (et
+n'ouvre plus la clé de l'autorité) : dans `config.json`, mettre
+`"reemission_automatique": false`, puis arrêter et relancer la tâche planifiée.
+Seul `true` active la réémission ; le certificat en place reste servi, et la veille
+continue d'alerter. Si la tablette refuse un certificat réémis (ce que la
+vérification doit exclure), rendre l'ancien, en PowerShell administrateur dans le
+dossier de l'application, puis relancer :
+
+```powershell
+Copy-Item certificat.precedent.pem certificat.pem -Force
+Stop-ScheduledTask  -TaskName BilanPosturo
+Start-ScheduledTask -TaskName BilanPosturo
+```
+
+#### Réémettre à la main
+
+À défaut de réémission automatique (réglage à `false`, étape d'échec qui dure,
+ou **adresse du PC qui a changé**), réémettre avec l'adresse **actuelle** du PC
+(`ipconfig | findstr IPv4`), puis relancer le serveur pour qu'il charge le
+certificat neuf :
 
 ```powershell
 python serveur/generer_autorite.py 192.168.1.13
@@ -291,9 +351,10 @@ Stop-ScheduledTask  -TaskName BilanPosturo
 Start-ScheduledTask -TaskName BilanPosturo
 ```
 
-L'autorité, elle, est valable 10 ans. La page d'état ne rend compte que du
-certificat **chargé** au dernier démarrage : tant que le serveur n'a pas été
-relancé, elle affiche encore l'ancienne date.
+L'autorité, elle, est valable 10 ans. La page d'état rend compte du certificat
+**servi** : celui que le serveur a chargé au dernier démarrage, ou que sa
+réémission automatique a mis en place depuis. Après une réémission **à la main**,
+tant que le serveur n'a pas été relancé, elle affiche encore l'ancienne date.
 
 ### Consulter le journal
 
@@ -340,6 +401,10 @@ fichier, jamais rien qui tienne de vos patientes et patients**. C'est la
 différence entre les deux : `journal.log` ne doit jamais quitter le cabinet ;
 `technique.log` le peut, par courriel, à l'assistance, pour un diagnostic à
 distance sans qu'aucune donnée de santé ne sorte du PC.
+
+Quand le serveur réémet seul le certificat, il y laisse aussi une ligne
+`REEMISSION resultat=reemis` ou `REEMISSION resultat=echec etape=<jeton>` (voir
+« Le certificat serveur expire »), sans adresse ni chemin.
 
 Chaque démarrage y laisse une ligne `CERTIFICAT echeance=… jours=… adresse=…` :
 l'échéance du certificat (`valide`, `a-renouveler`, `urgent`, `expire`,
@@ -389,6 +454,10 @@ Elle dit, ligne à ligne :
 - **Échéance du certificat** — `valide`, `a-renouveler`, `urgent`, `expire` ou
   `inconnue`, avec la phrase qui dit quoi faire (voir « Le certificat serveur
   expire ») ; la même valeur que la ligne `CERTIFICAT` de `technique.log` ;
+- **Réémission du certificat** — `aucune` (rien n'a été nécessaire depuis le
+  démarrage), `reemis` ou `echec`, avec la phrase qui dit quoi faire (voir « Le
+  certificat serveur expire ») ; elle vient de la réémission automatique et se
+  remet à `aucune` à chaque démarrage du serveur ;
 - **Empreinte du certificat** — la même que celle des lignes `DEMARRAGE` de
   `technique.log` ;
 - **Adresse du PC et certificat** — `conforme` (le certificat couvre une

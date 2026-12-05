@@ -749,10 +749,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   d'emploi corrigé. Porte les critères « l'échec est visible à distance avant
 >   l'expiration » et « le serveur ne démarre jamais sans certificat valide
 >   (comportement actuel préservé) ».
-> - **C3-T2b — réémission** (contrat à écrire, `docs/contrats/C3-T2b.md`) :
->   réémission à J-30 par le fil périodique, rechargement du contexte TLS,
->   `serveur/certificat.py`. Porte le critère « un certificat à 7 jours de
->   l'expiration est renouvelé sans intervention ».
+> - **C3-T2b — réémission** (contrat `docs/contrats/C3-T2b.md`, confirmé le
+>   5 décembre 2026, en deux lots sur une branche : A, `serveur/certificat.py`
+>   et ses tests ; B, le branchement) : réémission à J-30 par le fil périodique,
+>   rechargement du contexte TLS à chaud (`get_request`), signature RSA en Python
+>   pur aveuglée et vérifiée, oracle `ssl` avant la bascule, interrupteur
+>   `reemission_automatique`. Porte le critère « un certificat à 7 jours de
+>   l'expiration est renouvelé sans intervention ». Mises en échec :
+>   `docs/audits/C3-T2b-mises-en-echec.md`. Rien n'est coché avant la clôture.
 > Rien d'autre ne change dans cette fiche : le reste est la rédaction d'origine.
 
 > **Reconfigurée par C3-T1 le 19 octobre 2026.** Le travail décrit ci-dessous

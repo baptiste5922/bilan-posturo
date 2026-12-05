@@ -260,21 +260,81 @@ python serveur/serveur.py --config
 Valid for 825 days. The server watches the date itself: the line
 `CERTIFICAT echeance=<token> jours=<n> adresse=<token>` of `technique.log`, and
 the "Échéance du certificat" line of the status page, say where things stand.
+**It also reissues the certificate by itself** as it nears expiry (automatic
+reissue, "réémission automatique", see below): in the ordinary case there is
+nothing to do.
 
 | Token | Meaning | Action |
 |---|---|---|
 | `valide` | 30 days or more left | nothing |
-| `a-renouveler` | less than 30 days | plan the reissue for the next session |
-| `urgent` | 14 days or less | reissue without waiting |
-| `expire` | the date has passed | reissue today: the server still answers, but the tablet shows a security warning at every opening |
+| `a-renouveler` | less than 30 days | nothing: the server reissues it itself, five minutes after it starts and every six hours until it has succeeded |
+| `urgent` | 14 days or less | nothing if the "Réémission du certificat" line of the status page says `reemis`; otherwise send `technique.log` to support |
+| `expire` | the date has passed | the automatic reissue should have happened: send `technique.log` to support, or reissue by hand (below). The server still answers, but the tablet shows a security warning at every opening |
 | `inconnue` | the date could not be read | send `technique.log` to support |
 
 An expired certificate **does not stop** the server: it starts and writes the
 line `CERTIFICAT echeance=expire`. At startup, on the console, an `urgent` or
 `expire` certificate is flagged by `AVERTISSEMENT : certificat …`.
 
-To reissue, with the PC's **current** address (`ipconfig | findstr IPv4`), then
-restart the server so that it loads the new certificate:
+#### Automatic reissue ("réémission automatique")
+
+As soon as the certificate has less than 30 days left, the server makes a new
+one from the practice's authority (`autorite.crt` and `autorite-cle.pem`, at the
+root), with no network and nothing for anyone to do:
+
+- the new certificate carries **the same key, the same authority and the same
+  addresses** as the old one; only the dates and the serial number change. An
+  automatic reissue therefore **never** changes an address: if the PC's address
+  has changed, follow "The PC's address has changed" above;
+- before using it, the server has TLS check it against `autorite.crt`, with the
+  server's real key. A certificate that did not pass that check is never put in
+  service;
+- the old one is kept next to it, as `certificat.precedent.pem`;
+- the new one is used for the following connections, **without a restart** and
+  without cutting the connections under way;
+- a line of `technique.log` reports it: `REEMISSION resultat=reemis`, or
+  `REEMISSION resultat=echec etape=<token>`, and the status page repeats it
+  ("Réémission du certificat": `aucune`, `reemis` or `echec`). No address and no
+  path appear in it.
+
+A failure is retried six hours later, and the old certificate stays in service.
+The stage says where it stopped: `module` (the file `serveur/certificat.py` is
+missing or broken), `lecture` (the certificate in place cannot be read as is,
+for instance if it holds two certificates), `fichier-change` (the file was
+replaced by hand since startup: the reissue never overwrites it), `horloge` (the
+PC's clock is more than a year away from the expiry date), `autorite`
+(`autorite.crt` unreadable or not the certificate's issuer), `cle-autorite`
+(`autorite-cle.pem` missing, encrypted, or not that authority's key),
+`signature`, `verification` (the TLS check refused the new certificate),
+`ecriture` (the file could not be replaced, for instance held by an antivirus),
+`rechargement` (the new file is in place, and the next server start will load
+it), `inattendue`. If a failure lasts more than a day, send `technique.log` to
+support.
+
+**A PC clock that is more than a day fast** during the 30-day window makes a
+"not yet valid" certificate for the tablet, which shows a warning until the time
+is corrected: check the PC's date.
+
+**Fallback.** To stop the server from ever touching the certificate again (and
+from opening the authority's key): in `config.json`, set
+`"reemission_automatique": false`, then stop and restart the scheduled task. Only
+`true` enables the reissue; the certificate in place stays in service and the
+watch keeps alerting. If the tablet refuses a reissued certificate (which the
+check is meant to rule out), put the old one back, in an administrator
+PowerShell in the application folder, then restart:
+
+```powershell
+Copy-Item certificat.precedent.pem certificat.pem -Force
+Stop-ScheduledTask  -TaskName BilanPosturo
+Start-ScheduledTask -TaskName BilanPosturo
+```
+
+#### Reissuing by hand
+
+Failing the automatic reissue (setting at `false`, a failure stage that lasts, or
+a **PC address that has changed**), reissue with the PC's **current** address
+(`ipconfig | findstr IPv4`), then restart the server so that it loads the new
+certificate:
 
 ```powershell
 python serveur/generer_autorite.py 192.168.1.13
@@ -282,9 +342,10 @@ Stop-ScheduledTask  -TaskName BilanPosturo
 Start-ScheduledTask -TaskName BilanPosturo
 ```
 
-The authority itself is valid for 10 years. The status page only reports the
-certificate **loaded** at the last start: until the server has been restarted,
-it still shows the old date.
+The authority itself is valid for 10 years. The status page reports the
+certificate **in service**: the one the server loaded at its last start, or that
+its automatic reissue has put in place since. After a reissue **by hand**, until
+the server has been restarted, it still shows the old date.
 
 ### Read the log
 
@@ -322,6 +383,10 @@ authentication, deliveries), but **never an address, never a file name, never
 anything that belongs to a patient**. That is the difference between the two:
 `journal.log` must never leave the practice; `technique.log` can, by email, to
 support, for a remote diagnosis without any health data leaving the PC.
+
+When the server reissues the certificate by itself it also leaves a line
+`REEMISSION resultat=reemis` or `REEMISSION resultat=echec etape=<token>` (see
+"The server certificate is expiring"), with no address and no path.
 
 Every startup leaves a line `CERTIFICAT echeance=… jours=… adresse=…` in it:
 the certificate's expiry status (`valide`, `a-renouveler`, `urgent`, `expire`,
@@ -369,6 +434,10 @@ It tells, line by line:
   `inconnue`, with the sentence that says what to do (see "The server
   certificate is expiring"); the same value as the `CERTIFICAT` line of
   `technique.log`;
+- **Réémission du certificat** — `aucune` (nothing was needed since startup),
+  `reemis` or `echec`, with the sentence that says what to do (see "The server
+  certificate is expiring"); it comes from the automatic reissue and goes back
+  to `aucune` at every server start;
 - **Certificate fingerprint** — the same as the `DEMARRAGE` lines of
   `technique.log`;
 - **PC address and certificate** — `conforme` (the certificate covers an
