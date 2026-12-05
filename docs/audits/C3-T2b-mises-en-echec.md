@@ -48,3 +48,70 @@ aucun tube, aucun `$?` lu après autre chose.
 MA9 et MA9b sont deux formes de la même mutation : le `repr` par défaut ne montre
 aucun chiffre (`<certificat.CleRSA object at 0x…>`), c'est donc l'**égalité exacte**
 à `CleRSA(<masquée>)` qui le fait rougir ; MA9b est la forme qui fuirait vraiment.
+
+## Lot B — `serveur/serveur.py` (`python3 -m unittest tests.test_reemission tests.test_negociation_tls`)
+
+Témoins sains de la série (94 tests, avant puis après, avant la correction de MB9) :
+
+- TEMOIN-AVANT (normal) : rc=0, Ran 94 tests in 29.025s ; OK
+- TEMOIN-AVANT (-O) : rc=0, Ran 94 tests in 31.066s ; OK
+- TEMOIN-APRES (normal) : rc=0, Ran 94 tests in 29.793s ; OK
+- TEMOIN-APRES (-O) : rc=0, Ran 94 tests in 30.638s ; OK
+
+> **Une survivante à la première série : MB9.** `str(erreur)` ajouté au détail du
+> dernier `except Exception` de `reemettre_si_due` laissait les 94 tests verts : les
+> exceptions imprévues de mes tests étaient toutes rattrapées plus bas, dans
+> `_reemettre_certificat`, et ne remontaient jamais jusqu'à ce filet. Le test
+> `test_une_exception_hors_des_etapes_nommees_devient_inattendue` (commit `300f489`)
+> y envoie trois fautes qui le traversent (`empreinte_certificat`,
+> `echeance_certificat`, `_ecrire_certificat_neuf`). MB9 est rejouée sur le dépôt
+> corrigé ; la ligne du tableau est celle de cette seconde passe (95 tests), les
+> autres lignes celles de la première (le correctif n'a ajouté qu'un test).
+> Témoins de la seconde passe :
+
+- TEMOIN-AVANT (normal) : rc=0, Ran 95 tests in 30.450s ; OK
+- TEMOIN-AVANT (-O) : rc=0, Ran 95 tests in 31.227s ; OK
+- TEMOIN-APRES (normal) : rc=0, Ran 95 tests in 31.453s ; OK
+- TEMOIN-APRES (-O) : rc=0, Ran 95 tests in 30.161s ; OK
+
+| # | Mutation | Tests rouges (normal) | Normal | `-O` | Restaurée |
+|---|---|---|---|---|---|
+| MB1 | Bascule sans `verifier_par_ssl` (l'appel de l'oracle retiré) | `test_fichier_change_entre_l_oracle_et_la_bascule`, `test_l_oracle_est_appele_avec_la_vraie_cle_la_fabrique_unique_et_le_der`, `test_la_cle_de_l_autorite_n_est_plus_referencee_apres_l_appel`, `test_le_neuf_est_efface_dans_tous_les_echecs`, `test_oracle_en_echec`, `test_un_echec_est_retente_au_passage_suivant` | rc=1 | rc=1 (6 rouges) | oui (hachage identique) |
+| MB2 | Second contrôle d'empreinte (étape 9, juste avant `os.replace`) retiré | `test_fichier_change_entre_l_oracle_et_la_bascule` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MB3 | Mémoire échangée avant `os.replace` | `test_ecriture_du_remplacement_refusee`, `test_le_disque_d_abord_la_memoire_ensuite`, `test_rechargement_refuse_apres_la_bascule_disque` | rc=1 | rc=1 (3 rouges) | oui (hachage identique) |
+| MB4 | `get_request` rend la socket brute quand `contexte_tls` vaut `None` | `test_sans_contexte_la_socket_est_fermee_et_une_oserror_levee` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MB5 | `get_request` avec `do_handshake_on_connect=True` | `test_aucune_negociation_dans_get_request`, `test_connexion_muette_fermee_au_delai`, `test_connexion_muette_ne_bloque_ni_depot_ni_sante`, `test_enveloppe_la_connexion_sans_negocier`, `test_goutte_a_goutte_ferme_au_delai`, `test_requete_en_clair_refusee` | rc=1 | rc=1 (6 rouges) | oui (hachage identique) |
+| MB6 | Fabrique de contexte sans ALPN | `test_adresse_changee_et_a_renouveler_tentative_au_san_inchange`, `test_alpn_http11`, `test_declencheurs_selon_l_echeance`, `test_deux_passages_la_seconde_n_a_plus_rien_a_faire`, `test_ecriture_de_la_copie_precedente_refusee`, `test_ecriture_du_remplacement_refusee`, `test_fichier_change_entre_l_oracle_et_la_bascule`, `test_l_oracle_est_appele_avec_la_vraie_cle_la_fabrique_unique_et_le_der`, `test_la_cle_de_l_autorite_est_ouverte_une_fois_et_cle_pem_jamais`, `test_la_cle_de_l_autorite_n_est_plus_referencee_apres_l_appel`, `test_la_decision_ne_touche_pas_a_l_adresse_meme_si_elle_leve`, `test_la_veille_ecrit_valide_apres_la_reemission`, `test_le_disque_d_abord_la_memoire_ensuite`, `test_le_journal_technique_reel_ne_recoit_que_le_detail_ferme`, `test_le_mode_du_fichier_est_celui_de_l_ancien`, `test_le_neuf_est_apparie_a_la_cle_et_signe_par_l_autorite`, `test_rechargement_refuse_apres_la_bascule_disque`, `test_reussite_a_sept_jours`, `test_sans_coupure_une_connexion_d_avant_la_bascule_est_servie`, `test_un_certificat_a_sept_jours_est_renouvele_sans_intervention`, `test_un_echec_est_retente_au_passage_suivant`, `test_un_neuf_laisse_par_une_tentative_precedente_est_ecrase`, `test_un_remplacement_refuse_puis_accepte_est_repris` | rc=1 | rc=1 (23 rouges) | oui (hachage identique) |
+| MB7 | Déclenchement aussi sur `adresse changée` (`verdict_adresse` dans la décision) | `test_adresse_changee_et_echeance_valide_aucune_tentative`, `test_declencheurs_selon_l_echeance`, `test_deux_passages_la_seconde_n_a_plus_rien_a_faire`, `test_la_decision_ne_consulte_jamais_l_adresse`, `test_une_echeance_inconnue_ne_declenche_rien`, `test_une_echeance_lointaine_n_ouvre_pas_la_cle_de_l_autorite` | rc=1 | rc=1 (6 rouges) | oui (hachage identique) |
+| MB8 | `try` de la réémission fusionné avec celui de la veille | `test_chacun_des_trois_peut_lever_sans_empecher_les_deux_autres`, `test_trois_try_independants_dans_le_source` | rc=1 | rc=1 (2 rouges) | oui (hachage identique) |
+| MB9 | `str(erreur)` ajouté au détail d'échec (dernier filet, `etape=inattendue <texte>`) | `test_une_exception_hors_des_etapes_nommees_devient_inattendue` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MB10 | Interrupteur ignoré (`if True:` à la place de `config.get(...) is True`) | `test_interrupteur_a_false_aucune_reemission`, `test_seul_true_active` | rc=1 | rc=1 (2 rouges) | oui (hachage identique) |
+| MB11 | `CERTIFICAT_CHARGE` muté en place (`charge.update(...)`) au lieu d'être réaffecté | `test_reussite_a_sept_jours` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MB12 | `import certificat` remonté au niveau du module | `test_aucun_import_de_certificat_au_niveau_du_module`, `test_module_absent_le_serveur_demarre_et_la_ligne_dit_module` | rc=1 | rc=1 (2 rouges) | oui (hachage identique) |
+| MBb1 | Bonus : contrôle d'empreinte d'entrée (étape 5) retiré | `test_fichier_change_en_entree` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MBb2 | Bonus : refus `horloge` retiré | `test_horloge_invraisemblable` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MBb3 | Bonus : `.neuf.pem` plus effacé quand la bascule n'a pas eu lieu | `test_ecriture_de_la_copie_precedente_refusee`, `test_ecriture_du_remplacement_refusee`, `test_fichier_change_entre_l_oracle_et_la_bascule`, `test_le_neuf_est_efface_dans_tous_les_echecs`, `test_oracle_en_echec` | rc=1 | rc=1 (5 rouges) | oui (hachage identique) |
+| MBb4 | Bonus : réémission après la veille dans le fil | `test_la_veille_ecrit_valide_apres_la_reemission`, `test_trois_appels_dans_l_ordre_entretien_reemission_veille`, `test_trois_try_independants_dans_le_source`, `test_un_certificat_a_sept_jours_est_renouvele_sans_intervention` | rc=1 | rc=1 (4 rouges) | oui (hachage identique) |
+| MBb5 | Bonus : `contexte_tls` lu AVANT `accept()` dans `get_request` | `test_le_contexte_est_relu_apres_accept` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MBb6 | Bonus : `premier_delai` non passé au fil | `test_le_demarrage_du_fil_passe_le_premier_passage`, `test_module_absent_le_serveur_demarre_et_la_ligne_dit_module`, `test_sans_coupure_une_connexion_d_avant_la_bascule_est_servie`, `test_un_certificat_a_sept_jours_est_renouvele_sans_intervention` | rc=1 | rc=1 (4 rouges) | oui (hachage identique) |
+| MBb7 | Bonus : `valide` ajouté aux échéances à réémettre | `test_adresse_changee_et_echeance_valide_aucune_tentative`, `test_declencheurs_selon_l_echeance`, `test_deux_passages_la_seconde_n_a_plus_rien_a_faire`, `test_les_echeances_a_reemettre_sont_celles_de_la_fenetre`, `test_un_certificat_a_trente_et_un_jours_n_est_pas_touche`, `test_une_echeance_lointaine_n_ouvre_pas_la_cle_de_l_autorite` | rc=1 | rc=1 (6 rouges) | oui (hachage identique) |
+| MBb8 | Bonus : copie `.precedent.pem` retirée | `test_declencheurs_selon_l_echeance`, `test_deux_passages_la_seconde_n_a_plus_rien_a_faire`, `test_ecriture_de_la_copie_precedente_refusee`, `test_rechargement_refuse_apres_la_bascule_disque`, `test_reussite_a_sept_jours`, `test_un_certificat_a_sept_jours_est_renouvele_sans_intervention` | rc=1 | rc=1 (6 rouges) | oui (hachage identique) |
+| MBb9 | Bonus : `del cle_autorite` retiré | `test_la_cle_de_l_autorite_n_est_plus_referencee_apres_l_appel` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+| MBb10 | Bonus : l'import paresseux ne rattrape plus que `ImportError` (module cassé) | `test_module_casse_a_l_import` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+
+Les lignes « Bonus » ne sont pas au contrat : ce sont dix autres gardes du lot B,
+éprouvées avec le même harnais.
+
+## M5g — rejeu de la mutation de C3-T2a (`python3 -m unittest tests.test_veille_certificat`)
+
+- TEMOIN-AVANT (normal) : rc=0, Ran 45 tests in 7.797s ; OK
+- TEMOIN-AVANT (-O) : rc=0, Ran 45 tests in 7.014s ; OK
+- TEMOIN-APRES (normal) : rc=0, Ran 45 tests in 8.028s ; OK
+- TEMOIN-APRES (-O) : rc=0, Ran 45 tests in 8.893s ; OK
+
+| # | Mutation | Tests rouges (normal) | Normal | `-O` | Restaurée |
+|---|---|---|---|---|---|
+| M5g | Rejeu de C3-T2a : `with _verrou_veille:` devient `if True:` (le fil change d'ordre, `CERTIFICAT_CHARGE` est réaffecté en service) | `test_des_appels_simultanes_ne_doublent_pas_la_premiere_ligne` | rc=1 | rc=1 (1 rouges) | oui (hachage identique) |
+
+M5g reste rouge, comme le contrat l'exige : `test_des_appels_simultanes_ne_doublent_pas_la_premiere_ligne`
+voit toujours deux fils écrire la première ligne sans le verrou.

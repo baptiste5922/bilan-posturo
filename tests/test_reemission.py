@@ -270,7 +270,7 @@ class FauxServeur:
         self.contexte_tls = object()
 
 
-class Orchestration(banc_certificat.Banc):
+class TestOrchestration(banc_certificat.Banc):
     """Un dossier jetable à la forme du cabinet, REEMISSION et CERTIFICAT_CHARGE
     posés comme demarrer() les pose, et un journal technique capturé."""
 
