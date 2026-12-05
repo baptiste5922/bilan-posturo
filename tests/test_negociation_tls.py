@@ -8,6 +8,8 @@ lieu dans `finish_request`, donc dans le fil de la connexion, bornée par
 
   Unitaires    — `finish_request` sur une fausse requête : refus journalisés
                  sans adresse, jamais de gestionnaire sans canal chiffré ;
+  GetRequest   — `get_request` (C3-T2b) : enveloppe chaque connexion acceptée
+                 avec le contexte COURANT, sans négocier, jamais en clair ;
   Bac à sable  — un vrai serveur dont le délai est réglé à 2 s : une
                  connexion muette ou au compte-gouttes ne gêne personne et
                  est fermée au délai.
@@ -18,13 +20,16 @@ lieu dans `finish_request`, donc dans le fil de la connexion, bornée par
 Bibliothèque standard seule. Pas d'`assert` nu : il s'évaporerait sous -O.
 """
 
+import ast
 import base64
 import http.client
+import inspect
 import os
 import shutil
 import socket
 import ssl
 import sys
+import textwrap
 import threading
 import time
 import unittest
@@ -109,10 +114,6 @@ class FinishRequest(unittest.TestCase):
         self.assertLess(serveur.DELAI_NEGOCIATION_TLS_SECONDES,
                         serveur.INACTIVITE_CONNEXION_SECONDES)
 
-    def test_get_request_retiree(self):
-        # accept() ne négocie plus : une surcharge ne verrait jamais d'SSLError.
-        self.assertNotIn("get_request", vars(serveur.ServeurBilan))
-
     def test_canal_negocie_cree_le_gestionnaire(self):
         # Le témoin des quatre refus ci-dessous : le chemin nominal passe.
         requete = FausseRequete()
@@ -167,6 +168,153 @@ class FinishRequest(unittest.TestCase):
         self.assertEqual(self.gestionnaires.instances, [])
         self.assertIn(("version",), requete.appels)
         self.verifier_sans_adresse()
+
+
+# --------------------------------------------------------------------------
+# get_request : l'enveloppe TLS se pose à l'acceptation, sans négocier (C3-T2b)
+# --------------------------------------------------------------------------
+
+class FausseBrute:
+    """Une socket TCP acceptée, avant toute enveloppe."""
+
+    def __init__(self):
+        self.fermee = False
+
+    def close(self):
+        self.fermee = True
+
+
+class FausseEcoute:
+    """La socket d'écoute : `accept()` rend une brute et, avant de rendre,
+    exécute `pendant_accept` (un certificat réémis « pendant l'attente »)."""
+
+    def __init__(self, brute, pendant_accept=None):
+        self.brute = brute
+        self.pendant_accept = pendant_accept
+
+    def accept(self):
+        if self.pendant_accept is not None:
+            self.pendant_accept()
+        return self.brute, (ADRESSE_TEST, 40123)
+
+
+class FauxContexte:
+    """Enregistre ce qu'on lui demande d'envelopper, et rend une sentinelle."""
+
+    def __init__(self, nom, erreur=None):
+        self.nom = nom
+        self.erreur = erreur
+        self.appels = []
+        self.enveloppee = object()
+
+    def wrap_socket(self, *args, **kwargs):
+        self.appels.append((args, kwargs))
+        if self.erreur is not None:
+            raise self.erreur
+        return self.enveloppee
+
+
+def source_de(fonction):
+    return textwrap.dedent(inspect.getsource(fonction))
+
+
+class GetRequest(unittest.TestCase):
+
+    def setUp(self):
+        self.serveur = object.__new__(serveur.ServeurBilan)
+        self.brute = FausseBrute()
+        self.serveur.socket = FausseEcoute(self.brute)
+
+    def test_la_classe_n_a_aucun_contexte_par_defaut(self):
+        # None : jamais un repli sur un contexte fabriqué à la volée, encore moins
+        # sur une socket en clair.
+        self.assertIn("contexte_tls", vars(serveur.ServeurBilan))
+        self.assertIsNone(serveur.ServeurBilan.contexte_tls)
+        self.assertIn("get_request", vars(serveur.ServeurBilan))
+
+    def test_enveloppe_la_connexion_sans_negocier(self):
+        contexte = FauxContexte("courant")
+        self.serveur.contexte_tls = contexte
+        enveloppee, adresse = self.serveur.get_request()
+        self.assertIs(enveloppee, contexte.enveloppee)
+        self.assertEqual(adresse, (ADRESSE_TEST, 40123))
+        # Exactement ces arguments : serveur, et surtout aucune négociation
+        # automatique (C6-T8) — c'est ce qui fige tout le serveur sinon.
+        self.assertEqual(contexte.appels, [
+            ((self.brute,), {"server_side": True,
+                             "do_handshake_on_connect": False})])
+        self.assertFalse(self.brute.fermee)
+
+    def test_le_contexte_est_relu_apres_accept(self):
+        ancien, nouveau = FauxContexte("ancien"), FauxContexte("nouveau")
+        self.serveur.contexte_tls = ancien
+
+        def reemission_pendant_l_attente():
+            self.serveur.contexte_tls = nouveau
+
+        self.serveur.socket = FausseEcoute(
+            self.brute, pendant_accept=reemission_pendant_l_attente)
+        enveloppee, _ = self.serveur.get_request()
+        self.assertIs(enveloppee, nouveau.enveloppee)
+        self.assertEqual(ancien.appels, [])
+        self.assertEqual(len(nouveau.appels), 1)
+
+    def test_le_contexte_echange_sert_a_la_connexion_suivante(self):
+        premier, second = FauxContexte("premier"), FauxContexte("second")
+        self.serveur.contexte_tls = premier
+        self.assertIs(self.serveur.get_request()[0], premier.enveloppee)
+        self.serveur.contexte_tls = second
+        self.assertIs(self.serveur.get_request()[0], second.enveloppee)
+
+    def test_sans_contexte_la_socket_est_fermee_et_une_oserror_levee(self):
+        self.serveur.contexte_tls = None
+        with self.assertRaises(OSError):
+            self.serveur.get_request()
+        # Jamais de repli en clair : la brute n'est pas rendue, elle est fermée.
+        self.assertTrue(self.brute.fermee)
+
+    def test_une_enveloppe_qui_leve_ferme_la_brute_et_releve(self):
+        erreur = ssl.SSLError("enveloppe refusée")
+        self.serveur.contexte_tls = FauxContexte("fautif", erreur=erreur)
+        with self.assertRaises(ssl.SSLError) as contexte:
+            self.serveur.get_request()
+        self.assertIs(contexte.exception, erreur)
+        self.assertTrue(self.brute.fermee)
+
+    def test_aucune_negociation_dans_get_request(self):
+        # Garde de C6-T8 sous sa forme nouvelle : get_request tourne sur le fil
+        # de serve_forever() ; y négocier figerait tous les dépôts. Dérivé de
+        # l'arbre syntaxique, jamais d'une recherche de texte.
+        arbre = ast.parse(source_de(serveur.ServeurBilan.get_request))
+        noms = {n.attr for n in ast.walk(arbre) if isinstance(n, ast.Attribute)}
+        noms |= {n.id for n in ast.walk(arbre) if isinstance(n, ast.Name)}
+        self.assertNotIn("do_handshake", noms)
+        appel = next(n for n in ast.walk(arbre)
+                     if isinstance(n, ast.Call)
+                     and getattr(n.func, "attr", None) == "wrap_socket")
+        mots = {k.arg: k.value for k in appel.keywords}
+        self.assertIs(mots["server_side"].value, True)
+        self.assertIs(mots["do_handshake_on_connect"].value, False)
+
+    def test_demarrer_n_enveloppe_plus_la_socket_d_ecoute(self):
+        arbre = ast.parse(source_de(serveur.demarrer))
+        attributs = {n.attr for n in ast.walk(arbre) if isinstance(n, ast.Attribute)}
+        # La fabrique unique et le contexte posé sur le serveur ; plus de
+        # wrap_socket ici (la socket d'écoute reste TCP, pour que le contexte
+        # puisse s'échanger).
+        self.assertNotIn("wrap_socket", attributs)
+        affectations = [
+            cible.attr for n in ast.walk(arbre) if isinstance(n, ast.Assign)
+            for cible in n.targets if isinstance(cible, ast.Attribute)]
+        self.assertIn("contexte_tls", affectations)
+        self.assertNotIn("socket", affectations)
+
+    def test_finish_request_negocie_toujours(self):
+        # La négociation a lieu ici, bornée, dans le fil de la connexion.
+        arbre = ast.parse(source_de(serveur.ServeurBilan.finish_request))
+        attributs = {n.attr for n in ast.walk(arbre) if isinstance(n, ast.Attribute)}
+        self.assertIn("do_handshake", attributs)
+        self.assertIn("settimeout", attributs)
 
 
 # --------------------------------------------------------------------------

@@ -112,6 +112,14 @@ class FabricationDuPaquet(unittest.TestCase):
         self.assertTrue(any(n.endswith("/serveur/maj.py") for n in noms),
                         "serveur/maj.py manque dans le paquet : " + ", ".join(noms))
 
+    def test_la_bibliotheque_de_reemission_part_dans_le_paquet(self):
+        # C3-T2b : sans serveur/certificat.py, le serveur démarre mais ne renouvelle
+        # plus son certificat (etape=module) : le cabinet retrouverait la séance de
+        # réémission tous les 27 mois.
+        noms = self._noms_dans_le_paquet()
+        self.assertTrue(any(n.endswith("/serveur/certificat.py") for n in noms),
+                        "serveur/certificat.py manque dans le paquet : " + ", ".join(noms))
+
     def test_le_script_ne_signe_pas_et_n_exige_aucune_cle(self):
         # D11 : la CI fabrique l'archive sans détenir la clé de publication, et
         # l'archive reste seule : manifeste et signature viennent après.
@@ -184,6 +192,9 @@ class ClientDuPaquet(unittest.TestCase):
 
     def test_client_de_mise_a_jour_absent_efface_l_archive(self):
         self._piece_de_serveur_absente_efface_l_archive("maj.py")
+
+    def test_bibliotheque_de_reemission_absente_efface_l_archive(self):
+        self._piece_de_serveur_absente_efface_l_archive("certificat.py")
 
     def test_client_inexistant_refuse(self):
         resultat = self._lancer("cabinet-99")

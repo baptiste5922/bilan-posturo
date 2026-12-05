@@ -137,12 +137,15 @@ rm -rf "$PAQUET"
 # serveur/paquet_signe.py y figurent aussi : sans eux, le PC du cabinet ne
 # pourrait pas vérifier la première mise à jour signée. Depuis C5-T2a,
 # serveur/maj.py y figure aussi : sans le client, aucune mise à jour ne s'applique.
+# Depuis C3-T2b, serveur/certificat.py y figure aussi : sans lui, le serveur démarre
+# (il l'importe seulement au moment de réémettre) mais le certificat n'est plus
+# renouvelé seul, et le cabinet retrouve la séance de réémission tous les 27 mois.
 for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
                    "$PAQUET/formulaire/index.html" "$PAQUET/formulaire/index-v1.html" \
                    "$PAQUET/formulaire/moteur/rendu.js" "$PAQUET/formulaire/schema.json" \
                    "$PAQUET/formulaire/version.json" \
                    "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
-                   "$PAQUET/serveur/maj.py"; do
+                   "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py"; do
     if ! unzip -l "$PAQUET.zip" "$obligatoire" > /dev/null 2>&1; then
         # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
         # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet

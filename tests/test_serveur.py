@@ -1318,12 +1318,13 @@ class PageEtat(unittest.TestCase):
     def test_interrupteur_par_defaut(self):
         self.assertIs(serveur.CONFIG_DEFAUT["page_etat"], True)
 
-    def test_seize_cles_horodatage_inclus(self):
+    def test_dix_sept_cles_horodatage_inclus(self):
         # Neuf depuis C4-T3, cinq de plus (maj_*) depuis C5-T2a, une depuis C5-T2b
         # (maj_controle_le), placée juste après maj_version, une depuis C3-T2a
-        # (certificat_echeance), placée juste après certificat_expire_le.
-        self.assertEqual(len(serveur.CLES_ETAT), 16)
-        self.assertEqual(len(set(serveur.CLES_ETAT)), 16)
+        # (certificat_echeance), placée juste après certificat_expire_le, une
+        # depuis C3-T2b (certificat_reemission), placée juste après elle.
+        self.assertEqual(len(serveur.CLES_ETAT), 17)
+        self.assertEqual(len(set(serveur.CLES_ETAT)), 17)
         self.assertTrue(serveur.CHAMPS_ETAT_HORODATES <= set(serveur.CLES_ETAT))
         self.assertIn("maj_le", serveur.CHAMPS_ETAT_HORODATES)
         self.assertIn("maj_controle_le", serveur.CHAMPS_ETAT_HORODATES)
@@ -1331,8 +1332,11 @@ class PageEtat(unittest.TestCase):
         self.assertEqual(serveur.CLES_ETAT[rang + 1], "maj_controle_le")
         rang = serveur.CLES_ETAT.index("certificat_expire_le")
         self.assertEqual(serveur.CLES_ETAT[rang + 1], "certificat_echeance")
-        # Un jeton, pas un horodatage : jamais dans la liste des exceptions.
+        rang = serveur.CLES_ETAT.index("certificat_echeance")
+        self.assertEqual(serveur.CLES_ETAT[rang + 1], "certificat_reemission")
+        # Des jetons, pas des horodatages : jamais dans la liste des exceptions.
         self.assertNotIn("certificat_echeance", serveur.CHAMPS_ETAT_HORODATES)
+        self.assertNotIn("certificat_reemission", serveur.CHAMPS_ETAT_HORODATES)
 
     def test_explications_couvrent_les_verdicts(self):
         self.assertEqual(set(serveur.EXPLICATIONS_ADRESSE), serveur.VERDICTS_ADRESSE)
@@ -1506,6 +1510,7 @@ class PageEtat(unittest.TestCase):
             "disque_libre_octets": int(12.34 * 1024 ** 3),
             "certificat_expire_le": "2029-02-03T04:05:06Z",
             "certificat_echeance": "valide",
+            "certificat_reemission": "aucune",
             "certificat_empreinte": "0123456789abcdef",
             "certificat_adresse": "conforme", "identite_cabinet": True,
             "maj_etape": "repos", "maj_resultat": "appliquee", "maj_code": None,

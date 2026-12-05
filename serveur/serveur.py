@@ -39,6 +39,9 @@ faux coûte plus cher qu'un index absent.
                               fermé, classes de route, détails fermés.
   Page d'état (C4-T3)         GET /etat, et l'analyseur DER du certificat, qui
                               ne dépend de rien d'autre.
+  Réémission du certificat (C3-T2b)   fabriquer_contexte_tls, reemettre_si_due :
+                              le certificat qui approche de l'expiration est
+                              réémis par certificat.py, importé paresseusement.
   Arrêt concerté (C5-T2a)     Compteurs de dépôts, demande d'arrêt de maj.py,
                               et la protection Windows du dossier réservé
                               (sous-bannière).
@@ -46,10 +49,11 @@ faux coûte plus cher qu'un index absent.
                               Gestionnaire (authentification, routes, dépôt).
   Démarrage                   demarrer() : l'ordre des refus, puis serve_forever.
 
-L'état partagé tient en douze globales de module : sept posées au démarrage, les
-autres pendant le service (DERNIER_DEPOT au dépôt, DEPOTS_EN_COURS et
-DERNIERE_ACTIVITE à chaque requête, ECHECS_AUTH et DERNIER_ECHEC_AUTH à chaque
-refus d'identifiants, sous leur propre verrou). Six relient « Démarrage » à
+L'état partagé tient en quatorze globales de module : huit posées au démarrage
+(dont REEMISSION, C3-T2b), les autres pendant le service (DERNIER_DEPOT au dépôt,
+DEPOTS_EN_COURS et DERNIERE_ACTIVITE à chaque requête, ECHECS_AUTH et
+DERNIER_ECHEC_AUTH à chaque refus d'identifiants, sous leur propre verrou,
+RESULTAT_REEMISSION à chaque réémission tentée). Six relient « Démarrage » à
 « Page d'état », aux deux extrémités du fichier, et maj.py en réécrit cinq le temps
 d'une mise à jour. C'est le couplage réel de ce fichier, et la raison pour
 laquelle le découper en modules n'est pas un geste de pure forme.
@@ -166,6 +170,10 @@ EVENEMENTS_TECHNIQUES = frozenset({
     "DEMARRAGE_REFUSE",
     # Veille du certificat (C3-T2a) : échéance et adresse, sans adresse.
     "CERTIFICAT",
+    # Réémission du certificat (C3-T2b) : un résultat et, en cas d'échec, une
+    # étape, jetons fermés. Nommé REEMISSION et non CERTIFICAT_REEMIS : CERTIFICAT
+    # en serait le préfixe, ce que la garde du vocabulaire refuse.
+    "REEMISSION",
     # Mise à jour (C5-T2a). MAJ_CONTROLE ne sert qu'en C5-T2b : déclaré ici pour
     # ne toucher le vocabulaire qu'une fois. Aucun n'est préfixe d'un autre.
     "MAJ_REFUSEE", "MAJ_REPORTEE", "MAJ_APPLIQUEE", "MAJ_RETOUR", "MAJ_CONTROLE",
@@ -221,7 +229,8 @@ JOURNAL_TECHNIQUE_ACTIF = True
 # C3-T2a y a ajouté le sien (certificat_echeance).
 CLES_ETAT = (
     "version", "demarre_le", "dernier_depot", "disque_libre_octets",
-    "certificat_expire_le", "certificat_echeance", "certificat_empreinte",
+    "certificat_expire_le", "certificat_echeance", "certificat_reemission",
+    "certificat_empreinte",
     "certificat_adresse", "identite_cabinet",
     "maj_etape", "maj_resultat", "maj_code", "maj_le", "maj_version",
     "maj_controle_le",
@@ -271,6 +280,39 @@ if set(JETONS_ADRESSE) != VERDICTS_ADRESSE:
 INTERVALLE_RAPPEL_CERTIFICAT = 24 * 3600
 # L'unique état sans rappel : échéance lointaine ET adresse couverte.
 ETAT_CERTIFICAT_NOMINAL = ("valide", JETONS_ADRESSE["conforme"])
+
+# Réémission automatique du certificat (C3-T2b). Trois vocabulaires fermés, ASCII,
+# les seuls jetons que la réémission laisse atteindre technique.log et /etat :
+# jamais un chemin, une adresse ni le texte d'une exception.
+#   RESULTATS_REEMISSION : « aucune » (rien tenté depuis le démarrage), « reemis »,
+#                          « echec » ; la valeur de /etat et de resultat=<jeton>.
+#   ETAPES_REEMISSION    : l'étape d'un échec (etape=<jeton>). Copie de celle de
+#                          certificat.py, que ce module ne peut pas importer au
+#                          niveau du sien (import paresseux : un module absent coûte
+#                          la réémission, jamais le démarrage). Un test les confronte.
+RESULTATS_REEMISSION = ("aucune", "reemis", "echec")
+ETAPES_REEMISSION = (
+    "module", "lecture", "fichier-change", "horloge", "autorite", "cle-autorite",
+    "signature", "verification", "ecriture", "rechargement", "inattendue")
+# Les échéances qui déclenchent la réémission : toutes celles où le certificat est
+# dans la fenêtre « à renouveler », ou déjà au-delà. « inconnue » n'en est pas : on
+# ne réémet pas un certificat dont on ne sait pas lire la date.
+ECHEANCES_A_REEMETTRE = frozenset({"a-renouveler", "urgent", "expire"})
+if not ECHEANCES_A_REEMETTRE <= set(ECHEANCES_CERTIFICAT):
+    # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut).
+    raise AssertionError(
+        "ECHEANCES_A_REEMETTRE doit être incluse dans ECHEANCES_CERTIFICAT")
+# Une horloge qui dépasse l'expiration de plus d'un an n'est pas une date : la
+# réémettre produirait un certificat « pas encore valide » pour la tablette.
+JOURS_HORLOGE_INVRAISEMBLABLE = 365
+# Premier passage du fil périodique, après le démarrage : assez tard pour que le
+# serveur soit en service, assez tôt pour qu'un certificat déjà dans la fenêtre
+# n'attende pas six heures. Les passages suivants reprennent PURGE_PERIODIQUE_SECONDES.
+PREMIER_PASSAGE_SECONDES = 300
+# Noms des fichiers de l'autorité, à la racine du cabinet : ceux que
+# generer_autorite.py écrit. Aucune clé de config.json ne les nomme.
+NOM_AUTORITE_CERT = "autorite.crt"
+NOM_AUTORITE_CLE = "autorite-cle.pem"
 
 # Mise à jour (C5-T2a). Le dossier est nommé UNE fois ici : maj.py le reprend
 # par import, et le serveur n'y crée jamais rien (il est réservé à SYSTEM et aux
@@ -358,6 +400,14 @@ DERNIER_DEPOT = None
 # Ce que le serveur a CHARGÉ au démarrage (D6) : un fichier remplacé sans
 # redémarrage ne doit pas faire mentir la page sur ce qui est servi.
 CERTIFICAT_CHARGE = None
+# Ce que la réémission automatique lit (C3-T2b) : les quatre chemins et le serveur
+# dont le contexte TLS s'échange. Posé dans demarrer() avant le fil périodique, et
+# SEULEMENT si le réglage `reemission_automatique` vaut true : None, et la
+# réémission ne fait rien — pas même ouvrir la clé de l'autorité.
+REEMISSION = None
+# Résultat de la dernière réémission tentée, un membre de RESULTATS_REEMISSION.
+# En mémoire seulement : « aucune » à chaque démarrage. Lu par /etat.
+RESULTAT_REEMISSION = "aucune"
 
 # Ce que la demande d'arrêt concerté lit (C5-T2a) : un compte de dépôts en cours
 # et l'heure de la dernière requête qui n'est pas la sonde de santé. Sous un
@@ -489,6 +539,11 @@ CONFIG_DEFAUT = {
     # sans identifiants, 403 avec). Seul `true` l'active : une fonction
     # facultative échoue fermée.
     "page_etat": True,
+    # Réémission automatique du certificat serveur (C3-T2b). Retour arrière
+    # niveau 1 : à false, le serveur ne lit plus jamais la clé de l'autorité et ne
+    # touche plus au certificat ; la veille de C3-T2a alerte toujours. Seul `true`
+    # l'active (même règle que page_etat : une fonction facultative échoue fermée).
+    "reemission_automatique": True,
     # Durée de conservation des deux journaux, en mois de 30 jours (C4-T2).
     "conservation_journaux_mois": CONSERVATION_MOIS_DEFAUT,
     # Identité du cabinet (C2-T1) : chaînes vides par défaut, jamais un
@@ -1188,7 +1243,7 @@ def entretenir_journaux(maintenant=None):
 
 
 def boucle_purge_periodique(arret, attente=PURGE_PERIODIQUE_SECONDES,
-                            horloge=None):
+                            horloge=None, premier_delai=None):
     """Corps du fil de purge : toutes les `attente` secondes, entretient les
     deux journaux, jusqu'à ce que `arret` (un threading.Event) soit levé.
 
@@ -1199,15 +1254,30 @@ def boucle_purge_periodique(arret, attente=PURGE_PERIODIQUE_SECONDES,
     lui-même), et la purge ne journalise rien : une erreur de purge se
     retrouvera à l'écriture suivante, qui repasse par les mêmes fonctions.
 
-    La veille du certificat (C3-T2a) se greffe sur ce fil plutôt que d'en
-    ouvrir un autre : elle suit l'entretien, dans un `try` SÉPARÉ, de sorte
-    qu'une veille qui échoue n'empêche pas la purge, et l'inverse non plus.
-    Elle n'a pas d'horloge injectée ici : celle de la purge est locale et
-    naïve, la sienne est en UTC.
+    La veille du certificat (C3-T2a) et la réémission (C3-T2b) se greffent sur
+    ce fil plutôt que d'en ouvrir un autre. Trois `try` SÉPARÉS, dans cet ordre :
+    entretien des journaux, réémission, veille. Aucun ne peut empêcher les deux
+    autres. La réémission passe avant la veille pour que celle-ci, au MÊME
+    passage, voie le certificat neuf et écrive `CERTIFICAT echeance=valide`.
+    Elles n'ont pas d'horloge injectée ici : celle de la purge est locale et
+    naïve, les leurs sont en UTC.
+
+    `premier_delai` est l'attente du PREMIER tour seulement (`attente` s'il est
+    absent) : le serveur y passe PREMIER_PASSAGE_SECONDES, pour qu'un certificat
+    déjà dans la fenêtre soit réémis cinq minutes après le démarrage et non six
+    heures. Effet de bord à connaître : la veille repasse donc, elle aussi, à +5
+    min, ce qui ramène à cinq minutes la durée d'un faux `adresse=changee` écrit
+    au démarrage (une interface réseau pas encore montée) ; à mesurer sur la VM.
     """
-    while not arret.wait(attente):
+    delai = attente if premier_delai is None else premier_delai
+    while not arret.wait(delai):
+        delai = attente
         try:
             entretenir_journaux(horloge() if horloge is not None else None)
+        except Exception:
+            pass
+        try:
+            reemettre_si_due()
         except Exception:
             pass
         try:
@@ -1221,6 +1291,7 @@ def demarrer_purge_periodique():
     fil et son événement d'arrêt."""
     arret = threading.Event()
     fil = threading.Thread(target=boucle_purge_periodique, args=(arret,),
+                           kwargs={"premier_delai": PREMIER_PASSAGE_SECONDES},
                            name="purge-journaux", daemon=True)
     fil.start()
     return fil, arret
@@ -2015,6 +2086,8 @@ def construire_etat(config, dossier_pdf):
         # Un jeton seul, recalculé à chaque requête sur ce qui est servi (D8).
         "certificat_echeance": echeance_certificat(
             expire_le, datetime.datetime.now(datetime.timezone.utc))[0],
+        # Un jeton de RESULTATS_REEMISSION, lu une seule fois (C3-T2b).
+        "certificat_reemission": RESULTAT_REEMISSION,
         "certificat_empreinte": charge.get("empreinte", "indisponible"),
         "certificat_adresse": verdict_adresse(charge.get("adresses", ())),
         "identite_cabinet": identite_renseignee(config),
@@ -2047,17 +2120,23 @@ EXPLICATIONS_ADRESSE = {
 EXPLICATIONS_ECHEANCE = {
     "valide": "le certificat est valable encore longtemps : rien à faire.",
     "a-renouveler": (
-        "le certificat expire dans moins de {} jours : prévoir sa réémission "
-        "à la prochaine séance (mode d'emploi, « Le certificat serveur "
+        "le certificat expire dans moins de {} jours : le serveur le réémet "
+        "seul (réémission automatique). Si la ligne « Réémission du "
+        "certificat » ci-dessous reste en échec plus d'une journée, envoyer "
+        "technique.log au support (mode d'emploi, « Le certificat serveur "
         "expire »).".format(JOURS_CERTIFICAT_A_RENOUVELER)),
     "urgent": (
-        "le certificat expire dans {} jours ou moins : le réémettre sans "
-        "attendre (mode d'emploi, « Le certificat serveur expire »)."
-        .format(JOURS_CERTIFICAT_URGENT)),
+        "le certificat expire dans {} jours ou moins : le serveur doit l'avoir "
+        "réémis seul. Si la ligne « Réémission du certificat » ci-dessous "
+        "n'indique pas « reemis » depuis plus d'une journée, envoyer "
+        "technique.log au support (mode d'emploi, « Le certificat serveur "
+        "expire »).".format(JOURS_CERTIFICAT_URGENT)),
     "expire": (
         "le certificat a expiré : le serveur répond encore, mais chaque "
-        "tablette affiche un avertissement de sécurité. Le réémettre "
-        "aujourd'hui (mode d'emploi, « Le certificat serveur expire »)."),
+        "tablette affiche un avertissement de sécurité. La réémission "
+        "automatique aurait dû avoir lieu : lire la ligne « Réémission du "
+        "certificat » ci-dessous et envoyer technique.log au support (mode "
+        "d'emploi, « Le certificat serveur expire »)."),
     "inconnue": (
         "la date d'expiration n'a pas pu être lue : envoyer technique.log au "
         "support (mode d'emploi, « Le second journal »)."),
@@ -2066,6 +2145,26 @@ if set(EXPLICATIONS_ECHEANCE) != set(ECHEANCES_CERTIFICAT):
     # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut).
     raise AssertionError(
         "EXPLICATIONS_ECHEANCE doit couvrir exactement ECHEANCES_CERTIFICAT")
+
+
+# Phrase affichée par résultat de réémission (C3-T2b), sur le modèle de la table
+# ci-dessus : sans adresse, sans chemin, sans texte d'exception.
+EXPLICATIONS_REEMISSION = {
+    "aucune": (
+        "aucune réémission n'a été nécessaire depuis le démarrage du serveur."),
+    "reemis": (
+        "le certificat a été réémis automatiquement : il est servi aux "
+        "nouvelles connexions, et l'ancien est gardé à côté."),
+    "echec": (
+        "la dernière tentative de réémission automatique a échoué ; le serveur "
+        "la retente toutes les six heures et garde l'ancien certificat. Si cela "
+        "dure plus d'une journée, envoyer technique.log au support (mode "
+        "d'emploi, « Le certificat serveur expire »)."),
+}
+if set(EXPLICATIONS_REEMISSION) != set(RESULTATS_REEMISSION):
+    # Levée explicite, jamais `assert` (voir EVENEMENT_ROTATION plus haut).
+    raise AssertionError(
+        "EXPLICATIONS_REEMISSION doit couvrir exactement RESULTATS_REEMISSION")
 
 
 def _go(octets):
@@ -2151,6 +2250,9 @@ def rendre_etat_html(etat, maintenant=None):
         ("Échéance du certificat", "{} — {}".format(
             etat["certificat_echeance"],
             EXPLICATIONS_ECHEANCE.get(etat["certificat_echeance"], ""))),
+        ("Réémission du certificat", "{} — {}".format(
+            etat["certificat_reemission"],
+            EXPLICATIONS_REEMISSION.get(etat["certificat_reemission"], ""))),
         ("Empreinte du certificat", etat["certificat_empreinte"]),
         ("Adresse du PC et certificat", "{} — {}".format(verdict, explication)),
         ("Identité du cabinet", "renseignée" if etat["identite_cabinet"]
@@ -2184,6 +2286,230 @@ pre {{ background: #f4f4f4; padding: .8em; overflow-x: auto; white-space: pre-wr
 </body>
 </html>
 """.format(rangees=rangees, journal=journal)
+
+
+# --------------------------------------------------------------------------
+# Réémission du certificat (C3-T2b)
+# --------------------------------------------------------------------------
+
+# Un certificat qui entre dans la fenêtre « à renouveler » est réémis par le
+# serveur lui-même, depuis l'autorité locale du cabinet, sans geste de personne.
+# La cryptographie vit dans certificat.py, importé paresseusement : ici, la
+# décision, la bascule et la trace. Contrat : docs/contrats/C3-T2b.md.
+#
+# Ce que cette section ne fait JAMAIS : changer une adresse (D2 : le certificat
+# neuf porte les extensions de l'ancien, octet pour octet, donc aucun appel à
+# verdict_adresse ni à adresse_portee ici), lire cle.pem (seul OpenSSL l'ouvre,
+# comme au démarrage), garder la clé de l'autorité au-delà de l'appel qui signe,
+# ni écrire autre chose que des certificats (publics).
+
+def fabriquer_contexte_tls(certificat, cle):
+    """Le contexte TLS du serveur : l'UNIQUE fabrique, celle du démarrage et celle
+    de la réémission (et de son oracle), pour que ce qui est éprouvé soit
+    exactement ce qui est servi. Lève ssl.SSLError ou OSError si le couple
+    certificat-clé est inutilisable.
+    """
+    contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    contexte.minimum_version = ssl.TLSVersion.TLSv1_2
+    # Sans ALPN, Chrome ferme la connexion sans envoyer un octet là où curl
+    # bascule sans bruit en HTTP/1.1 : un ERR_EMPTY_RESPONSE sans la moindre
+    # trace côté serveur.
+    contexte.set_alpn_protocols(["http/1.1"])
+    contexte.load_cert_chain(certificat, cle)
+    return contexte
+
+
+class _EchecReemission(Exception):
+    """Une réémission qui s'arrête à une étape de ETAPES_REEMISSION. Seule cette
+    étape est portée : jamais le texte de l'erreur d'origine."""
+
+    def __init__(self, etape):
+        super().__init__(etape)
+        self.etape = etape
+
+
+def _etape_de(refus):
+    """L'étape d'un refus de certificat.py, ou « inattendue » si elle n'est pas
+    au vocabulaire : seul un jeton fermé atteint le journal."""
+    etape = getattr(refus, "etape", None)
+    return etape if etape in ETAPES_REEMISSION else "inattendue"
+
+
+def _ecrire_certificat_neuf(chemin, texte, modele):
+    """Écrit le PEM du certificat neuf et le force sur le disque. Ce fichier ne
+    contient QUE un certificat : aucune clé n'est jamais écrite. Le mode est
+    recopié de l'ancien certificat."""
+    descripteur = os.open(
+        chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
+        0o600)
+    with open(descripteur, "wb") as f:
+        f.write(texte.encode("ascii"))
+        f.flush()
+        os.fsync(f.fileno())
+    shutil.copymode(modele, chemin)
+
+
+def _remplacer_patient(source, destination, tentatives=None, pause=None):
+    """os.replace, repris quand le remplacement est refusé (Windows : un antivirus
+    qui tient le fichier). Après `tentatives` essais, la dernière erreur est
+    relevée. Même règle que ecrire_atomiquement_patient."""
+    tentatives = REPRISES_ECRITURE if tentatives is None else tentatives
+    pause = PAUSE_REPRISES_SECONDES if pause is None else pause
+    for essai in range(tentatives):
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            if essai == tentatives - 1:
+                raise
+            time.sleep(pause)
+
+
+def _lire_pem(chemin, type_bloc, etape, bibliotheque):
+    """Le DER du seul bloc `type_bloc` du fichier. Un fichier absent ou qui n'est
+    pas de l'ASCII est un refus de l'étape `etape`."""
+    try:
+        with open(chemin, encoding="ascii") as f:
+            texte = f.read()
+    except (OSError, ValueError):
+        raise _EchecReemission(etape)
+    try:
+        return bibliotheque.der_unique(texte, type_bloc, etape=etape)
+    except Exception as refus:
+        raise _EchecReemission(_etape_de(refus))
+
+
+def _reemettre_certificat(reemission, charge, maintenant):
+    """Décide, puis réémet. Rend False quand il n'y a rien à faire, True quand le
+    certificat neuf est servi ; lève _EchecReemission à l'étape où elle s'arrête.
+    Voir reemettre_si_due, qui seule l'appelle et rend compte."""
+    global CERTIFICAT_CHARGE
+
+    # 2. L'échéance seule décide. Jamais verdict_adresse ni adresse_portee : un
+    # changement d'adresse n'est pas une cause de réémission (D2).
+    expire_le = charge.get("expire_le")
+    if echeance_certificat(expire_le, maintenant)[0] not in ECHEANCES_A_REEMETTRE:
+        return False
+    # 3. Une horloge qui a quitté l'expiration de plus d'un an n'est pas une date.
+    if maintenant > expire_le + datetime.timedelta(days=JOURS_HORLOGE_INVRAISEMBLABLE):
+        raise _EchecReemission("horloge")
+    # 4. Import paresseux : un module absent ou cassé coûte la réémission,
+    # jamais le démarrage du cabinet.
+    try:
+        import certificat as bibliotheque
+    except Exception:
+        raise _EchecReemission("module")
+
+    chemin = reemission["certificat"]
+    cle = reemission["cle"]
+    autorite_cert = reemission["autorite_cert"]
+    # 5. Le fichier est celui qui a été chargé : s'il a été régénéré à la main
+    # depuis le démarrage (nouvelle adresse), on ne l'écrase jamais, la
+    # réémission reprendrait l'ancien SAN.
+    if empreinte_certificat(chemin) != charge.get("empreinte"):
+        raise _EchecReemission("fichier-change")
+    # 6. Lecture, puis signature : la clé de l'autorité n'existe qu'entre ces
+    # deux lignes et le `del`.
+    der_ancien = _lire_pem(chemin, "CERTIFICATE", "lecture", bibliotheque)
+    der_autorite = _lire_pem(autorite_cert, "CERTIFICATE", "autorite", bibliotheque)
+    try:
+        cle_autorite = bibliotheque.lire_cle_autorite(reemission["autorite_cle"])
+        try:
+            der_neuf = bibliotheque.reemettre(
+                der_ancien, der_autorite, cle_autorite, maintenant)
+        finally:
+            del cle_autorite
+    except Exception as refus:
+        raise _EchecReemission(_etape_de(refus))
+
+    base = os.path.splitext(chemin)[0]
+    neuf = base + ".neuf.pem"
+    precedent = base + ".precedent.pem"
+    bascule = False
+    try:
+        # 7. Le certificat neuf sur le disque, à côté de l'ancien.
+        try:
+            _ecrire_certificat_neuf(neuf, bibliotheque.en_pem(der_neuf), chemin)
+        except (OSError, ValueError):
+            raise _EchecReemission("ecriture")
+        # 8. L'oracle : OpenSSL vérifie le neuf contre autorite.crt, avec la vraie
+        # cle.pem et la fabrique du serveur, avant toute bascule. Tout échec,
+        # quel qu'il soit, est une vérification refusée.
+        try:
+            bibliotheque.verifier_par_ssl(
+                neuf, cle, autorite_cert, fabriquer_contexte_tls, der_neuf)
+        except Exception:
+            raise _EchecReemission("verification")
+        # 9. Juste avant la bascule : le fichier est encore celui du démarrage.
+        if empreinte_certificat(chemin) != charge.get("empreinte"):
+            raise _EchecReemission("fichier-change")
+        # 10. L'ancien est gardé à portée de `Copy-Item`, puis le neuf le remplace.
+        # Le disque d'abord, la mémoire ensuite : un échec entre les deux laisse
+        # un fichier vérifié, que le prochain démarrage charge.
+        try:
+            with open(chemin, "rb") as f:
+                ecrire_atomiquement_patient(precedent, f.read())
+            _remplacer_patient(neuf, chemin)
+        except OSError:
+            raise _EchecReemission("ecriture")
+        bascule = True
+    finally:
+        if not bascule:
+            try:
+                os.unlink(neuf)
+            except OSError:
+                pass
+
+    # 11. La mémoire. Un nouvel objet contexte, affecté d'un bloc : les connexions
+    # déjà acceptées gardent le leur, donc l'ancien certificat, encore valide.
+    try:
+        contexte = fabriquer_contexte_tls(chemin, cle)
+    except Exception:
+        raise _EchecReemission("rechargement")
+    reemission["serveur"].contexte_tls = contexte
+    # Réaffecté d'un bloc, jamais muté en place : la veille et /etat lisent ce
+    # dictionnaire une fois, sans verrou.
+    CERTIFICAT_CHARGE = dict(
+        lire_certificat(chemin), empreinte=empreinte_certificat(chemin))
+    return True
+
+
+def reemettre_si_due(maintenant=None):
+    """Réémet le certificat s'il entre dans la fenêtre « à renouveler » ; sinon se
+    tait. Ne lève jamais : toute exception non prévue devient `etape=inattendue`.
+
+    Appelée par le fil périodique, jamais ailleurs. Lit REEMISSION et
+    CERTIFICAT_CHARGE une seule fois chacun, et ne fait RIEN, sans rien écrire,
+    s'il manque l'un des deux (réémission désactivée, ou démarrage inachevé).
+
+    Écrit une seule ligne, fermée : `resultat=reemis` ou
+    `resultat=echec etape=<jeton>`. Jamais le texte d'une exception, jamais un
+    chemin. Une tentative par passage, au plus : une erreur passagère se rattrape
+    seule six heures plus tard, une erreur durable reste visible (jeton de /etat,
+    alerte de la veille) jusqu'à « urgent » puis « expire ».
+    """
+    global RESULTAT_REEMISSION
+    reemission = REEMISSION
+    charge = CERTIFICAT_CHARGE
+    if reemission is None or charge is None:
+        return
+    if maintenant is None:
+        maintenant = datetime.datetime.now(datetime.timezone.utc)
+    etape = None
+    try:
+        if not _reemettre_certificat(reemission, charge, maintenant):
+            return
+    except _EchecReemission as echec:
+        etape = echec.etape if echec.etape in ETAPES_REEMISSION else "inattendue"
+    except Exception:
+        etape = "inattendue"
+    if etape is None:
+        RESULTAT_REEMISSION = "reemis"
+        journaliser_technique("REEMISSION", "resultat=reemis")
+    else:
+        RESULTAT_REEMISSION = "echec"
+        journaliser_technique(
+            "REEMISSION", "resultat=echec etape={}".format(etape))
 
 
 # --------------------------------------------------------------------------
@@ -2686,6 +3012,14 @@ class ServeurBilan(ThreadingHTTPServer):
     # échouer franchement.
     allow_reuse_address = (os.name != "nt")
 
+    # Le contexte TLS des connexions à venir (C3-T2b). La socket d'écoute reste
+    # une socket TCP ordinaire : l'API publique de `ssl` ne permet pas d'échanger
+    # le contexte d'une socket d'écoute enveloppée, alors que celui-ci doit
+    # pouvoir changer sans redémarrage quand le certificat est réémis. Posé par
+    # demarrer() avant serve_forever(), ou par la réémission : toujours un objet
+    # NEUF, affecté d'un bloc. None tant qu'aucun n'a été posé.
+    contexte_tls = None
+
     def __init__(self, adresse, gestionnaire):
         try:
             super().__init__(adresse, gestionnaire)
@@ -2716,12 +3050,39 @@ class ServeurBilan(ThreadingHTTPServer):
         self.server_name = "bilan-posturo"
         self.server_port = self.server_address[1]
 
+    def get_request(self):
+        """Accepte une connexion et l'enveloppe avec le contexte TLS COURANT,
+        sans négocier (C6-T8, puis C3-T2b).
+
+        Le contexte est relu APRÈS `accept()` : un certificat réémis pendant que
+        l'on attendait est servi à cette connexion même. Aucune négociation ici :
+        `get_request` tourne sur le fil de `serve_forever()`, et une connexion
+        TCP ouverte et muette qui s'y négocierait figerait tous les dépôts et
+        `/sante` (voir finish_request). `do_handshake_on_connect=False`.
+
+        Sans contexte, jamais de repli en clair : la socket acceptée est fermée et
+        une OSError levée, que `socketserver` avale sans plus de bruit.
+        """
+        brute, adresse = self.socket.accept()
+        contexte = self.contexte_tls
+        if contexte is None:
+            brute.close()
+            raise OSError("aucun contexte TLS : connexion refusée")
+        try:
+            enveloppee = contexte.wrap_socket(
+                brute, server_side=True, do_handshake_on_connect=False)
+        except BaseException:
+            brute.close()
+            raise
+        return enveloppee, adresse
+
     def finish_request(self, request, client_address):
         """Négocie TLS dans le fil de la connexion, avec un délai (C6-T8).
 
-        La socket d'écoute est enveloppée sans négociation automatique : si
-        `accept()` négociait, une connexion TCP ouverte et muette figerait
-        `serve_forever()` — donc tous les dépôts et `/sante` — sans limite.
+        La socket acceptée est enveloppée sans négociation automatique
+        (get_request) : si l'acceptation négociait, une connexion TCP ouverte et
+        muette figerait `serve_forever()` — donc tous les dépôts et `/sante` —
+        sans limite.
         Ici, chaque connexion a son fil, et la négociation y est bornée par une
         échéance totale. socketserver avale les OSError sans rien journaliser :
         le navigateur affiche une erreur pendant que le serveur reste muet, d'où
@@ -3351,14 +3712,8 @@ def demarrer():
         print("Générez le certificat :  python3 serveur/generer_autorite.py <ip>")
         return 1
 
-    contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    contexte.minimum_version = ssl.TLSVersion.TLSv1_2
-    # Sans ALPN, Chrome ferme la connexion sans envoyer un octet là où curl
-    # bascule sans bruit en HTTP/1.1 : un ERR_EMPTY_RESPONSE sans la moindre
-    # trace côté serveur.
-    contexte.set_alpn_protocols(["http/1.1"])
     try:
-        contexte.load_cert_chain(certificat, cle)
+        contexte = fabriquer_contexte_tls(certificat, cle)
     except (ssl.SSLError, OSError) as erreur:
         print("Certificat inutilisable : {}".format(erreur))
         print("Regénérez-le :  python3 serveur/generer_autorite.py <ip>")
@@ -3372,9 +3727,10 @@ def demarrer():
         return 1
 
     # Sans négociation à l'acceptation : elle a lieu dans le fil de chaque
-    # connexion, avec un délai (voir ServeurBilan.finish_request, C6-T8).
-    serveur.socket = contexte.wrap_socket(
-        serveur.socket, server_side=True, do_handshake_on_connect=False)
+    # connexion, avec un délai (voir ServeurBilan.finish_request, C6-T8). Le
+    # contexte est posé sur le serveur, qui enveloppe chaque connexion acceptée
+    # (get_request) : la réémission du certificat peut ainsi l'échanger.
+    serveur.contexte_tls = contexte
 
     global VERSION_EN_COURS
     VERSION_EN_COURS = lire_version()
@@ -3396,6 +3752,16 @@ def demarrer():
     print("\nCtrl+C pour arrêter.\n")
 
     purger_au_demarrage()
+    # Posé AVANT le fil, qui le lit : seul `true` active la réémission (une
+    # fonction facultative échoue fermée), et sans elle la clé de l'autorité n'est
+    # jamais ouverte.
+    global REEMISSION
+    if config.get("reemission_automatique") is True:
+        REEMISSION = {
+            "certificat": certificat, "cle": cle,
+            "autorite_cert": os.path.join(RACINE, NOM_AUTORITE_CERT),
+            "autorite_cle": os.path.join(RACINE, NOM_AUTORITE_CLE),
+            "serveur": serveur}
     _, arret_purge = demarrer_purge_periodique()
 
     empreinte = empreinte_certificat(certificat)
