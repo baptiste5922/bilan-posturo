@@ -407,6 +407,32 @@ def _decouper_certificat(der):
                    cle_publique, tuple(identifiants), extensions)
 
 
+def _lire_temps(octets, element):
+    """Un UTCTime ou un GeneralizedTime en datetime UTC, ou _ErreurDer. Seule la
+    forme canonique (`…Z`, secondes comprises) est admise."""
+    if element.etiquette not in (_UTCTIME, _GENERALIZEDTIME):
+        raise _ErreurDer("date attendue")
+    try:
+        texte = _contenu(octets, element).decode("ascii")
+        if element.etiquette == _UTCTIME:
+            motif = len(texte) == 13
+            annee = int(texte[:2])
+            annee += 2000 if annee < 50 else 1900
+            reste = texte[2:]
+        else:
+            motif = len(texte) == 15
+            annee = int(texte[:4])
+            reste = texte[4:]
+        if not motif or not texte.endswith("Z") or not texte[:-1].isdigit():
+            raise ValueError("forme non canonique")
+        mois, jour, heure, minute, seconde = (
+            int(reste[i:i + 2]) for i in range(0, 10, 2))
+        return datetime.datetime(
+            annee, mois, jour, heure, minute, seconde, tzinfo=datetime.timezone.utc)
+    except (ValueError, UnicodeError):
+        raise _ErreurDer("date illisible")
+
+
 def _cle_publique_rsa(der, champs):
     """(n, e) de la SubjectPublicKeyInfo RSA de `champs`, ou _ErreurDer."""
     spki = _enfants(der, champs.cle_publique.debut, champs.cle_publique.fin)
@@ -561,7 +587,7 @@ def reemettre(der_ancien, der_autorite, cle, maintenant, aleatoire=secrets.randb
     Refus : `lecture` (l'ancien n'est pas un certificat exact), `autorite`
     (autorite.crt illisible, ou émetteur de l'ancien ≠ sujet de l'autorité, octet
     pour octet), `cle-autorite` ((n, e) d'autorite.crt ≠ (n, e) de la clé),
-    `horloge` (instant sans fuseau), `signature`.
+    `horloge` (instant sans fuseau, ou antérieur au début de l'autorité), `signature`.
     """
     try:
         ancien = _decouper_certificat(der_ancien)
@@ -570,6 +596,10 @@ def reemettre(der_ancien, der_autorite, cle, maintenant, aleatoire=secrets.randb
     try:
         autorite = _decouper_certificat(der_autorite)
         n_autorite, e_autorite = _cle_publique_rsa(der_autorite, autorite)
+        dates = _enfants(der_autorite, autorite.validite.debut, autorite.validite.fin)
+        if len(dates) != 2:
+            raise _ErreurDer("validité : deux dates attendues")
+        debut_autorite = _lire_temps(der_autorite, dates[0])
     except _ErreurDer:
         raise ReemissionRefusee("autorite") from None
     if (der_ancien[ancien.emetteur.debut_tlv:ancien.emetteur.fin]
@@ -587,6 +617,14 @@ def reemettre(der_ancien, der_autorite, cle, maintenant, aleatoire=secrets.randb
     maintenant = maintenant.astimezone(datetime.timezone.utc).replace(microsecond=0)
     debut = maintenant - datetime.timedelta(days=JOURS_MARGE_DEBUT)
     fin = debut + datetime.timedelta(days=JOURS_CERTIFICAT_SERVEUR)
+
+    # Une horloge antérieure à l'autorité qui signe n'est pas une date : revenue à
+    # 1970 ou à 2000 (pile du BIOS), elle donnerait un certificat expiré dès que
+    # l'heure est corrigée. Refusé, jamais signé. C'est `maintenant` qui est
+    # comparé, et non le début reculé d'un jour : une autorité toute neuve ne doit
+    # pas empêcher la première réémission d'un bac.
+    if maintenant < debut_autorite:
+        raise ReemissionRefusee("horloge")
 
     for _ in range(ESSAIS_ALEATOIRE_MAX):
         serie = aleatoire(BITS_SERIE)

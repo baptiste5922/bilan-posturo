@@ -16,6 +16,8 @@ nouvelle signature. Rien d'ici n'est appelé par le serveur : c'est le lot A.
   TestRelecture   — `cryptography` et `serveur.lire_certificat` relisent le
                     certificat neuf ;
   TestRefus       — chaque refus, avec son étape ;
+  TestHorloge     — aucune réémission avant le début de l'autorité ;
+  TestTemps       — `_lire_temps`, la date de début de l'autorité ;
   TestOracle      — `verifier_par_ssl` ;
   TestDuree       — JOURS_CERTIFICAT_SERVEUR suit generer_autorite.py.
 
@@ -625,7 +627,9 @@ if not CRYPTOGRAPHY_ABSENTE:
             .subject_name(nom_de(cn)).issuer_name(nom_de(cn))
             .public_key(cle.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(maintenant - JOUR)
+            # Un début fixe et ancien : les tests réémettent à des instants
+            # injectés (2026, 2049…), jamais avant l'autorité (voir TestHorloge).
+            .not_valid_before(datetime.datetime(2020, 1, 1, tzinfo=UTC))
             .not_valid_after(maintenant + 3650 * JOUR)
             .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
             .add_extension(x509.KeyUsage(
@@ -644,17 +648,23 @@ if not CRYPTOGRAPHY_ABSENTE:
 
     ADRESSES = ("192.0.2.17", "127.0.0.1", "::1")
 
-    def ancien_certificat(cle_ca, cert_ca, cle, jours_restants=7):
+    def ancien_certificat(cle_ca, cert_ca, cle, jours_restants=7, debut_jours=None):
         """Un certificat serveur d'avant la réémission, avec les extensions de
-        generer_autorite.py : SAN, BasicConstraints, KeyUsage, EKU, AKI."""
+        generer_autorite.py : SAN, BasicConstraints, KeyUsage, EKU, AKI.
+
+        `debut_jours` fixe le début de validité, en jours à partir de maintenant
+        (positif : un certificat « pas encore valide ») ; par défaut 825 jours
+        avant l'expiration."""
         maintenant = datetime.datetime.now(UTC)
+        debut = (maintenant + jours_restants * JOUR - 825 * JOUR
+                 if debut_jours is None else maintenant + debut_jours * JOUR)
         return (
             x509.CertificateBuilder()
             .subject_name(nom_de("Bilan Posturologique"))
             .issuer_name(cert_ca.subject)
             .public_key(cle.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(maintenant + jours_restants * JOUR - 825 * JOUR)
+            .not_valid_before(debut)
             .not_valid_after(maintenant + jours_restants * JOUR)
             .add_extension(x509.SubjectAlternativeName(
                 [x509.DNSName("localhost")]
@@ -1015,6 +1025,69 @@ class TestRefus(Banc):
                 with self.assertRaises(certificat.ReemissionRefusee):
                     certificat.reemettre(
                         der_ancien, der_autorite, self.cle_autorite, MAINTENANT)
+
+
+class TestHorloge(Banc):
+    """Aucune réémission à une heure antérieure au début de l'autorité qui signe :
+    une horloge revenue à 1970 ou 2000 donnerait un certificat expiré dès que
+    l'heure est corrigée. L'autorité du banc commence le 1er janvier 2020."""
+
+    def reemettre_a(self, maintenant):
+        return certificat.reemettre(
+            self.der_ancien, self.der_autorite, self.cle_autorite, maintenant)
+
+    def test_une_horloge_anterieure_a_l_autorite_est_refusee(self):
+        for annee in (1970, 2000, 2019):
+            with self.subTest(annee=annee):
+                with unittest.mock.patch.object(
+                        certificat, "_exponentiation_privee",
+                        side_effect=RuntimeError("rien ne doit être signé")):
+                    self.assertRefus(
+                        "horloge", self.reemettre_a,
+                        datetime.datetime(annee, 6, 1, 12, tzinfo=UTC))
+
+    def test_la_borne_est_le_debut_de_l_autorite(self):
+        # Témoin : à l'instant exact du début de l'autorité, c'est accepté ; une
+        # seconde avant, refusé.
+        juste = datetime.datetime(2020, 1, 1, 0, 0, 0, tzinfo=UTC)
+        self.assertIsInstance(self.reemettre_a(juste), bytes)
+        self.assertRefus("horloge", self.reemettre_a, juste - datetime.timedelta(seconds=1))
+
+    def test_une_autorite_au_debut_illisible_est_refusee(self):
+        # Une date de début mal formée : ce n'est pas une autorité lisible.
+        # L'octet du mois passe de « 01 » à « 1x ».
+        der = bytearray(self.der_autorite)
+        position = bytes(der).index(b"200101000000Z")
+        der[position + 2:position + 4] = b"1x"
+        self.assertRefus("autorite", certificat.reemettre, self.der_ancien,
+                         bytes(der), self.cle_autorite, MAINTENANT)
+
+
+class TestTemps(unittest.TestCase):
+    """`_lire_temps`, sans cryptography : la date de début de l'autorité."""
+
+    def lire(self, etiquette, texte):
+        der = tlv(etiquette, texte)
+        return certificat._lire_temps(der, certificat._lire_element(der, 0, len(der)))
+
+    def test_utctime_et_generalizedtime(self):
+        self.assertEqual(self.lire(0x17, b"201231235959Z"),
+                         datetime.datetime(2020, 12, 31, 23, 59, 59, tzinfo=UTC))
+        self.assertEqual(self.lire(0x17, b"490101000000Z").year, 2049)
+        self.assertEqual(self.lire(0x17, b"500101000000Z").year, 1950)
+        self.assertEqual(self.lire(0x18, b"20500101000000Z"),
+                         datetime.datetime(2050, 1, 1, tzinfo=UTC))
+
+    def test_les_formes_non_canoniques_sont_refusees(self):
+        for etiquette, texte in (
+                (0x17, b"2012312359Z"), (0x17, b"201231235959+0100"),
+                (0x17, b"201231235959"), (0x17, b"20123123595ZZ"),
+                (0x17, b"201331235959Z"), (0x18, b"2050010100000Z"),
+                (0x18, b"20500101000000"), (0x17, "20123123595é".encode("utf-8")),
+                (0x04, b"201231235959Z")):
+            with self.subTest(texte=texte):
+                with self.assertRaises(certificat._ErreurDer):
+                    self.lire(etiquette, texte)
 
 
 class TestOracle(Banc):

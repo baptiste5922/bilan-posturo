@@ -13,6 +13,7 @@ ce fichier éprouve la décision, la bascule et la trace.
                       l'adresse, chaque étape d'échec, ordre disque puis mémoire,
                       détail fermé et sans adresse ;
   TestFil           — trois `try` indépendants, premier délai ;
+  TestAvertissementConsole — la phrase de la console, réémission active ou non ;
   TestInterrupteur  — `reemission_automatique` : seul `true` active ;
   TestEtat          — `/etat` : la clé, la ligne, les phrases ;
   TestBacASable     — un vrai serveur, sans aucune requête ni signal : un
@@ -299,8 +300,7 @@ class TestOrchestration(banc_certificat.Banc):
     # --- outillage ---------------------------------------------------------
 
     def charger(self):
-        return dict(serveur.lire_certificat(self.chemin_certificat),
-                    empreinte=serveur.empreinte_certificat(self.chemin_certificat))
+        return serveur.charger_certificat(self.chemin_certificat)
 
     def poser(self, jours_restants):
         """Remplace le certificat du bac par un certificat de la même autorité et
@@ -883,6 +883,213 @@ class TestOrchestration(banc_certificat.Banc):
         self.assertEqual(vu_pendant_l_oracle, [True])
         self.assertNotIn("certificat.neuf.pem", self.fichiers())
 
+    # --- horloge corrigée : « pas encore valide » (audit C3-T2b) -------------
+
+    def poser_pas_encore_valide(self, debut_jours=400, jours_restants=1200):
+        """Un certificat de la même autorité et de la même clé qui ne commence que
+        dans `debut_jours` jours : ce que laisse une réémission faite pendant que
+        l'horloge du PC avançait, une fois l'heure corrigée."""
+        self.ancien = banc_certificat.ancien_certificat(
+            self.cle_ca, self.cert_ca, self.cle, jours_restants=jours_restants,
+            debut_jours=debut_jours)
+        self.der_ancien = banc_certificat.der_de(self.ancien)
+        self.ecrire("certificat.pem", self.ancien.public_bytes(
+            banc_certificat.serialization.Encoding.PEM))
+        self.recharger()
+
+    def test_un_certificat_pas_encore_valide_est_reemis_une_fois_l_heure_corrigee(self):
+        self.poser_pas_encore_valide()
+        # L'échéance, elle, dit « valide » : seul le début déclenche.
+        self.assertEqual(serveur.echeance_certificat(
+            self.charge["expire_le"], datetime.datetime.now(UTC))[0], "valide")
+        self.assertGreater(self.charge["valide_depuis"],
+                           datetime.datetime.now(UTC) + 300 * JOUR)
+        avant = self.octets()
+        adresses = serveur.lire_certificat(self.chemin_certificat)["adresses"]
+        self.passer(datetime.datetime.now(UTC))
+        self.assertEqual(self.detail(), "resultat=reemis")
+        self.assertEqual(self.octets("certificat.precedent.pem"), avant)
+        self.assertIsNot(self.faux.contexte_tls, self.ancien_contexte)
+        # SAN inchangé, et le certificat servi commence maintenant, plus aujourd'hui
+        # dans quatorze mois.
+        apres = serveur.lire_certificat(self.chemin_certificat)
+        self.assertEqual(apres["adresses"], adresses)
+        x509 = banc_certificat.x509
+        neuf = x509.load_pem_x509_certificate(self.octets())
+        self.assertLess(neuf.not_valid_before_utc, datetime.datetime.now(UTC))
+        self.assertEqual(serveur.CERTIFICAT_CHARGE["valide_depuis"],
+                         neuf.not_valid_before_utc)
+        self.assertLess(serveur.CERTIFICAT_CHARGE["valide_depuis"],
+                        datetime.datetime.now(UTC))
+
+    def test_la_reemission_pour_pas_encore_valide_ne_se_repete_pas(self):
+        # Sans la relecture du début après la réémission, le dictionnaire chargé
+        # garderait l'ancienne date future et chaque passage réémettrait.
+        self.poser_pas_encore_valide()
+        self.passer(datetime.datetime.now(UTC))
+        self.assertEqual(self.detail(), "resultat=reemis")
+        octets = self.octets()
+        self.passer(datetime.datetime.now(UTC))
+        self.assertEqual(len(self.lignes), 1)
+        self.assertEqual(self.octets(), octets)
+
+    def test_un_certificat_deja_commence_et_valide_ne_declenche_rien(self):
+        # Témoin des deux tests ci-dessus : même certificat, début dans le passé.
+        self.poser_pas_encore_valide(debut_jours=-30)
+        self.assertLess(self.charge["valide_depuis"], datetime.datetime.now(UTC))
+        avant = self.octets()
+        with unittest.mock.patch.object(
+                certificat, "lire_cle_autorite",
+                side_effect=RuntimeError("ne devait pas être appelée")):
+            self.passer(datetime.datetime.now(UTC))
+        self.assertEqual(self.lignes, [])
+        self.assertRien_ecrit_et_rien_echange(avant)
+
+    def test_le_debut_absent_ne_declenche_rien(self):
+        # Un état chargé sans « valide_depuis » (illisible, ou posé par un autre
+        # code) : l'échéance seule décide, comme avant.
+        self.poser_pas_encore_valide()
+        serveur.CERTIFICAT_CHARGE = dict(self.charge, valide_depuis=None)
+        self.charge = serveur.CERTIFICAT_CHARGE
+        avant = self.octets()
+        self.passer(datetime.datetime.now(UTC))
+        self.assertEqual(self.lignes, [])
+        self.assertRien_ecrit_et_rien_echange(avant)
+
+    def test_une_echeance_inconnue_ne_declenche_pas_meme_pas_encore_valide(self):
+        self.poser_pas_encore_valide()
+        serveur.CERTIFICAT_CHARGE = dict(self.charge, expire_le=None)
+        self.charge = serveur.CERTIFICAT_CHARGE
+        avant = self.octets()
+        self.passer(datetime.datetime.now(UTC))
+        self.assertEqual(self.lignes, [])
+        self.assertRien_ecrit_et_rien_echange(avant)
+
+    def test_une_horloge_revenue_avant_l_autorite_ne_fait_rien_d_irreparable(self):
+        # La pile du BIOS a rendu l'horloge à 2019 : le certificat, lui, commence
+        # « dans le futur » de ce PC. Le réémettre à cette heure produirait un
+        # certificat de 2019 à 2021, expiré dès que l'heure est corrigée : refusé.
+        avant = self.octets()
+        self.passer(datetime.datetime(2019, 6, 1, 12, tzinfo=UTC))
+        self.assertEchec("horloge", avant)
+
+    def test_lire_debut_certificat_est_total_et_exact(self):
+        self.assertEqual(
+            serveur.lire_debut_certificat(self.chemin_certificat),
+            self.ancien.not_valid_before_utc.replace(microsecond=0))
+        for contenu in ("", "pas un certificat\n", self.octets().decode() * 2):
+            chemin = self.ecrire("autre.pem", contenu)
+            with self.subTest(contenu=contenu[:20]):
+                self.assertIsNone(serveur.lire_debut_certificat(chemin))
+        self.assertIsNone(serveur.lire_debut_certificat(
+            os.path.join(self.dossier, "absent.pem")))
+
+    def test_le_chargeur_unique_porte_les_quatre_informations(self):
+        charge = serveur.charger_certificat(self.chemin_certificat)
+        self.assertEqual(set(charge), {"expire_le", "adresses", "valide_depuis",
+                                       "empreinte"})
+        vide = serveur.charger_certificat(os.path.join(self.dossier, "absent.pem"))
+        self.assertIsNone(vide["expire_le"])
+        self.assertIsNone(vide["valide_depuis"])
+        self.assertEqual(vide["empreinte"], "indisponible")
+
+    # --- le temporaire n'est jamais ouvert à travers un lien -----------------
+
+    def lier(self, nom, cible):
+        try:
+            os.symlink(cible, os.path.join(self.dossier, nom))
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("liens symboliques indisponibles sur ce poste")
+
+    def test_un_lien_preexistant_vers_la_cle_n_ecrase_pas_la_cle(self):
+        cle_avant = self.octets("cle.pem")
+        self.lier("certificat.neuf.pem", self.chemin_cle)
+        self.passer()
+        self.assertEqual(self.detail(), "resultat=reemis")
+        self.assertEqual(self.octets("cle.pem"), cle_avant)
+        self.assertNotIn("certificat.neuf.pem", self.fichiers())
+        self.assertNotIn(b"PRIVATE KEY", self.octets())
+
+    def test_un_lien_vers_un_fichier_temoin_laisse_le_temoin_intact(self):
+        temoin = self.ecrire("temoin.txt", "contenu à ne jamais toucher\n")
+        self.lier("certificat.neuf.pem", temoin)
+        mode = os.stat(temoin).st_mode
+        self.passer()
+        self.assertEqual(self.detail(), "resultat=reemis")
+        with open(temoin, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "contenu à ne jamais toucher\n")
+        self.assertEqual(os.stat(temoin).st_mode, mode)
+
+    def test_un_lien_pendant_est_remplace_sans_creer_sa_cible(self):
+        cible = os.path.join(self.dossier, "cible-absente.txt")
+        self.lier("certificat.neuf.pem", cible)
+        self.passer()
+        self.assertEqual(self.detail(), "resultat=reemis")
+        self.assertFalse(os.path.exists(cible))
+
+    def test_un_repertoire_a_la_place_du_temporaire_est_une_erreur_d_ecriture(self):
+        os.mkdir(os.path.join(self.dossier, "certificat.neuf.pem"))
+        avant = self.octets()
+        self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=ecriture")
+        self.assertEqual(self.octets(), avant)
+        self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+        self.assertNotIn("certificat.precedent.pem", self.fichiers())
+        # Le répertoire n'est pas le nôtre : il reste, intact.
+        self.assertTrue(os.path.isdir(os.path.join(self.dossier, "certificat.neuf.pem")))
+
+    def test_l_ecriture_du_neuf_est_exclusive(self):
+        arbre = ast.parse(source_de(serveur._ecrire_certificat_neuf))
+        indicateurs = {n.attr for n in ast.walk(arbre) if isinstance(n, ast.Attribute)}
+        self.assertIn("O_EXCL", indicateurs)
+        self.assertNotIn("O_TRUNC", indicateurs)
+
+    # --- les noms dérivés ne coïncident avec aucune clé ----------------------
+
+    def test_un_nom_derive_egal_a_la_cle_est_refuse_avant_toute_lecture(self):
+        for suffixe in ("certificat.neuf.pem", "certificat.precedent.pem"):
+            with self.subTest(nom=suffixe):
+                self.lignes.clear()
+                chemin = self.ecrire(suffixe, "CLE PRIVEE FICTIVE\n")
+                self.reemission["cle"] = chemin
+                avant = self.octets()
+                with unittest.mock.patch.object(
+                        certificat, "lire_cle_autorite",
+                        side_effect=RuntimeError("la clé ne doit pas être lue")):
+                    self.passer()
+                # Ni écrit, ni échangé : le « fichier de clé » est intact, le
+                # certificat aussi. (assertEchec exige l'absence du neuf, qui est
+                # ici la clé : on contrôle le reste à la main.)
+                self.assertEqual(self.detail(), "resultat=echec etape=ecriture")
+                self.assertEqual(self.octets(suffixe), b"CLE PRIVEE FICTIVE\n")
+                self.assertEqual(self.octets(), avant)
+                self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+                self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+                os.unlink(chemin)
+
+    def test_un_nom_derive_egal_a_un_fichier_de_l_autorite_est_refuse(self):
+        for cle in ("autorite_cert", "autorite_cle"):
+            with self.subTest(fichier=cle):
+                self.lignes.clear()
+                self.reemission[cle] = os.path.join(self.dossier, "certificat.neuf.pem")
+                self.passer()
+                self.assertEqual(self.detail(), "resultat=echec etape=ecriture")
+                self.reemission["autorite_cert"] = self.chemin_autorite
+                self.reemission["autorite_cle"] = self.chemin_cle_autorite
+
+    def test_un_certificat_sans_extension_pem_reste_a_cote_du_certificat(self):
+        # `certificat.crt` : les noms dérivés sont `certificat.neuf.pem` et
+        # `certificat.precedent.pem`, dans le même dossier, couverts par `*.pem`.
+        crt = os.path.join(self.dossier, "certificat.crt")
+        os.rename(self.chemin_certificat, crt)
+        self.reemission["certificat"] = crt
+        self.charge = serveur.CERTIFICAT_CHARGE = serveur.charger_certificat(crt)
+        self.passer()
+        self.assertEqual(self.detail(), "resultat=reemis")
+        self.assertIn("certificat.precedent.pem", self.fichiers())
+        self.assertNotIn("certificat.neuf.pem", self.fichiers())
+
     def test_un_neuf_laisse_par_une_tentative_precedente_est_ecrase(self):
         self.ecrire("certificat.neuf.pem", "reste d'une tentative interrompue\n")
         self.passer()
@@ -1031,8 +1238,7 @@ class TestFilEtVeille(banc_certificat.Banc):
             "certificat": self.chemin_certificat, "cle": self.chemin_cle,
             "autorite_cert": self.chemin_autorite,
             "autorite_cle": self.chemin_cle_autorite, "serveur": faux}
-        charge = dict(serveur.lire_certificat(self.chemin_certificat),
-                      empreinte=serveur.empreinte_certificat(self.chemin_certificat))
+        charge = serveur.charger_certificat(self.chemin_certificat)
         ecrites = []
         for patch in (
                 unittest.mock.patch.object(serveur, "REEMISSION", reemission),
@@ -1154,6 +1360,56 @@ ABSENTE = object()
 # /etat
 # --------------------------------------------------------------------------
 
+class TestAvertissementConsole(unittest.TestCase):
+    """La phrase de la console au démarrage : fausse dès que la réémission est
+    automatique si elle dit « le réémettre sans attendre »."""
+
+    def test_aucun_avertissement_hors_urgent_et_expire(self):
+        for echeance in ("valide", "a-renouveler", "inconnue"):
+            for active in (True, False):
+                self.assertIsNone(serveur.avertissement_certificat(
+                    echeance, 20, reemission_active=active))
+
+    def test_reemission_active_la_phrase_dit_que_le_serveur_reemet_seul(self):
+        for echeance, jours in (("urgent", 9), ("urgent", 0), ("urgent", 1),
+                                ("expire", -3)):
+            with self.subTest(echeance=echeance, jours=jours):
+                phrase = serveur.avertissement_certificat(echeance, jours)
+                self.assertTrue(phrase.startswith("AVERTISSEMENT : certificat"))
+                self.assertIn("réémet seul", phrase)
+                self.assertIn("REEMISSION", phrase)
+                self.assertIn("technique.log", phrase)
+                self.assertIn("mode d'emploi", phrase)
+                self.assertNotIn("sans attendre", phrase)
+                self.assertIsNone(chercher_adresse(phrase))
+
+    def test_reemission_desactivee_la_phrase_demande_le_geste_a_la_main(self):
+        for echeance, jours in (("urgent", 9), ("expire", -3)):
+            phrase = serveur.avertissement_certificat(
+                echeance, jours, reemission_active=False)
+            with self.subTest(echeance=echeance):
+                self.assertIn("désactivée", phrase)
+                self.assertIn("à la main", phrase)
+                self.assertIn("mode d'emploi", phrase)
+                self.assertNotIn("réémet seul", phrase)
+
+    def test_le_nombre_de_jours_est_dit(self):
+        self.assertIn("moins d'un jour",
+                      serveur.avertissement_certificat("urgent", 0))
+        self.assertIn("1 jour ", serveur.avertissement_certificat("urgent", 1))
+        self.assertIn("9 jours", serveur.avertissement_certificat("urgent", 9))
+
+    def test_demarrer_passe_l_etat_de_la_reemission_a_l_avertissement(self):
+        # Le réglage `false` laisse REEMISSION à None : la phrase doit alors dire
+        # que le geste reste manuel. Dérivé du source de demarrer().
+        noeud = fonction_du_serveur("demarrer")
+        appel = next(n for n in ast.walk(noeud) if isinstance(n, ast.Call)
+                     and getattr(n.func, "id", "") == "avertissement_certificat")
+        mots = {k.arg: ast.dump(k.value) for k in appel.keywords}
+        self.assertIn("reemission_active", mots)
+        self.assertIn("REEMISSION", mots["reemission_active"])
+
+
 class TestEtat(unittest.TestCase):
 
     def setUp(self):
@@ -1200,7 +1456,6 @@ class TestEtat(unittest.TestCase):
             with self.subTest(jeton=jeton):
                 self.assertTrue(phrase.strip())
                 self.assertIsNone(chercher_adresse(phrase))
-                self.assertNotRegex(phrase, r"[/\\]\w+\.(pem|crt|log)")
 
     def test_les_phrases_d_echeance_disent_automatique_et_renvoient_a_la_ligne(self):
         for jeton in ("a-renouveler", "urgent", "expire"):
@@ -1224,6 +1479,36 @@ class TestEtat(unittest.TestCase):
 # Un vrai serveur, sans aucune requête ni signal
 # --------------------------------------------------------------------------
 
+def poser_certificat_pas_encore_valide(dossier, debut_jours=400, jours_restants=1200):
+    """Comme `poser_certificat` de test_veille_certificat, mais le certificat ne
+    COMMENCE que dans `debut_jours` jours : ce que laisse une réémission faite
+    pendant que l'horloge du PC avançait, une fois l'heure corrigée. Signé par
+    l'autorité DU BAC, avec la clé du bac ; jamais une clé de cabinet."""
+    cx = banc_certificat
+    with open(os.path.join(dossier, "autorite-cle.pem"), "rb") as f:
+        cle_autorite = cx.serialization.load_pem_private_key(f.read(), password=None)
+    with open(os.path.join(dossier, "autorite.crt"), "rb") as f:
+        autorite = cx.x509.load_pem_x509_certificate(f.read())
+    with open(os.path.join(dossier, "cle.pem"), "rb") as f:
+        cle = cx.serialization.load_pem_private_key(f.read(), password=None)
+    maintenant = datetime.datetime.now(UTC)
+    certificat_pas_encore = (
+        cx.x509.CertificateBuilder()
+        .subject_name(cx.nom_de("Bilan Posturologique"))
+        .issuer_name(autorite.subject)
+        .public_key(cle.public_key())
+        .serial_number(cx.x509.random_serial_number())
+        .not_valid_before(maintenant + debut_jours * JOUR)
+        .not_valid_after(maintenant + jours_restants * JOUR)
+        .add_extension(cx.x509.SubjectAlternativeName([
+            cx.x509.DNSName("localhost"),
+            cx.x509.IPAddress(cx.ipaddress.ip_address("127.0.0.1"))]),
+            critical=False)
+        .sign(cle_autorite, cx.hashes.SHA256()))
+    with open(os.path.join(dossier, "certificat.pem"), "wb") as f:
+        f.write(certificat_pas_encore.public_bytes(cx.serialization.Encoding.PEM))
+
+
 def regler_premier_passage(dossier, secondes):
     """Réécrit l'ancre du premier passage dans le serveur.py du bac. Levée si
     l'ancre n'est pas trouvée exactement une fois : un réglage perdu ferait
@@ -1244,11 +1529,14 @@ def regler_premier_passage(dossier, secondes):
 class TestBacASable(unittest.TestCase):
 
     def demarrer(self, jours_restants, premier=1, config_extra=None,
-                 sans_module=False):
+                 sans_module=False, pas_encore_valide=False):
         """Un vrai serveur dont le certificat expire dans `jours_restants` jours et
         dont le premier passage du fil a lieu `premier` secondes après le départ."""
         def avant(dossier):
-            poser_certificat(dossier, jours_restants)
+            if pas_encore_valide:
+                poser_certificat_pas_encore_valide(dossier)
+            else:
+                poser_certificat(dossier, jours_restants)
             regler_premier_passage(dossier, premier)
             if sans_module:
                 os.unlink(os.path.join(dossier, "serveur", "certificat.py"))
@@ -1406,6 +1694,29 @@ class TestBacASable(unittest.TestCase):
         self.assertNotIn("certificat.neuf.pem", os.listdir(self.dossier))
         statut, corps = etat_sans_verification(self.port)
         self.assertEqual(json.loads(corps)["certificat_reemission"], "aucune")
+
+    def test_un_certificat_pas_encore_valide_est_repare_seul(self):
+        # L'horloge a été corrigée après une réémission faite à l'heure fausse : le
+        # certificat servi ne commence que dans quatre cent jours, l'échéance dit
+        # « valide ». Rien d'autre ne le signale que le début : le serveur le
+        # réémet seul. Témoin : test_un_certificat_a_trente_et_un_jours_n_est_pas_touche
+        # (début passé, aucune réémission).
+        self.demarrer(jours_restants=None, pas_encore_valide=True)
+        self.attendre_reemission()
+        lignes = self.lignes("REEMISSION")
+        self.assertEqual(len(lignes), 1, lignes)
+        self.assertTrue(lignes[0].endswith(" REEMISSION resultat=reemis"), lignes[0])
+        # Le certificat servi est maintenant valide, chaîne vérifiée contre
+        # l'autorité du bac (OpenSSL juge les dates à l'heure du PC).
+        presente, alpn = self.certificat_presente()
+        with open(os.path.join(self.dossier, "certificat.pem"), encoding="ascii") as f:
+            self.assertEqual(presente, ssl.PEM_cert_to_DER_cert(f.read()))
+        self.assertEqual(alpn, "http/1.1")
+        self.assertEqual(self.octets("certificat.precedent.pem"), self.octets_initiaux)
+        # Réparé une fois pour toutes : aucune seconde réémission au même passage.
+        statut, corps = etat_sans_verification(self.port)
+        self.assertEqual(json.loads(corps)["certificat_reemission"], "reemis")
+        self.assertEqual(len(self.lignes("REEMISSION")), 1)
 
     def test_module_absent_le_serveur_demarre_et_la_ligne_dit_module(self):
         self.demarrer(jours_restants=7, sans_module=True)

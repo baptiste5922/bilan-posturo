@@ -1811,6 +1811,44 @@ def lire_certificat(chemin):
     return {"expire_le": expire_le, "adresses": adresses}
 
 
+def lire_debut_certificat(chemin):
+    """Date de début de validité (UTC) du certificat, ou None (C3-T2b).
+
+    Totale comme `lire_certificat`, dont elle partage les lecteurs DER, mais
+    écrite à part : `lire_certificat` n'a jamais lu cette date, et la veille de
+    C3-T2a ne la regarde pas. Elle sert à un seul usage : savoir que le certificat
+    servi n'est « pas encore valide » (une réémission faite pendant que l'horloge
+    du PC avançait), pour le réémettre une fois l'heure corrigée.
+    """
+    try:
+        with open(chemin, encoding="ascii") as f:
+            pem = f.read()
+        der = ssl.PEM_cert_to_DER_cert(pem)
+        etiquette, debut, fin = _element_der(der, 0, len(der))
+        if etiquette != _DER_SEQUENCE:
+            return None
+        etiquette, debut, fin = _element_der(der, debut, fin)
+        if etiquette != _DER_SEQUENCE:
+            return None
+        champs = _enfants_der(der, debut, fin)
+        rang = 1 if champs[0][0] == _DER_VERSION else 0
+        etiquette, debut, fin = champs[rang + 3]
+        if etiquette != _DER_SEQUENCE:
+            return None
+        etiquette, debut, fin = _enfants_der(der, debut, fin)[0]
+        return _temps_der(etiquette, der[debut:fin])
+    except (OSError, ValueError, IndexError, ssl.SSLError):
+        return None
+
+
+def charger_certificat(chemin):
+    """Ce que le serveur sait du certificat qu'il SERT : la valeur de
+    CERTIFICAT_CHARGE. Une seule définition, pour le démarrage et pour la
+    réémission, de sorte que les deux ne puissent pas diverger."""
+    return dict(lire_certificat(chemin), valide_depuis=lire_debut_certificat(chemin),
+                empreinte=empreinte_certificat(chemin))
+
+
 def adresse_portee(adresse):
     """Vrai si cette adresse est portée par une interface de ce PC.
 
@@ -1935,21 +1973,32 @@ def veiller_certificat(maintenant=None, mono=time.monotonic):
             "CERTIFICAT", formater_detail_certificat(echeance, jours, adresse))
 
 
-def avertissement_certificat(echeance, jours):
+def avertissement_certificat(echeance, jours, reemission_active=True):
     """La phrase de la console pour un certificat « urgent » ou « expire », ou
-    None. Sans adresse : la console peut être photographiée."""
+    None. Sans adresse : la console peut être photographiée.
+
+    Avec la réémission automatique (C3-T2b), le serveur réémet seul, cinq minutes
+    après le démarrage : la phrase le dit, et renvoie à la ligne `REEMISSION` de
+    technique.log si cela ne se produit pas. Réglage à `false` : le geste reste
+    manuel, et la phrase le dit aussi.
+    """
     if echeance == "expire":
-        return ("AVERTISSEMENT : certificat expiré — le serveur répond, mais "
-                "chaque tablette affichera un avertissement de sécurité. Le "
-                "réémettre sans attendre (mode d'emploi, « Le certificat "
-                "serveur expire »).")
-    if echeance == "urgent":
+        debut = ("AVERTISSEMENT : certificat expiré — le serveur répond, mais "
+                 "chaque tablette affichera un avertissement de sécurité. ")
+    elif echeance == "urgent":
         reste = ("moins d'un jour" if jours == 0
                  else "{} jour{}".format(jours, "s" if jours > 1 else ""))
-        return ("AVERTISSEMENT : certificat expirant dans {} — le réémettre "
-                "sans attendre (mode d'emploi, « Le certificat serveur "
-                "expire »).".format(reste))
-    return None
+        debut = "AVERTISSEMENT : certificat expirant dans {} — ".format(reste)
+    else:
+        return None
+    if reemission_active:
+        return (debut + "le serveur le réémet seul dans les minutes qui suivent "
+                "(ligne REEMISSION de technique.log) ; si cela n'a pas eu lieu, "
+                "envoyer technique.log au support (mode d'emploi, « Le "
+                "certificat serveur expire »).")
+    return (debut + "la réémission automatique est désactivée : le réémettre à "
+            "la main sans attendre (mode d'emploi, « Le certificat serveur "
+            "expire »).")
 
 
 def dernieres_lignes_techniques():
@@ -2339,8 +2388,16 @@ def _ecrire_certificat_neuf(chemin, texte, modele):
     """Écrit le PEM du certificat neuf et le force sur le disque. Ce fichier ne
     contient QUE un certificat : aucune clé n'est jamais écrite. Le mode est
     recopié de l'ancien certificat."""
+    # Jamais à travers une entrée que ce code n'a pas créée : un résidu (fichier,
+    # ou lien vers une clé) est supprimé SANS être suivi (`unlink` ne suit pas un
+    # lien), puis le fichier est créé en exclusivité. Sans cela, `O_TRUNC` aurait
+    # tronqué la cible d'un lien, `cle.pem` par exemple.
+    try:
+        os.unlink(chemin)
+    except FileNotFoundError:
+        pass
     descripteur = os.open(
-        chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
+        chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
         0o600)
     with open(descripteur, "wb") as f:
         f.write(texte.encode("ascii"))
@@ -2388,7 +2445,16 @@ def _reemettre_certificat(reemission, charge, maintenant):
     # 2. L'échéance seule décide. Jamais verdict_adresse ni adresse_portee : un
     # changement d'adresse n'est pas une cause de réémission (D2).
     expire_le = charge.get("expire_le")
-    if echeance_certificat(expire_le, maintenant)[0] not in ECHEANCES_A_REEMETTRE:
+    echeance = echeance_certificat(expire_le, maintenant)[0]
+    # Second déclencheur : le certificat servi n'est PAS ENCORE VALIDE à l'heure
+    # du PC. C'est ce que laisse une réémission faite pendant que l'horloge était
+    # en avance, une fois l'heure corrigée : la tablette le refuse jusque-là, et
+    # l'échéance, elle, dit « valide ». Réémis avec l'heure corrigée, SAN inchangé.
+    valide_depuis = charge.get("valide_depuis")
+    pas_encore_valide = (
+        echeance != "inconnue" and isinstance(valide_depuis, datetime.datetime)
+        and valide_depuis > maintenant)
+    if echeance not in ECHEANCES_A_REEMETTRE and not pas_encore_valide:
         return False
     # 3. Une horloge qui a quitté l'expiration de plus d'un an n'est pas une date.
     if maintenant > expire_le + datetime.timedelta(days=JOURS_HORLOGE_INVRAISEMBLABLE):
@@ -2408,6 +2474,16 @@ def _reemettre_certificat(reemission, charge, maintenant):
     # réémission reprendrait l'ancien SAN.
     if empreinte_certificat(chemin) != charge.get("empreinte"):
         raise _EchecReemission("fichier-change")
+    # Les deux noms que la réémission écrit ne doivent être aucun fichier de clé ni
+    # d'autorité : un `certificat` configuré qui les ferait coïncider écraserait
+    # une clé. Refusé avant toute lecture de la clé de l'autorité.
+    base = os.path.splitext(chemin)[0]
+    neuf = base + ".neuf.pem"
+    precedent = base + ".precedent.pem"
+    protegees = {os.path.normcase(os.path.abspath(p)) for p in (
+        cle, autorite_cert, reemission["autorite_cle"])}
+    if {os.path.normcase(os.path.abspath(p)) for p in (neuf, precedent)} & protegees:
+        raise _EchecReemission("ecriture")
     # 6. Lecture, puis signature : la clé de l'autorité n'existe qu'entre ces
     # deux lignes et le `del`.
     der_ancien = _lire_pem(chemin, "CERTIFICATE", "lecture", bibliotheque)
@@ -2422,9 +2498,6 @@ def _reemettre_certificat(reemission, charge, maintenant):
     except Exception as refus:
         raise _EchecReemission(_etape_de(refus))
 
-    base = os.path.splitext(chemin)[0]
-    neuf = base + ".neuf.pem"
-    precedent = base + ".precedent.pem"
     bascule = False
     try:
         # 7. Le certificat neuf sur le disque, à côté de l'ancien.
@@ -2469,8 +2542,7 @@ def _reemettre_certificat(reemission, charge, maintenant):
     reemission["serveur"].contexte_tls = contexte
     # Réaffecté d'un bloc, jamais muté en place : la veille et /etat lisent ce
     # dictionnaire une fois, sans verrou.
-    CERTIFICAT_CHARGE = dict(
-        lire_certificat(chemin), empreinte=empreinte_certificat(chemin))
+    CERTIFICAT_CHARGE = charger_certificat(chemin)
     return True
 
 
@@ -3764,9 +3836,9 @@ def demarrer():
             "serveur": serveur}
     _, arret_purge = demarrer_purge_periodique()
 
-    empreinte = empreinte_certificat(certificat)
     global CERTIFICAT_CHARGE
-    CERTIFICAT_CHARGE = dict(lire_certificat(certificat), empreinte=empreinte)
+    CERTIFICAT_CHARGE = charger_certificat(certificat)
+    empreinte = CERTIFICAT_CHARGE["empreinte"]
     journaliser_technique("DEMARRAGE", "version={} port={} certificat={} {}".format(
         VERSION_EN_COURS, config["port"], empreinte, verdict_certificat(empreinte)))
     # La veille écrit sa première ligne ici, avant serve_forever(), et ne peut
@@ -3775,7 +3847,8 @@ def demarrer():
     veiller_certificat()
     avertissement = avertissement_certificat(*echeance_certificat(
         CERTIFICAT_CHARGE.get("expire_le"),
-        datetime.datetime.now(datetime.timezone.utc)))
+        datetime.datetime.now(datetime.timezone.utc)),
+        reemission_active=REEMISSION is not None)
     if avertissement:
         print("\n" + avertissement)
     if motif_logo:
