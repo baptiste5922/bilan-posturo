@@ -76,8 +76,8 @@ Ce que fait la commande, dans l'ordre :
    report laisse intacte celle qui permet de revenir de la version installée.
 4. **Arrêt concerté** : le client *demande* au serveur de s'arrêter, et c'est le
    serveur qui décide. Il refuse pendant un dépôt, et tant qu'une requête (hors
-   sonde de santé) date de moins de `--calme-minutes`. Refus : code de sortie 3,
-   rien n'a changé, on recommence plus tard. Un dépôt qui ne progresse plus depuis
+   sonde de santé et relevé horaire de la licence) date de moins de
+   `--calme-minutes`. Refus : code de sortie 3, rien n'a changé, on recommence plus tard. Un dépôt qui ne progresse plus depuis
    deux minutes (tablette éteinte en pleine émission) ne compte plus comme « en
    cours » ; un dépôt lent mais qui avance, si. **Dès que le serveur a accepté**,
    il quitte (code 0) et la tâche ne le relance pas : quoi qu'il arrive ensuite, le

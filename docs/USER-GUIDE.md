@@ -95,6 +95,32 @@ count. **Réessayer maintenant** forces an attempt straight away.
 > form is loaded again. At the end of the day, leave the page open until the
 > banner disappears.
 
+> **A "subscription" frame at the top of the page** (subscribed practices only). It
+> only appears when the practice's subscription is ending or the licence needs
+> checking; it is never in the PDF.
+>
+> - **"L'abonnement de ce poste a pris fin le … L'export des bilans reste possible
+>   jusqu'au … (N jours)."** ("This workstation's subscription ended on … Exporting
+>   assessments remains possible until … (N days).") — the subscription is over, but
+>   nothing changes during the stated period: export as usual, and tell support so
+>   it can be renewed.
+> - **"… L'export des nouveaux bilans est suspendu (dernier jour d'export : …). Vos
+>   bilans déjà produits ne sont pas touchés."** ("Exporting new assessments is
+>   suspended (last export day: …). Your assessments already produced are not
+>   affected.") — the period has passed: what you typed, the draft and the
+>   assessments already produced or waiting to be sent are untouched, but a **new**
+>   PDF cannot be made until the renewal. A red message says so when the button is
+>   tapped, with "Votre saisie est conservée" ("Your entry is kept"). Tell support:
+>   a new licence is put in place in two minutes, with nothing lost.
+> - **"La licence de ce poste est à vérifier. L'export reste possible."** ("This
+>   workstation's licence needs checking. Exporting remains possible.") — a file is
+>   missing or unreadable, or the tablet's clock and the PC's disagree: check the
+>   tablet's clock, and tell support. Nothing is refused.
+>
+> **Your assessments are never touched by the subscription**: those already produced
+> are on the PC and on the tablet, those waiting are sent on their own, and the entry
+> in progress stays in the draft.
+
 ---
 
 ## 4. At the end of the day — file the assessments
@@ -475,6 +501,16 @@ It tells, line by line:
   carries `localhost`, or it could not be read);
 - **Practice identity** — "not filled in" means assessment export is refused:
   run `python serveur/serveur.py --config`;
+- **Licence** — "inactive" for a practice without a managed subscription (the pilot
+  practice: nothing is active); otherwise the mode (`avertir` or `exiger`) then the
+  state: "valide jusqu'au …" (valid until), "en grâce" (in grace, with the last export
+  day), "expirée", "aucune licence trouvée" (no licence found) or "licence illisible
+  ou refusée" (unreadable or refused; the reason, in one word, is in `technique.log`,
+  `LICENCE` line). In every case except "expirée" in `exiger` mode, exporting remains
+  possible. If the mode shows "inactive" while the practice should have a managed
+  subscription, check the spelling of the `licence_mode` setting
+  (`docs/configuration.md`, section 9, French). The publisher's sheet is
+  `docs/cle-licence.md` (French);
 - **Update** ("Mise à jour") — where the last server update stands
   (`docs/mise-a-jour.md`, French): "no update recorded" until the update task has
   ever run (a fresh PC, until its first pass three minutes after startup); then
@@ -507,6 +543,9 @@ served" with them).
 - `autorite-cle.pem` — allows forging trusted certificates
 - `cle.pem` — the server key
 - `config.json` — holds the password digest
+- `licence-abonnement.json` — the subscription licence: it names the practice
+  (`cabinet-NN`). Not a secret, but never in a repository. Carry it over, with
+  `config.json`, when the PC is replaced
 
 To be excluded from any Git repository.
 

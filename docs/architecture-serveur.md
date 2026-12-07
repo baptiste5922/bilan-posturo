@@ -113,8 +113,9 @@ certificat** (`veiller_certificat`, événement `CERTIFICAT`), et depuis C3-T2b 
 **séparés**, dans l'ordre entretien, réémission, veille — de sorte qu'aucun ne
 peut empêcher les autres, et que la veille du même passage voie le certificat
 neuf. Depuis C8-T1a, un **quatrième** `try`, après la veille du certificat, porte
-la veille de la licence (`veiller_licence`, événement `LICENCE`). Le premier tour du fil a lieu à `PREMIER_PASSAGE_SECONDES`
-(5 min) et non à 6 h (paramètre `premier_delai`). Pas de fil de plus
+la veille de la licence (`veiller_licence`, événement `LICENCE`). Le premier tour
+du fil a lieu à `PREMIER_PASSAGE_SECONDES` (5 min) et non à 6 h (paramètre
+`premier_delai`). Pas de fil de plus
 (chaque fil a coûté cher sous Windows, C7-T5). Son état — dernier état écrit et
 instant monotone de l'écriture — vit dans `_VEILLE_CERTIFICAT`, sous son propre
 verrou : la ligne est écrite au démarrage, puis quand l'état change, ou toutes
@@ -213,7 +214,7 @@ rendent le fichier difficile à couper.
 | `DEMARRE_MONOTONIC` | Démarrage | Arrêt concerté |
 | `DERNIER_DEPOT` | Serveur (`traiter_post`) | Page d'état |
 | `DEPOTS_EN_COURS` | Arrêt concerté (`entrer_depot`/`sortir_depot`, appelés par `do_POST`) | Arrêt concerté |
-| `DERNIERE_ACTIVITE` | Arrêt concerté (`marquer_activite`, appelée par les routes) | Arrêt concerté |
+| `DERNIERE_ACTIVITE` | Arrêt concerté (`marquer_activite`, appelée par les routes, sauf `/sante` et `/licence` que la tablette interroge en fond) | Arrêt concerté |
 | `CERTIFICAT_CHARGE` | Démarrage, puis la réémission (réaffecté d'un bloc) | Page d'état, veille du certificat, réémission (fil périodique) |
 | `REEMISSION` | Démarrage (seulement si `reemission_automatique` vaut `true`) | Réémission du certificat (fil périodique) |
 | `RESULTAT_REEMISSION` | Démarrage (`desactivee` si le réglage est à `false`), puis la réémission du certificat (fil périodique) | Page d'état |
@@ -225,7 +226,7 @@ rendent le fichier difficile à couper.
 | `ECHECS_AUTH` | Serveur (`noter_echec_authentification`, `reinitialiser_echecs_authentification`, appelées par `authentifie`) | Serveur (mêmes fonctions) |
 | `DERNIER_ECHEC_AUTH` | Serveur (mêmes fonctions) | Serveur (oubli après la fenêtre) |
 
-Lecture de ce tableau : **« Démarrage » écrit, « Page d'état » lit.** Huit des
+Lecture de ce tableau : **« Démarrage » écrit, « Page d'état » lit.** Sept des
 seize globales relient ces deux sections, qui sont aux deux extrémités du
 fichier. Et trois relient « Serveur » à « Arrêt concerté ». La réémission en
 ajoute une troisième paire : « Démarrage » pose `REEMISSION`, la section

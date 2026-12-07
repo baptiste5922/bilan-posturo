@@ -167,6 +167,7 @@ exist for SYSTEM.
 | `page_etat` | `true` by default; `false` switches off the authenticated diagnostic page `GET /etat`, which then answers as if it did not exist. Only `true` enables it. The page is read-only (version, start time, last delivery, free disk, certificate expiry and renewal status, practice identity, state of the last software update, last lines of `technique.log`) and shows no address or file name; details in `docs/Mode_emploi.md`, "La page d'état" |
 | `reemission_automatique` | `true` by default; `false` stops the server from reissuing its own certificate as it nears expiry (and from ever opening the authority's key); the status page then reads `desactivee` and points to the manual reissue. Only `true` enables it. The new certificate keeps the same key, authority and addresses, is checked by TLS against `autorite.crt` before it is served, and the old one is kept as `certificat.precedent.pem`; details in `docs/Mode_emploi.md`, "Le certificat serveur expire" |
 | `conservation_journaux_mois` | Retention of both logs, in months of 30 days: an integer from 1 to 120, `6` by default (anything else falls back to 6). Each log is archived past 5 MB or one month; an archive is deleted once its first line is older than this minus one day; checked at startup, at each rotation, at most once a day on write, and every six hours while the server runs |
+| `licence_mode` | `inactive` by default, and for any other value (a typo never refuses an export). `avertir` shows banners about the subscription but never refuses; `exiger` also refuses to produce a **new** assessment once the licence has been expired for more than 30 days, on both the PC's and the tablet's clocks. Read at startup; the licence file `licence-abonnement.json` is re-read on each request. Details: `docs/configuration.md`, section 9; publisher's sheet: `docs/cle-licence.md` (French) |
 | `mise_a_jour` | Block read by `serveur/maj.py` only; the server ignores it. `client`: `cabinet-NN`, the client this PC belongs to (required to apply a package; a package signed for another client is refused). `adresse`: the HTTPS address of the update package, ending in `.zip` — absent or `""` means **update disabled, no connection ever made**. `plage`: `"HH:MM-HH:MM"`, default `"20:00-07:00"`, the hours in which an update may be applied. `calme_minutes`: 1 to 240, default `30`, minutes without any request the server must have seen. `au_demarrage`: `true` by default, allows an update outside the range just after the system started (see the caveat on Windows Fast Startup in `docs/mise-a-jour.md`). `proxy`: `""` or `http://host:port`, the only proxy ever used (the environment is never read). A wrong value is never replaced by its default: nothing is applied. Details in `docs/configuration.md`, section 8, and `docs/mise-a-jour.md` (French) |
 | `cabinet` | Practice identity (name, address, email, phone, logo path, file-naming template), set by `--config`, served by `GET /cabinet` (authenticated). The logo path is checked once at startup: only `images/cabinet/<name>.png|jpg` or the default `images/favicon.jpeg`; a refused logo means no logo, never a broken export. Details: `docs/configuration.md` |
 
@@ -219,6 +220,17 @@ could not do. It discloses nothing beyond the open port, which already answers
 401 to anyone who asks — no version, no paths, no counts — and is not written
 to the log.
 
+**Licence route** — `GET /licence` is **authenticated** like every route but
+`/sante`. It answers four keys only (`mode`, `etat`, `fin`, `limite_export`):
+no client name, no reason, no path. The server never refuses a delivery because
+of the licence; only the tablet can refuse to produce a *new* assessment, and
+only in `exiger` mode when both clocks agree the licence is past its 30-day
+grace. The licence is a signed file, `licence-abonnement.json` (never committed),
+checked with the Ed25519 verifier already used for update packages and with a
+key list kept separate from the update one; setting `licence_mode`:
+see the configuration table above, `docs/configuration.md` section 9 and
+`docs/cle-licence.md` (French).
+
 **Headers** — `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 no-referrer`, `Cache-Control: no-store`, `X-Frame-Options: DENY`. The `Server`
 header is a plain `bilan-posturo`, with no Python version.
@@ -233,7 +245,7 @@ starts its export from an inline `onclick`: it gets a navigation-only policy
 (`object-src`, `base-uri`, `form-action`, `frame-ancestors`), so that a faulty
 form policy can never take the backup down with it. The `/etat` page keeps
 `style-src 'unsafe-inline'` under `default-src 'none'`: no script can run
-there. Everything else — `/sante`, `/cabinet`, `/depot`, 401 and error
+there. Everything else — `/sante`, `/cabinet`, `/licence`, `/depot`, 401 and error
 responses — gets `default-src 'none'`. No `report-uri`: nothing is sent
 anywhere.
 
@@ -264,6 +276,7 @@ config.json          password digest
 *.pem                server and authority private keys
 autorite.crt         local authority certificate
 journal.log*         IP addresses, timestamps (and its rotated archives)
+licence-abonnement.json  a practice's subscription licence (it names the client); a CI check refuses it in a tracked file
 technique.log*       installation fingerprint, no IP and no patient name — still kept out of the repo
 bilans/              health data
 Bilan_entrants/

@@ -219,3 +219,56 @@ Mutations, mêmes conditions que plus haut (clone sans `origin`, témoins avant/
 - **Retour arrière, fiche de l'éditeur :** `docs/cle-licence.md` §7 cite maintenant l'effacement ou le
   renommage de `licence-abonnement.json` (état `absente`, export libre, sans relance) comme geste le
   plus rapide ; `FicheDeLaCleDeLicence` reste verte.
+
+
+## Revue 1 : `/licence` n'est pas une activité, et d'autres corrections
+
+**Importants.**
+- *Constat 2 de la revue (arrêt concerté).* `noter_activite` n'exemptait que `/sante` ; la page relit `/licence`
+  chaque heure même en `inactive`, ce qui aurait repoussé indéfiniment le calme d'une mise à jour (`calme_minutes` ≥ 60).
+  `/licence` est exemptée comme `/sante`. Tests : `test_la_releve_horaire_de_la_licence_ne_compte_pas` (suit le patron
+  de `test_la_sonde_de_sante_ne_compte_pas` : `/licence`, avec requête ou fragment, ne note rien ; `/licences`, `/licence/`,
+  `/Licence`, `/cabinet`, `/etat` notent) et `test_une_requete_licence_servie_ne_repousse_pas_le_calme` (`do_GET` réel,
+  route réellement servie, corps lu : une exemption faite seulement dans `noter_activite` ne suffirait pas).
+- *Constat 1 (versionner la liste de clés de licence).* `test_a_la_main_le_nom_du_fichier_est_une_constante_unique`
+  exigeait l'absence de `serveur/cles_licence.json`, alors que la fiche (§4) demande de le versionner. Assertion retirée.
+  **Éprouvé dans un clone sans `origin` où une `serveur/cles_licence.json` valide est commitée** : (a) l'ancienne
+  assertion devient rouge (`True is not false : aucune clé de licence n'est versionnée`), la nouvelle verte ; (b) les
+  modules `test_licence_abonnement`, `test_signer_paquet`, `test_paquet_signe`, `test_maj`, `test_scripts_installation`,
+  `test_suites_node` : OK en normal et sous `-O` (487 tests) ; (c) `SeparationDesClesVersionnees` verte, et cette fois
+  **sur un fichier réellement versionné**. L'épreuve a trouvé un second défaut, dans mes propres tests : le paquet
+  réel porte alors déjà `serveur/cles_licence.json`, et trois tests `a16` en ajoutaient un second de même nom, que
+  l'outil concatène (« Extra data »). Ils retirent désormais l'entrée existante avant d'ajouter la leur
+  (`SANS_LISTE_DE_LICENCE`). La suite complète a aussi été jouée dans ce clone, liste versionnée (voir le compte rendu).
+
+Mutations de la revue (mêmes conditions : clone sans `origin`, témoins avant/après rc=0, normal et `-O`, restauration comparée) :
+
+| Id | Mutation | Tests rouges (normal et `-O`, identiques) | rc | Restauration |
+|---|---|---|---|---|
+| E1 | `noter_activite` n'exempte plus `/licence` (`!= "/sante"`) | `CompteursDeDepots.test_la_releve_horaire_de_la_licence_ne_compte_pas`<br>`CompteursDeDepots.test_une_requete_licence_servie_ne_repousse_pas_le_calme` | 1 | OK 31e987629e4a témoins avant rc=0/0, après rc=0 |
+| E2 | `noter_activite` exempte par préfixe (`startswith(("/sante", "/licence"))`) | `CompteursDeDepots.test_la_releve_horaire_de_la_licence_ne_compte_pas`<br>`CompteursDeDepots.test_la_sonde_de_sante_ne_compte_pas` | 1 | OK 31e987629e4a témoins avant rc=0/0, après rc=0 |
+| E3 | `repondre_licence` note elle-même l'activité (`marquer_activite()`) | `CompteursDeDepots.test_une_requete_licence_servie_ne_repousse_pas_le_calme` | 1 | OK 31e987629e4a témoins avant rc=0/0, après rc=0 |
+| E4 | bandeau de suspension : retour à « suspendu depuis le <limite> » | `node tests/test_licence_navigateur.js` : assertion sur le texte de `BANDEAU_SUSPENDU` (étape qui suit N1, soit N2) | 1 | OK 50bded55cb0d témoins avant rc=0/0, après rc=0 |
+
+- E3 n'est tuée que par le test de bout en bout : le test unitaire de `noter_activite` seul la laisserait vivre.
+- E4 n'est pas un test de texte copié du code : la constante `BANDEAU_SUSPENDU` du test porte la phrase du contrat corrigé.
+
+**Mineurs.**
+- *`IntegrationDepotJamaisRefuse` : « Address already in use ».* Chaque bac est arrêté (`try/finally`, `bac.arreter()`)
+  avant le suivant, comme le fait `test_i4_i2_chaque_etat_au_demarrage`. `port_libre()` (helper partagé de
+  `test_integration.py`, non modifié) lie le port 0 puis le **rend** : entre ce rendu et le `bind` du serveur, ce port peut
+  être pris, notamment comme port source d'une connexion sortante d'un autre serveur du même processus. Le risque ne
+  disparaît donc pas, il rétrécit ; ni nouvelle tentative ni tolérance n'ont été ajoutées. Un test qui ne peut pas être
+  éprouvé par mutation (flaky d'ordonnancement) : trois exécutions isolées vertes, la suite complète à relire en CI.
+- *Texte de suspension.* « suspendu depuis le <limite> » avançait la suspension d'un jour : `<limite>` est le dernier jour
+  d'export. Texte livré : « … est suspendu (dernier jour d'export : <limite>). Vos bilans déjà produits ne sont pas
+  touchés. Prévenez le support. » Mis à jour : `script.js`, `test_licence_navigateur.js`, `Mode_emploi.md`, `USER-GUIDE.md`,
+  écart noté en tête de `docs/contrats/C8-T1.md`.
+- *Commentaire du test N7* : il annonçait « laisse exporter » alors que le test constate le refus ; corrigé.
+- *`docs/architecture-serveur.md`* : « huit » → « sept » globales reliant Démarrage et Page d'état (seule `LICENCE_MODE`
+  s'ajoute ; `LICENCE_CLIENT` n'est lue que par la section Licence) ; même correction dans la docstring de `serveur.py` ;
+  paragraphe sur les `try` rewrappé ; l'exemption de `/licence` y est décrite (ligne `DERNIERE_ACTIVITE`), ainsi que dans
+  `docs/mise-a-jour.md`.
+- *README et guide anglais.* `README.md` : clé `licence_mode`, route authentifiée `GET /licence`, `licence-abonnement.json`
+  dans les fichiers à ne jamais versionner, CSP de `/licence`. `docs/USER-GUIDE.md` (traduction de `Mode_emploi.md`) :
+  le cadre « abonnement », la ligne « Licence » de la page d'état et le fichier à ne pas partager.

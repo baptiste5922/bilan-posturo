@@ -131,6 +131,12 @@ def reconditionner(entree, sortie, remplacer=None, supprimer=(), ajouter=None):
             cible.writestr(info, donnees)
 
 
+# Le paquet réel porte déjà serveur/cles_licence.json dès que l'éditeur la versionne
+# (docs/cle-licence.md §4) : un test qui en ajoute une autre la retire d'abord, sans quoi
+# l'archive aurait deux entrées de même nom, que l'outil concatène.
+SANS_LISTE_DE_LICENCE = ("serveur/cles_licence.json",)
+
+
 class PaquetSigne(unittest.TestCase):
     """Un vrai paquet, signé une fois pour toutes les tests de la classe."""
 
@@ -525,7 +531,7 @@ class PaquetSigne(unittest.TestCase):
     def test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_paquet(self):
         # D-L3 vu de la signature : la liste fait foi, pas le nom du fichier de clé. Ici
         # la clé s'appelle « publication-… », mais sa publique est une clé de licence.
-        archive = self._variante("licence-dans-le-paquet", ajouter={
+        archive = self._variante("licence-dans-le-paquet", supprimer=SANS_LISTE_DE_LICENCE, ajouter={
             self._racine_de_l_archive() + "/serveur/cles_licence.json":
                 self.liste["json"].encode("utf-8")})
         resultat = self.signer(archive, self.liste["cle"])
@@ -547,7 +553,7 @@ class PaquetSigne(unittest.TestCase):
         self._aucun_fichier_de_signature(archive)
 
     def test_a16_une_liste_de_licence_illisible_ne_signe_rien(self):
-        archive = self._variante("licence-illisible", ajouter={
+        archive = self._variante("licence-illisible", supprimer=SANS_LISTE_DE_LICENCE, ajouter={
             self._racine_de_l_archive() + "/serveur/cles_licence.json": b"{pas du json"})
         resultat = self.signer(archive, self.liste["cle"])
         self.assertEqual(resultat.returncode, 1)
@@ -556,7 +562,7 @@ class PaquetSigne(unittest.TestCase):
 
     def test_a16_contre_epreuve_une_autre_cle_de_licence_laisse_signer(self):
         # Le refus ci-dessus est bien celui de la clé, non celui de la présence du fichier.
-        archive = self._variante("licence-distincte", ajouter={
+        archive = self._variante("licence-distincte", supprimer=SANS_LISTE_DE_LICENCE, ajouter={
             self._racine_de_l_archive() + "/serveur/cles_licence.json":
                 self.autre["json"].encode("utf-8")})
         resultat = self.signer(archive, self.liste["cle"])

@@ -106,8 +106,8 @@ tentative sans attendre.
 >   jusqu'au … (N jours). »** — l'abonnement est terminé, mais rien ne change pendant
 >   le délai indiqué : exporter comme d'habitude, et prévenir le support pour le
 >   renouveler.
-> - **« … L'export des nouveaux bilans est suspendu depuis le … Vos bilans déjà
->   produits ne sont pas touchés. »** — le délai est passé : la saisie, le brouillon et
+> - **« … L'export des nouveaux bilans est suspendu (dernier jour d'export : …). Vos
+>   bilans déjà produits ne sont pas touchés. »** — le délai est passé : la saisie, le brouillon et
 >   les bilans déjà produits ou en attente d'envoi ne sont pas touchés, mais un
 >   **nouveau** PDF ne peut plus être fabriqué avant le renouvellement. Un message
 >   rouge le dit au toucher du bouton, avec « Votre saisie est conservée ». Prévenir le
