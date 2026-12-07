@@ -1394,5 +1394,52 @@ class FicheDeLaClePublication(unittest.TestCase):
         self.assertNotIn("PRIVATE KEY", self.fiche)
 
 
+class FicheDeLaCleDeLicence(unittest.TestCase):
+    """C8-T1a : la fiche existe, ses huit sections aussi, et ses commandes sont réelles."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fiche = (RACINE / "docs" / "cle-licence.md").read_text(encoding="utf-8")
+
+    def test_les_huit_sections(self):
+        titres = re.findall(r"^## (\d+)\. (.+)$", self.fiche, re.MULTILINE)
+        self.assertEqual([n for n, _ in titres], [str(i) for i in range(1, 9)])
+
+    def test_chaque_commande_et_option_citee_existe_dans_l_aide(self):
+        aide_generale = lancer(SCRIPT, "--help").stdout
+        aides = {}
+        commandes = re.findall(
+            r"signer-paquet\.py ((?:generer-cle|emettre-licence|verifier-licence)[^\n`]*)",
+            self.fiche)
+        self.assertGreaterEqual(len(commandes), 3)
+        vues = set()
+        for ligne in commandes:
+            sous = ligne.split()[0]
+            vues.add(sous)
+            self.assertIn(sous, aide_generale)
+            if sous not in aides:
+                aides[sous] = lancer(SCRIPT, sous, "--help").stdout
+            for option in re.findall(r"--[a-z][a-z-]*", ligne):
+                with self.subTest(commande=sous, option=option):
+                    self.assertIn(option, aides[sous])
+        self.assertEqual(vues, {"generer-cle", "emettre-licence", "verifier-licence"})
+
+    def test_la_fiche_ne_nomme_aucun_secret_reel(self):
+        self.assertNotRegex(self.fiche, r"[0-9a-f]{64}")
+        self.assertNotIn("PRIVATE KEY", self.fiche)
+
+    def test_le_nom_du_fichier_et_des_cles_sont_ceux_du_code(self):
+        # Dérivés des constantes, jamais recopiés : une fiche qui nomme un autre
+        # fichier que celui que le serveur lit serait une licence posée pour rien.
+        sys.path.insert(0, str(RACINE / "serveur"))
+        try:
+            import licence
+        finally:
+            sys.path.pop(0)
+        self.assertIn(licence.NOM_FICHIER_LICENCE, self.fiche)
+        self.assertIn(licence.CHEMIN_CLES_LICENCE, self.fiche)
+        self.assertIn("licence_mode", self.fiche)
+
+
 if __name__ == "__main__":
     unittest.main()
