@@ -132,6 +132,9 @@ function charger(reglages) {
 
     const elements = {};
     const body = creerBody();
+    // Un contenu déjà présent : sans lui, « premier enfant de <body> » serait vrai de
+    // n'importe quel ajout (le bandeau serait seul), et la garde ne mordrait pas.
+    body.appendChild(creerElement("contenu-existant", "main"));
     const element = (id) => {
         // Le bandeau n'existe que s'il a été inséré dans <body> : jamais fabriqué
         // à la volée, sans quoi « aucun élément ajouté » ne se verrait pas.
