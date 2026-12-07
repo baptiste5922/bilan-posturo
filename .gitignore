@@ -45,6 +45,11 @@ __pycache__/
 # toute adresse de cette forme dans ce que le dépôt versionne.
 adresse-publication.json
 
+# La licence d'abonnement d'un cabinet (C8-T1a) : elle nomme son client
+# (`cabinet-NN`) et se pose à la racine du PC par l'éditeur, jamais dans le dépôt.
+# La CI la refuse aussi, au cas où l'on forcerait l'ajout.
+licence-abonnement.json
+
 # Clés privées de l'éditeur : signature des mises à jour (C5) et des
 # licences (C8). Elles ne vivent jamais dans le dépôt ; la CI refuse aussi
 # ces motifs s'ils étaient forcés dans l'index.

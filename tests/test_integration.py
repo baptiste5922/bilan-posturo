@@ -38,9 +38,11 @@ import serveur
 # bac à sable qui ne les copierait pas verrait le serveur mourir à l'import.
 # Depuis C3-T2b s'y ajoute certificat.py, importé paresseusement par la
 # réémission : sans lui le serveur démarre, mais la réémission échoue à l'étape
-# « module » (un test le fait exprès). Les bacs copient TOUT le tuple.
+# « module » (un test le fait exprès). Depuis C8-T1a s'y ajoute licence.py,
+# importé en tête de serveur.py comme paquet_signe : sans lui, le serveur ne démarre
+# plus. Les bacs copient TOUT le tuple.
 MODULES_VOISINS = ("serveur/paquet_signe.py", "serveur/signature_ed25519.py",
-                   "serveur/certificat.py")
+                   "serveur/certificat.py", "serveur/licence.py")
 
 UTILISATEUR = "cabinét"          # accentué : couvre la régression compare_digest
 MOT_DE_PASSE = "motdepasse123"

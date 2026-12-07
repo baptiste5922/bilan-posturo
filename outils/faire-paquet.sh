@@ -140,12 +140,15 @@ rm -rf "$PAQUET"
 # Depuis C3-T2b, serveur/certificat.py y figure aussi : sans lui, le serveur démarre
 # (il l'importe seulement au moment de réémettre) mais le certificat n'est plus
 # renouvelé seul, et le cabinet retrouve la séance de réémission tous les 27 mois.
+# Depuis C8-T1, serveur/licence.py y figure aussi : serveur.py l'importe en tête de
+# fichier, et sans lui le serveur ne démarre plus du tout.
 for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
                    "$PAQUET/formulaire/index.html" "$PAQUET/formulaire/index-v1.html" \
                    "$PAQUET/formulaire/moteur/rendu.js" "$PAQUET/formulaire/schema.json" \
                    "$PAQUET/formulaire/version.json" \
                    "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
-                   "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py"; do
+                   "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py" \
+                   "$PAQUET/serveur/licence.py"; do
     if ! unzip -l "$PAQUET.zip" "$obligatoire" > /dev/null 2>&1; then
         # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
         # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet

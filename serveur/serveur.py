@@ -93,6 +93,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 # d'état ni la demande d'arrêt ne lisent autrement que le client de mise à jour.
 import paquet_signe
 
+# La licence d'abonnement (C8-T1a) : lecture et état, sans réseau ni écriture. Le
+# serveur ne refuse jamais rien à cause d'elle ; il ne fait que la servir à la
+# tablette (GET /licence), qui décide seule de refuser un NOUVEL export.
+import licence
+
 # Le script vit dans serveur/ : la racine du projet est le dossier parent.
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(RACINE, "config.json")
@@ -168,6 +173,9 @@ EVENEMENTS_TECHNIQUES = frozenset({
     "DEMARRAGE", "ARRET", "TLS_REFUSE", "AUTH_REFUSEE",
     "REPONSE", "DEPOT", "ECHEC_ECRITURE", "ROTATION", "LOGO",
     "DEMARRAGE_REFUSE",
+    # Licence d'abonnement (C8-T1a) : un mode et un état, jetons fermés (voir
+    # detail_licence), jamais un client, une date ni un chemin.
+    "LICENCE",
     # Veille du certificat (C3-T2a) : échéance et adresse, sans adresse.
     "CERTIFICAT",
     # Réémission du certificat (C3-T2b) : un résultat et, en cas d'échec, une
@@ -197,8 +205,9 @@ if EVENEMENT_ROTATION not in EVENEMENTS_TECHNIQUES:
 # n'atteint le journal technique (décision D3). "cabinet" (C2-T1, décision
 # D5) permet de distinguer, à distance, « la tablette n'a jamais demandé
 # l'identité » de « elle l'a demandée et a reçu 401 ». "etat" (C4-T3) fait de
-# même pour la page de diagnostic.
-ROUTES_TECHNIQUES = frozenset({"depot", "sante", "formulaire", "cabinet", "etat", "autre"})
+# même pour la page de diagnostic, "licence" (C8-T1a) pour l'état de l'abonnement.
+ROUTES_TECHNIQUES = frozenset({
+    "depot", "sante", "formulaire", "cabinet", "etat", "licence", "autre"})
 
 # Caractères de contrôle échappés dans les journaux : C0, DEL et C1, la table
 # de CPython 3.12 sans la barre oblique inverse. Échappée, elle doublerait chaque
@@ -234,6 +243,9 @@ CLES_ETAT = (
     "certificat_adresse", "identite_cabinet",
     "maj_etape", "maj_resultat", "maj_code", "maj_le", "maj_version",
     "maj_controle_le",
+    # Licence d'abonnement (C8-T1a) : le mode lu au démarrage, l'état d'aujourd'hui
+    # et la date de fin (AAAA-MM-JJ), jamais le client ni le motif d'un refus.
+    "licence_mode", "licence_etat", "licence_fin",
     "journal_technique",
 )
 # Les seuls champs dont la valeur est un horodatage : les tests anti-adresse
@@ -411,6 +423,13 @@ REEMISSION = None
 # En mémoire seulement : « aucune » à chaque démarrage, « desactivee » si le réglage
 # est à `false` (posé par demarrer()). Lu par /etat.
 RESULTAT_REEMISSION = "aucune"
+# Licence d'abonnement (C8-T1a). Le mode et le client attendu se lisent UNE fois,
+# dans demarrer() : changer `licence_mode` demande une relance de la tâche, comme
+# `page_etat`. La licence, elle, se relit à chaque requête (cache sur les dates de
+# modification) : en poser une neuve ne demande rien (D-L13). « inactive » tant que
+# demarrer() n'a pas tourné : un test unitaire ne doit lire aucun fichier.
+LICENCE_MODE = "inactive"
+LICENCE_CLIENT = None
 
 # Ce que la demande d'arrêt concerté lit (C5-T2a) : un compte de dépôts en cours
 # et l'heure de la dernière requête qui n'est pas la sonde de santé. Sous un
@@ -542,6 +561,11 @@ CONFIG_DEFAUT = {
     # sans identifiants, 403 avec). Seul `true` l'active : une fonction
     # facultative échoue fermée.
     "page_etat": True,
+    # Licence d'abonnement (C8-T1a) : `licence_mode`, « inactive », « avertir » ou
+    # « exiger », est volontairement ABSENT de ces défauts. Il se lit dans
+    # demarrer() par licence.normaliser_mode : absent ou inconnu vaut « inactive »,
+    # et `--config` n'écrit rien de plus dans le config.json d'un cabinet. Voir
+    # docs/configuration.md, §9.
     # Réémission automatique du certificat serveur (C3-T2b). Retour arrière
     # niveau 1 : à false, le serveur ne lit plus jamais la clé de l'autorité et ne
     # touche plus au certificat ; la veille de C3-T2a alerte toujours. Seul `true`
@@ -1258,12 +1282,13 @@ def boucle_purge_periodique(arret, attente=PURGE_PERIODIQUE_SECONDES,
     retrouvera à l'écriture suivante, qui repasse par les mêmes fonctions.
 
     La veille du certificat (C3-T2a) et la réémission (C3-T2b) se greffent sur
-    ce fil plutôt que d'en ouvrir un autre. Trois `try` SÉPARÉS, dans cet ordre :
-    entretien des journaux, réémission, veille. Aucun ne peut empêcher les deux
-    autres. La réémission passe avant la veille pour que celle-ci, au MÊME
-    passage, voie le certificat neuf et écrive `CERTIFICAT echeance=valide`.
-    Elles n'ont pas d'horloge injectée ici : celle de la purge est locale et
-    naïve, les leurs sont en UTC.
+    ce fil plutôt que d'en ouvrir un autre. Quatre `try` SÉPARÉS, dans cet ordre :
+    entretien des journaux, réémission, veille du certificat, veille de la licence
+    (C8-T1a). Aucun ne peut empêcher les trois autres. La réémission passe avant
+    la veille du certificat pour que celle-ci, au MÊME passage, voie le certificat
+    neuf et écrive `CERTIFICAT echeance=valide`. Elles n'ont pas d'horloge
+    injectée ici : celle de la purge est locale et naïve, celles du certificat
+    sont en UTC, et la veille de la licence juge la date locale du PC.
 
     `premier_delai` est l'attente du PREMIER tour seulement (`attente` s'il est
     absent) : le serveur y passe PREMIER_PASSAGE_SECONDES, pour qu'un certificat
@@ -1285,6 +1310,10 @@ def boucle_purge_periodique(arret, attente=PURGE_PERIODIQUE_SECONDES,
             pass
         try:
             veiller_certificat()
+        except Exception:
+            pass
+        try:
+            veiller_licence()
         except Exception:
             pass
 
@@ -1550,6 +1579,8 @@ def classe_route(chemin):
         return "cabinet"
     if chemin == "/etat":
         return "etat"
+    if chemin == "/licence":
+        return "licence"
     if chemin in ("/", ""):
         return "formulaire"
     extension = os.path.splitext(chemin)[1].lower()
@@ -2004,6 +2035,122 @@ def avertissement_certificat(echeance, jours, reemission_active=True):
             "expire »).")
 
 
+# --------------------------------------------------------------------------
+# Licence d'abonnement (C8-T1a)
+# --------------------------------------------------------------------------
+
+# Ce que cette section ne fait JAMAIS : refuser une requête, un dépôt ou le
+# démarrage à cause d'une licence, écrire un fichier, ouvrir une connexion, ni
+# mémoriser une date (D-L6). Elle sert l'état à la tablette, qui seule peut refuser
+# un NOUVEL export : le refus côté serveur effacerait des bilans en file, un 400 les
+# retirant de la file du navigateur (D-L8). traiter_post n'en lit rien (garde de
+# tests). Contrat : docs/contrats/C8-T1.md.
+
+# Le contenu des trois fichiers de licence, et les dates de modification d'où il
+# vient : tant qu'elles ne changent pas, la vérification Ed25519 (en Python pur) ne
+# se rejoue pas. Le JOUR, lui, se recalcule à chaque appel.
+_CACHE_LICENCE = {"empreintes": None, "contenu": None}
+_verrou_licence = threading.Lock()
+
+# Veille de la licence : l'état déjà écrit, et l'instant monotone de l'écriture.
+_VEILLE_LICENCE = {"etat": None, "mono": None}
+_verrou_veille_licence = threading.Lock()
+# Les états sans rappel : ni abonnement à surveiller (« inactive »), ni échéance
+# proche (« valide »). Tout autre état se répète une fois par INTERVALLE.
+ETATS_LICENCE_NOMINAUX = ("inactive", "valide")
+INTERVALLE_RAPPEL_LICENCE = 24 * 3600
+
+
+def _contenu_licence():
+    """Ce que disent les fichiers de licence (voir licence.lire_depuis_la_racine),
+    relu seulement quand l'un d'eux a changé de date de modification ou de taille.
+
+    Une empreinte inutilisable (erreur de lecture autre qu'un fichier absent) ne
+    met rien en cache : une panne passagère ne doit pas se figer.
+    """
+    empreintes = licence.empreintes_des_fichiers(RACINE)
+    with _verrou_licence:
+        if empreintes is not None and _CACHE_LICENCE["empreintes"] == empreintes:
+            return _CACHE_LICENCE["contenu"]
+        contenu = licence.lire_depuis_la_racine(RACINE)
+        _CACHE_LICENCE["empreintes"] = empreintes
+        _CACHE_LICENCE["contenu"] = contenu
+        return contenu
+
+
+def etat_licence_courant(jour=None):
+    """(état, fin, limite_export, motif) de la licence AUJOURD'HUI (voir
+    licence.etat_licence). Ne lève jamais pour une faute de fichier.
+
+    `jour` (une `datetime.date`) s'injecte ; par défaut, la date LOCALE du PC. En
+    mode « inactive », aucun fichier n'est ouvert.
+    """
+    if LICENCE_MODE == "inactive":
+        return licence.etat_licence(LICENCE_MODE, None, None, None)
+    if jour is None:
+        jour = datetime.date.today()
+    return licence.etat_licence(LICENCE_MODE, _contenu_licence(), LICENCE_CLIENT, jour)
+
+
+def client_attendu_licence(config):
+    """Le client (`cabinet-NN`) de config["mise_a_jour"]["client"], ou None.
+
+    C'est l'identifiant que le client de mise à jour lit aussi (D-L11) : un seul
+    identifiant d'installation, avec la même forme. Absent ou hors forme, il vaut
+    None, et une licence ne peut alors être « valide » pour personne.
+    """
+    bloc = config.get("mise_a_jour") if isinstance(config, dict) else None
+    client = bloc.get("client") if isinstance(bloc, dict) else None
+    if isinstance(client, str) and paquet_signe._CLIENT.fullmatch(client):
+        return client
+    return None
+
+
+def detail_licence(mode, etat, motif):
+    """Le détail de la ligne LICENCE : des jetons fermés, jamais un client, une date
+    ni un chemin. Un jeton hors de son vocabulaire ne passe pas (comme
+    detail_refus_logo), il se replie sur un jeton neutre."""
+    if mode not in licence.MODES:
+        mode = "inactive"
+    if etat not in licence.ETATS:
+        etat = "invalide"
+    detail = "mode={} etat={}".format(mode, etat)
+    if etat == "invalide":
+        detail += " motif={}".format(
+            motif if motif in licence.MOTIFS_INVALIDE else "forme")
+    return detail
+
+
+def veiller_licence(jour=None, mono=time.monotonic):
+    """Écrit la ligne LICENCE quand il le faut, sinon se tait.
+
+    La ligne est écrite : toujours au premier appel (le démarrage) ; ensuite si le
+    triplet (mode, état, motif) a changé ; ou, hors des états nominaux, si la
+    dernière écriture date d'au moins INTERVALLE_RAPPEL_LICENCE : un abonnement en
+    grâce doit figurer dans tout extrait récent du journal. Les jours ne comptent
+    pas dans la comparaison, sans quoi chaque cabinet écrirait une ligne par jour.
+
+    Totale, comme veiller_certificat : la décision se prend sous un verrou propre,
+    l'écriture hors de tout verrou (journaliser_technique prend _verrou_journal,
+    qui n'est pas réentrant).
+    """
+    etat, _, _, motif = etat_licence_courant(jour)
+    cle = (LICENCE_MODE, etat, motif)
+    with _verrou_veille_licence:
+        dernier = _VEILLE_LICENCE["etat"]
+        instant = mono()
+        ecrire = (
+            dernier is None
+            or cle != dernier
+            or (etat not in ETATS_LICENCE_NOMINAUX
+                and instant - _VEILLE_LICENCE["mono"] >= INTERVALLE_RAPPEL_LICENCE))
+        if ecrire:
+            _VEILLE_LICENCE["etat"] = cle
+            _VEILLE_LICENCE["mono"] = instant
+    if ecrire:
+        journaliser_technique("LICENCE", detail_licence(LICENCE_MODE, etat, motif))
+
+
 def dernieres_lignes_techniques():
     """Au plus LIGNES_ETAT dernières lignes de technique.log courant, ou None
     quand le journal technique est désactivé.
@@ -2128,6 +2275,7 @@ def construire_etat(config, dossier_pdf):
         libre = shutil.disk_usage(dossier_pdf).free
     except (OSError, ValueError):
         libre = None
+    etat_licence, fin_licence, _, _ = etat_licence_courant()
     return {
         "version": VERSION_EN_COURS or VERSION_INCONNUE,
         "demarre_le": DEMARRE_LE,
@@ -2144,6 +2292,10 @@ def construire_etat(config, dossier_pdf):
         "certificat_adresse": verdict_adresse(charge.get("adresses", ())),
         "identite_cabinet": identite_renseignee(config),
         **lire_etat_maj(),
+        # Trois jetons ou une date AAAA-MM-JJ : jamais le client, ni le motif.
+        "licence_mode": LICENCE_MODE,
+        "licence_etat": etat_licence,
+        "licence_fin": fin_licence.isoformat() if fin_licence else None,
         "journal_technique": dernieres_lignes_techniques(),
     }
 
@@ -2310,6 +2462,44 @@ def _texte_mise_a_jour(etat):
     return " — ".join(morceaux)
 
 
+def _texte_licence(etat):
+    """La ligne « Licence » : l'état, puis ce que l'on peut en faire. Les valeurs
+    sont des jetons fermés et une date ISO ; html.escape reste appliqué par
+    l'appelant. Aucun client, aucun chemin, aucun motif (ils sont dans
+    technique.log, en jetons)."""
+    mode, etat_licence, fin = etat["licence_mode"], etat["licence_etat"], etat["licence_fin"]
+    if mode == "inactive":
+        return ("inactive : aucune licence n'est exigée sur ce poste. Si elle devrait "
+                "l'être, vérifier l'orthographe du réglage licence_mode "
+                "(inactive, avertir ou exiger) et relancer la tâche.")
+    limite = None
+    try:
+        limite = (datetime.date.fromisoformat(fin)
+                  + datetime.timedelta(days=licence.JOURS_GRACE)).isoformat()
+    except (TypeError, ValueError, OverflowError):
+        pass
+    refus = ("l'export des nouveaux bilans est refusé à partir de là" if mode == "exiger"
+             else "aucun export n'est refusé en mode avertir")
+    if etat_licence == "valide":
+        return "mode {} — valide jusqu'au {}".format(mode, fin)
+    if etat_licence == "grace" and limite:
+        return "mode {} — en grâce : fin le {}, export possible jusqu'au {} ({})".format(
+            mode, fin, limite, refus)
+    if etat_licence == "expiree" and limite:
+        return "mode {} — expirée : fin le {}, grâce terminée le {} ({})".format(
+            mode, fin, limite, refus)
+    if etat_licence == "absente":
+        return ("mode {} — aucune licence trouvée à la racine du cabinet : "
+                "l'export reste possible, prévenir le support".format(mode))
+    if etat_licence == "invalide":
+        return ("mode {} — licence illisible ou refusée : l'export reste possible, "
+                "envoyer technique.log au support (le motif y figure)".format(mode))
+    if etat_licence == "horloge":
+        return ("mode {} — l'horloge de ce PC retarde sur la date d'émission de la "
+                "licence : vérifier la date et l'heure du PC".format(mode))
+    return "mode {} — {}".format(mode, etat_licence)
+
+
 def rendre_etat_html(etat, maintenant=None):
     """Page autonome : aucun script, aucune ressource externe. Chaque valeur
     passe par html.escape — les lignes de technique.log portent des chaînes
@@ -2353,6 +2543,7 @@ def rendre_etat_html(etat, maintenant=None):
         ("Identité du cabinet", "renseignée" if etat["identite_cabinet"]
          else "non renseignée : l'export des bilans est refusé"),
         ("Mise à jour", _texte_mise_a_jour(etat)),
+        ("Licence", _texte_licence(etat)),
     ]
     rangees = "\n".join(
         "<tr><th>{}</th><td>{}</td></tr>".format(
@@ -3485,6 +3676,9 @@ class Gestionnaire(SimpleHTTPRequestHandler):
         if self.chemin_demande() == "/cabinet":
             self.repondre_cabinet(avec_corps=True)
             return
+        if self.chemin_demande() == "/licence":
+            self.repondre_licence(avec_corps=True)
+            return
         if self.chemin_demande() == "/etat" and self.page_etat:
             self.repondre_etat(avec_corps=True)
             return
@@ -3498,6 +3692,9 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             return
         if self.chemin_demande() == "/cabinet":
             self.repondre_cabinet(avec_corps=False)
+            return
+        if self.chemin_demande() == "/licence":
+            self.repondre_licence(avec_corps=False)
             return
         if self.chemin_demande() == "/etat" and self.page_etat:
             self.repondre_etat(avec_corps=False)
@@ -3591,6 +3788,40 @@ class Gestionnaire(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(corps)))
         # Pas de Cache-Control ici : end_headers() l'émet déjà, un second
         # appel produirait l'en-tête en double.
+        self.end_headers()
+        if avec_corps:
+            self.wfile.write(corps)
+
+    # --- licence d'abonnement (C8-T1a) ---------------------------------------
+
+    def repondre_licence(self, avec_corps):
+        """Répond le mode et l'état de la licence, authentifiée comme /cabinet.
+
+        Quatre clés, construites une à une (jamais le contenu de la licence) : le
+        mode, l'état, la date de fin et la limite d'export (AAAA-MM-JJ ou null).
+        Ni client, ni motif, ni chemin : la tablette n'a besoin de rien d'autre
+        pour décider de son bandeau, et la réponse circule en capture d'écran.
+        La route ne refuse rien : un état « expirée » se sert en 200, la décision
+        de refuser un export appartient au navigateur (D-L8).
+        """
+        if not self.authentifie():
+            self.exiger_authentification()
+            return
+
+        etat, fin, limite_export, _ = etat_licence_courant()
+        donnees = {
+            "mode": LICENCE_MODE,
+            "etat": etat,
+            "fin": fin.isoformat() if fin else None,
+            "limite_export": limite_export.isoformat() if limite_export else None,
+        }
+        corps = json.dumps(donnees, ensure_ascii=False).encode("utf-8")
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corps)))
+        # Pas de Cache-Control ici : end_headers() l'émet déjà (no-store), ce qui
+        # compte : la tablette relit /licence avant chaque export.
         self.end_headers()
         if avec_corps:
             self.wfile.write(corps)
@@ -3811,6 +4042,11 @@ def demarrer():
     Gestionnaire.config = config
     Gestionnaire.dossier_pdf = dossier_pdf
     Gestionnaire.page_etat = config.get("page_etat") is True
+    # Licence d'abonnement (C8-T1a), lue une fois : absent ou inconnu vaut
+    # « inactive », et rien de ce qui suit ne lit alors un fichier de licence.
+    global LICENCE_MODE, LICENCE_CLIENT
+    LICENCE_MODE = licence.normaliser_mode(config.get("licence_mode"))
+    LICENCE_CLIENT = client_attendu_licence(config)
     # Posé avant serve_forever() : /cabinet ne rend jamais le chemin brut.
     logo_servi, motif_logo = valider_logo(config["cabinet"]["logo"])
     Gestionnaire.logo = logo_servi
@@ -3896,6 +4132,10 @@ def demarrer():
     # rien refuser : un certificat expiré démarre et alerte (D3). Aucun
     # `return 1` : le refus de démarrer reste celui du chargement du certificat.
     veiller_certificat()
+    # Sa première ligne, juste après celle du certificat : l'état de l'abonnement au
+    # démarrage figure dans tout extrait du journal, comme l'échéance. Aucun refus
+    # ni arrêt ne peut en sortir.
+    veiller_licence()
     avertissement = avertissement_certificat(*echeance_certificat(
         CERTIFICAT_CHARGE.get("expire_le"),
         datetime.datetime.now(datetime.timezone.utc)),

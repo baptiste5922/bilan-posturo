@@ -146,6 +146,9 @@ jobs:
           # paquet (C5-T2b, D-M1 voie (d)) : elle vit dans le config.json du
           # cabinet et dans ce registre de l'éditeur, jamais dans le dépôt public.
           motif="$motif"'|adresse-publication\.json$'
+          # La licence d'abonnement d'un cabinet nomme son client (C8-T1a) : elle se
+          # pose sur son PC en séance, jamais dans le dépôt.
+          motif="$motif"'|licence-abonnement\.json$'
           if git -c core.quotePath=false ls-files | grep -Ei "$motif"; then
             echo "::error::Un fichier sensible est versionné."
             exit 1

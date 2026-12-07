@@ -1318,13 +1318,14 @@ class PageEtat(unittest.TestCase):
     def test_interrupteur_par_defaut(self):
         self.assertIs(serveur.CONFIG_DEFAUT["page_etat"], True)
 
-    def test_dix_sept_cles_horodatage_inclus(self):
+    def test_vingt_cles_horodatage_inclus(self):
         # Neuf depuis C4-T3, cinq de plus (maj_*) depuis C5-T2a, une depuis C5-T2b
         # (maj_controle_le), placée juste après maj_version, une depuis C3-T2a
         # (certificat_echeance), placée juste après certificat_expire_le, une
-        # depuis C3-T2b (certificat_reemission), placée juste après elle.
-        self.assertEqual(len(serveur.CLES_ETAT), 17)
-        self.assertEqual(len(set(serveur.CLES_ETAT)), 17)
+        # depuis C3-T2b (certificat_reemission), placée juste après elle, trois
+        # depuis C8-T1a (licence_*), placées juste avant journal_technique.
+        self.assertEqual(len(serveur.CLES_ETAT), 20)
+        self.assertEqual(len(set(serveur.CLES_ETAT)), 20)
         self.assertTrue(serveur.CHAMPS_ETAT_HORODATES <= set(serveur.CLES_ETAT))
         self.assertIn("maj_le", serveur.CHAMPS_ETAT_HORODATES)
         self.assertIn("maj_controle_le", serveur.CHAMPS_ETAT_HORODATES)
@@ -1516,6 +1517,8 @@ class PageEtat(unittest.TestCase):
             "maj_etape": "repos", "maj_resultat": "appliquee", "maj_code": None,
             "maj_le": "2026-11-06T03:00:00", "maj_version": "1.2.0",
             "maj_controle_le": "2026-11-06T04:00:00",
+            "licence_mode": "inactive", "licence_etat": "inactive",
+            "licence_fin": None,
             "journal_technique": ["2026-11-06T08:00:00 DEMARRAGE version=1.1.0"],
         }
         etat.update(remplacements)
