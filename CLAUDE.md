@@ -5,10 +5,9 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 4 décembre 2026, par `/cloture-projet`
-**Version :** V1 en production au cabinet ; `main` porte la 1.1.0
-(`formulaire/version.json`), sous **BUSL 1.1** depuis le 14 octobre 2026
-**Jalon en cours :** V2 — 32 tâches livrées, C1-T5 et C9-T2 fusionnées en
+**Dernière mise à jour :** 7 décembre 2026, par `/cloture-projet`
+**Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
+**Jalon en cours :** V2 — 33 tâches livrées, C1-T5 et C9-T2 fusionnées en
 attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 **`d43350a` (26 août)**, étiquette `production-cabinet-01`, fiche
 `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
@@ -29,7 +28,8 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 
 | Composant | Rôle |
 |---|---|
-| `serveur/serveur.py` (~3 500 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, veille du certificat (C3-T2a), arrêt concerté |
+| `serveur/serveur.py` (~4 000 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, veille (C3-T2a) et réémission à chaud (C3-T2b) du certificat, arrêt concerté |
+| `serveur/certificat.py` | Réémission du certificat en Python pur : lecteur DER strict, signature RSA aveuglée et vérifiée ; interrupteur `reemission_automatique` |
 | `serveur/maj.py` (~2 550 l.) | Client de mise à jour (C5-T2) : télécharge, vérifie, applique la nuit, revient en arrière ; tâche `BilanPosturo-MiseAJour` ; **désactivé** sans adresse de publication |
 | `serveur/generer_autorite.py` | Autorité de certification locale + certificat serveur |
 | `formulaire/script.js` | PDF, stylet, brouillon, dépôt, file d'attente, tokens de couleur |
@@ -45,7 +45,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 231 tests Python + 18 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | 1 428 tests Python + 18 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -91,7 +91,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C0 | Cadre juridique et licence | T1 **livré** ; T2 (contrat RGPD, modèles génériques) à faire |
 | C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b **livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
-| C3 | Adressage, certificat et installateur | T1, **T2a (veille)**, T3a **livrés** (T3a : VM Windows à faire) ; **T2b** (réémission, D1 et D2 tranchées), T3, T4 |
+| C3 | Adressage, certificat et installateur | T1, **T2 (T2a veille, T2b réémission)**, T3a **livrés** (T3a : VM Windows à faire) ; R1-R5 au plus tard avec T3 ; T3, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4 **livrés** ; T5 **sortie de la V2** ; T6 |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
@@ -140,8 +140,8 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 231 Python (23 sautés sur le Mac) et 18 suites Node, tous verts
-au 4 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 428 Python (23 sautés sur le Mac) et 18 suites Node, tous verts
+au 7 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
@@ -170,6 +170,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-05 — Le certificat se réémet seul, sans coupure](docs/resumes/2026-12-05-reemission-du-certificat.md) :
+  C3-T2b livrée, donc C3-T2 ; audit CONFORME au réaudit ; R1-R5 versés.
 - [2026-12-04 — Le certificat se surveille, et un changement d'adresse se voit](docs/resumes/2026-12-04-veille-du-certificat.md) :
   C3-T2 découpée, D1-D3 tranchées ; C3-T2a livrée ; audit CONFORME ; C3-T2b à cadrer.
 - [2026-12-02 — Le moteur de rendu a son filet](docs/resumes/2026-12-02-moteur-de-rendu-teste.md) :
@@ -178,8 +180,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C6-T9 livrée ; audit CONFORME ; C6-T10 candidate.
 - [2026-12-01 (2) — Un brouillon relu ne casse plus rien, et chaque réponse porte sa politique](docs/resumes/2026-12-01-brouillon-et-politique-de-contenu.md) :
   C6-T3 et C6-T1 livrées ; audits CONFORMES ; C6-T9 ouverte.
-- [2026-12-01 — Un mot de passe faux coûte du temps, jamais un bilan](docs/resumes/2026-12-01-limitation-authentification.md) :
-  C6-T2 livrée ; audit CONFORME au réaudit ; deux faibles versés dans la ROADMAP.
 
 ## Comment on travaille ici
 
@@ -259,12 +259,12 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
 - **Un harnais de mutation peut mentir** (`$?` après un `printf` ; commande en
   variable sous zsh, rendue 127 : écrire `A() { … "$@"; }`) : toujours un témoin.
   Muter une copie `git ls-files -z`, ou un clone jetable **sans `origin`**.
-- **Piloter Chrome** : défiler avant `Input.dispatchMouseEvent` ; sans
-  `Network.setCacheDisabled`, un PDF régénéré ressort identique ; le nombre de
-  pages dépend de la fenêtre (3 à 1 280 px, 6 vers 760 px).
+- **Piloter Chrome** : défiler avant `Input.dispatchMouseEvent` ; sans `Network.setCacheDisabled`,
+  un PDF régénéré ressort identique ; pages selon la fenêtre (3 à 1 280 px, 6 vers 760 px).
 - **Simuler Windows dans un test** : `lstat` aussi doit ignorer la casse, et
-  `realpath` être isolé du faux `lstat` sous 3.9 (vu en CI seulement). Le 3.9.6
-  du Mac n'a pas `cryptography` : ses tests en bac sont sautés, la CI 3.9 juge.
+  `realpath` être isolé du faux `lstat` sous 3.9 ; un texte de test s'écrit en UTF-8
+  avec `newline=""` (C3-T2b). Le 3.9.6 du Mac n'a pas `cryptography` et saute les
+  bacs : jouer le Python 3.14 du Mac, puis lire la CI, qui juge.
 - **Chemins comparés** : en CI Windows, le dossier temporaire passe par un nom
   court 8.3 (`RUNNER~1`) — partir de `realpath(tmp)`, ne pas sauter le test ;
   sous macOS, un chemin a deux écritures Unicode — comparer en NFC (C6-T7).
