@@ -1272,8 +1272,8 @@ function texteBandeauLicence(licence, jour) {
     }
     if (licence.mode === "exiger") {
         return "L'abonnement de ce poste a pris fin le " + fin + ". L'export des nouveaux "
-            + "bilans est suspendu depuis le " + limite + ". Vos bilans déjà produits ne "
-            + "sont pas touchés. Prévenez le support.";
+            + "bilans est suspendu (dernier jour d'export : " + limite + "). Vos bilans "
+            + "déjà produits ne sont pas touchés. Prévenez le support.";
     }
     return "L'abonnement de ce poste a pris fin le " + fin + ". "
         + "Prévenez le support pour le renouveler.";

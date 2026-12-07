@@ -2057,6 +2057,35 @@ class CompteursDeDepots(unittest.TestCase):
                 self.instance(chemin).noter_activite()
                 self.assertIsNotNone(serveur.DERNIERE_ACTIVITE)
 
+    def test_la_releve_horaire_de_la_licence_ne_compte_pas(self):
+        # La page reste ouverte des jours et relit /licence chaque heure : compter cette
+        # requête repousserait le calme de l'arrêt concerté (calme_minutes >= 60) à l'infini.
+        for chemin in ("/licence", "/licence?x=1", "/licence#a"):
+            with self.subTest(chemin=chemin):
+                self.instance(chemin).noter_activite()
+                self.assertIsNone(serveur.DERNIERE_ACTIVITE)
+        for chemin in ("/licences", "/licence/", "/Licence", "/cabinet", "/etat"):
+            with self.subTest(chemin=chemin):
+                serveur.DERNIERE_ACTIVITE = None
+                self.instance(chemin).noter_activite()
+                self.assertIsNotNone(serveur.DERNIERE_ACTIVITE)
+
+    def test_une_requete_licence_servie_ne_repousse_pas_le_calme(self):
+        # De bout en bout dans do_GET, route réellement servie : une exemption faite
+        # seulement dans noter_activite ne suffirait pas si le traitement de la route
+        # notait lui-même l'activité.
+        gestionnaire = self.instance("/licence?relance=1")
+        gestionnaire.authentifie = lambda: True
+        gestionnaire.send_response = lambda *a, **k: None
+        gestionnaire.send_header = lambda *a, **k: None
+        gestionnaire.end_headers = lambda: None
+        gestionnaire.wfile = io.BytesIO()
+        with unittest.mock.patch.object(serveur, "LICENCE_MODE", "inactive"):
+            gestionnaire.do_GET()
+        corps = json.loads(gestionnaire.wfile.getvalue().decode("utf-8"))
+        self.assertEqual(corps["mode"], "inactive")        # la route a bien été servie
+        self.assertIsNone(serveur.DERNIERE_ACTIVITE)
+
     def test_le_compte_couvre_tout_le_traitement_et_retombe_a_zero(self):
         vus = []
         gestionnaire = self.instance("/depot")

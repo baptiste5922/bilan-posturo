@@ -949,8 +949,10 @@ class Gardes(unittest.TestCase):
         # La fiche, l'outil et le serveur parlent du même fichier.
         self.assertEqual(licence.NOM_FICHIER_LICENCE, "licence-abonnement.json")
         self.assertEqual(licence.CHEMIN_CLES_LICENCE, "serveur/cles_licence.json")
-        self.assertFalse(os.path.exists(os.path.join(PROJET, licence.CHEMIN_CLES_LICENCE)),
-                         "aucune clé de licence n'est versionnée")
+        # Pas d'assertion d'absence de ce fichier : la fiche (docs/cle-licence.md §4)
+        # demande de le versionner, et le premier geste de l'éditeur ne doit pas
+        # faire rougir main. Sa séparation d'avec les clés de publication est gardée
+        # par SeparationDesClesVersionnees.
 
     def test_aucun_assert_nu_dans_le_module(self):
         arbre = ast.parse(lire_texte(licence.__file__))
@@ -1317,14 +1319,20 @@ class IntegrationDepotJamaisRefuse(unittest.TestCase):
         for nom, octets, etat in self.cas():
             with self.subTest(nom):
                 bac = BacDeLicence(self, {"licence_mode": "exiger"}, licence_octets=octets)
-                # Le test ne vaut que si le bac est bien dans l'état annoncé.
-                self.assertEqual(bac.licence()["etat"], etat)
-                statut, reponse = bac.deposer("Bilan_essai.pdf", self.PDF)
-                self.assertEqual(statut, 200)
-                self.assertTrue(reponse["ok"])
-                ecrit = os.path.join(bac.dossier, "bilans", reponse["fichier"])
-                with open(ecrit, "rb") as f:
-                    self.assertEqual(f.read(), self.PDF)
+                # Un seul serveur à la fois : six bacs ouverts ensemble laissaient un
+                # port réservé par port_libre() servir de port source à une connexion
+                # d'un autre bac (« Address already in use » en suite complète).
+                try:
+                    # Le test ne vaut que si le bac est bien dans l'état annoncé.
+                    self.assertEqual(bac.licence()["etat"], etat)
+                    statut, reponse = bac.deposer("Bilan_essai.pdf", self.PDF)
+                    self.assertEqual(statut, 200)
+                    self.assertTrue(reponse["ok"])
+                    ecrit = os.path.join(bac.dossier, "bilans", reponse["fichier"])
+                    with open(ecrit, "rb") as f:
+                        self.assertEqual(f.read(), self.PDF)
+                finally:
+                    bac.arreter()
 
     def test_un_bilan_est_ecrit_en_mode_avertir_expire(self):
         bac = BacDeLicence(self, {"licence_mode": "avertir"},

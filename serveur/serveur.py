@@ -56,7 +56,7 @@ L'état partagé tient en quatorze globales de module : huit posées au démarra
 (dont REEMISSION, C3-T2b), les autres pendant le service (DERNIER_DEPOT au dépôt,
 DEPOTS_EN_COURS et DERNIERE_ACTIVITE à chaque requête, ECHECS_AUTH et
 DERNIER_ECHEC_AUTH à chaque refus d'identifiants, sous leur propre verrou,
-RESULTAT_REEMISSION à chaque réémission tentée). Six relient « Démarrage » à
+RESULTAT_REEMISSION à chaque réémission tentée). Sept relient « Démarrage » à
 « Page d'état », aux deux extrémités du fichier, et maj.py en réécrit cinq le temps
 d'une mise à jour. C'est le couplage réel de ce fichier, et la raison pour
 laquelle le découper en modules n'est pas un geste de pure forme.
@@ -435,7 +435,7 @@ LICENCE_MODE = "inactive"
 LICENCE_CLIENT = None
 
 # Ce que la demande d'arrêt concerté lit (C5-T2a) : un compte de dépôts en cours
-# et l'heure de la dernière requête qui n'est pas la sonde de santé. Sous un
+# et l'heure de la dernière requête qui n'est ni la sonde de santé ni la licence. Sous un
 # verrou PROPRE : _verrou_journal n'est valable que pour les journaux, et la
 # fonction qui incrémente ne doit jamais attendre une rotation.
 _verrou_compteurs = threading.Lock()
@@ -2995,7 +2995,7 @@ def dossier_reserve_de_confiance(dossier):
 
 
 def marquer_activite():
-    """Note l'heure de la dernière requête autre que la sonde de santé."""
+    """Note l'heure de la dernière requête autre que les sondes de fond (santé, licence)."""
     global DERNIERE_ACTIVITE
     with _verrou_compteurs:
         DERNIERE_ACTIVITE = time.monotonic()
@@ -3665,10 +3665,12 @@ class Gestionnaire(SimpleHTTPRequestHandler):
         return True
 
     def noter_activite(self):
-        """Note la requête pour l'arrêt concerté, sauf la sonde de santé : la
-        tablette l'interroge en tâche de fond, et la compter interdirait à
-        jamais une mise à jour."""
-        if self.chemin_demande() != "/sante":
+        """Note la requête pour l'arrêt concerté, sauf les deux routes que la
+        tablette interroge en tâche de fond : la sonde de santé, et la licence
+        (relue toutes les heures par une page restée ouverte, même sans abonnement).
+        Les compter interdirait à jamais une mise à jour dont le calme dépasse une
+        heure (C8-T1a)."""
+        if self.chemin_demande() not in ("/sante", "/licence"):
             marquer_activite()
 
     def do_GET(self):

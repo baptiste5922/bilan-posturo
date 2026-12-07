@@ -263,8 +263,8 @@ const MESSAGE_REFUS = "L'abonnement de ce poste a pris fin le 15 février 2027 :
     + "l'export des nouveaux bilans est suspendu. Votre saisie est conservée, et les "
     + "bilans déjà produits restent sur le PC et sur la tablette. Prévenez le support.";
 const BANDEAU_SUSPENDU = "L'abonnement de ce poste a pris fin le 15 février 2027. "
-    + "L'export des nouveaux bilans est suspendu depuis le 17 mars 2027. Vos bilans "
-    + "déjà produits ne sont pas touchés. Prévenez le support.";
+    + "L'export des nouveaux bilans est suspendu (dernier jour d'export : 17 mars 2027). "
+    + "Vos bilans déjà produits ne sont pas touchés. Prévenez le support.";
 const BANDEAU_A_VERIFIER = "La licence de ce poste est à vérifier. "
     + "L'export reste possible. Prévenez le support.";
 
@@ -578,7 +578,9 @@ function extraireFonction(source, nom) {
         console.log("N7. " + horsForme.length + " réponses inutilisables, absente, invalide, horloge : export autorisé");
     }
     {
-        // Une défaillance de la garde elle-même laisse exporter.
+        // Un bandeau qui ne peut pas s'afficher (DOM cassé) ne change pas la décision :
+        // la licence est expirée sur les deux horloges, donc le refus part, sans que
+        // l'erreur du bandeau ne remonte.
         const c = await pret({ licence: SERVICE(EXPIREE), jour: "2027-04-01" });
         const original = c._body.insertBefore;
         c._body.insertBefore = () => { throw new Error("DOM cassé"); };
