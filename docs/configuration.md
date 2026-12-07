@@ -225,8 +225,9 @@ pas seulement le logo. Sous Windows, une différence de casse seule dans l'URL
 ```
 
 Toutes les clés sont facultatives, **sauf `client` pour appliquer un paquet**. Le
-serveur ignore ce bloc : un `config.json` qui le porte reste lisible par une version
-plus ancienne.
+serveur ignore ce bloc, à une exception près : il lit `client` pour savoir à quel
+cabinet appartient une licence d'abonnement (§9). Un `config.json` qui porte ce bloc
+reste lisible par une version plus ancienne.
 
 | Clé | Défaut | Forme admise | Si elle est fausse |
 |---|---|---|---|
@@ -257,3 +258,50 @@ et **rien d'autre ne change**.
 
 La marche à suivre complète (amorçage à la visite, application à la main, mise à jour
 automatique, lecture de l'état, retour arrière) est dans `docs/mise-a-jour.md`.
+
+## 9. Le réglage `licence_mode` (C8-T1a)
+
+```json
+"licence_mode": "avertir"
+```
+
+La licence d'abonnement est un fichier signé, `licence-abonnement.json`, posé par
+l'éditeur à la **racine du cabinet** (la fiche : `docs/cle-licence.md`). Ce réglage
+décide de ce que le serveur et la tablette en font. **Il est absent de
+`config.json` par défaut, et `--config` ne l'écrit pas** : sans lui, rien de tout cela
+n'est actif.
+
+| Valeur | Effet |
+|---|---|
+| absent, ou toute valeur inconnue (`"exige"`, `"EXIGER"`, `true`…) | **`inactive`** : aucun bandeau, aucun fichier de licence lu, la tablette ne voit aucune différence. C'est le cas du cabinet pilote. |
+| `"inactive"` | Idem, écrit explicitement. |
+| `"avertir"` | Les bandeaux s'affichent (décompte des jours restants, fin de l'abonnement, licence à vérifier). **Aucun export n'est jamais refusé.** La voie de déploiement prudente. |
+| `"exiger"` | Comme `avertir`, et la tablette refuse l'export d'un **nouveau** bilan trente jours après la date de fin, quand le PC **et** la tablette s'accordent sur cette date. |
+
+**Seule une licence authentique et expirée depuis plus de trente jours refuse un
+export.** Une licence absente, illisible, mal signée, destinée à un autre cabinet, une
+liste de clés manquante ou une horloge douteuse donnent un bandeau « licence à
+vérifier » et **laissent exporter** (même en `exiger`). Le serveur, lui, ne refuse
+jamais rien : ni le démarrage, ni un dépôt, ni la lecture d'un fichier. Un bilan déjà
+produit ou en attente d'envoi n'est jamais touché ; la saisie et le brouillon non plus.
+
+- **Le cabinet doit aussi avoir `mise_a_jour.client`** (`cabinet-NN`, §8) : c'est
+  l'identifiant que la licence nomme. Sans lui, ou avec un autre, la licence est
+  `invalide` (motif `client`), donc sans effet sur l'export.
+- **Le mode se lit au démarrage** : changer `licence_mode` demande de relancer la tâche
+  planifiée. **La licence, elle, se relit à chaque requête** (cache sur la date de
+  modification et la taille du fichier) : en poser une neuve ne demande rien.
+- **Le jour est celui de l'horloge du PC et de celle de la tablette**, en jours
+  calendaires locaux ; la date de fin est le dernier jour valide, inclus. Aucune date
+  n'est mémorisée : une horloge corrigée corrige tout, immédiatement.
+- **Voir l'état** : `GET /licence` (authentifiée) rend `mode`, `etat`, `fin` et
+  `limite_export` ; la page `/etat` porte `licence_mode`, `licence_etat` et `licence_fin` ;
+  `technique.log` écrit une ligne `LICENCE mode=… etat=…` au démarrage, au changement
+  d'état, puis une fois par jour hors des états `inactive` et `valide`. Aucun n'indique
+  le client ni une adresse.
+
+**Retour arrière** : remplacer `"exiger"` par `"avertir"` (ou supprimer la clé), puis
+relancer la tâche (`Stop-ScheduledTask -TaskName BilanPosturo` puis
+`Start-ScheduledTask -TaskName BilanPosturo`) et recharger la page de la tablette. Plus
+aucun export n'est refusé. Ou, si l'abonnement court toujours, poser une licence
+renouvelée : aucune relance n'est nécessaire.

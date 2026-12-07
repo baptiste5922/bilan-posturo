@@ -40,7 +40,7 @@ l'effort de lecture, pas des mesures à maintenir.
 
 ---
 
-## 2. `serveur/serveur.py` — les onze sections
+## 2. `serveur/serveur.py` — les douze sections
 
 | Section | Rôle | Tâche | Taille |
 |---|---|---|---|
@@ -52,6 +52,7 @@ l'effort de lecture, pas des mesures à maintenir.
 | Journal technique | `technique.log`, conçu pour circuler | C4-T1 | ~160 l. |
 | Page d'état | `GET /etat`, et l'analyseur DER du certificat | C4-T3 | ~470 l. |
 | Réémission du certificat | `fabriquer_contexte_tls` (la seule fabrique), `reemettre_si_due` : décision, bascule, trace | C3-T2b | ~230 l. |
+| Licence d'abonnement | `etat_licence_courant` (cache par empreinte, date injectée), `veiller_licence`, `repondre_licence` ; la lecture et la décision vivent dans `serveur/licence.py` | C8-T1a | ~190 l. |
 | Arrêt concerté | Compteurs de dépôts, demande d'arrêt, protection Windows du dossier réservé | C5-T2a | ~410 l. |
 | Serveur | `ServeurBilan` (écoute, enveloppe TLS par `get_request`, négociation bornée) et `Gestionnaire` (auth, routes, dépôt) | C6-T5, C6-T8, C3-T2b | ~580 l. |
 | Démarrage | `demarrer()` : **l'ordre des refus**, puis `serve_forever` | C6-T7 | ~200 l. |
@@ -110,8 +111,9 @@ plus rien ne s'écrit. Depuis C3-T2a, **le même fil porte aussi la veille du
 certificat** (`veiller_certificat`, événement `CERTIFICAT`), et depuis C3-T2b la
 **réémission** (`reemettre_si_due`, événement `REEMISSION`) : trois `try/except`
 **séparés**, dans l'ordre entretien, réémission, veille — de sorte qu'aucun ne
-peut empêcher les deux autres, et que la veille du même passage voie le
-certificat neuf. Le premier tour du fil a lieu à `PREMIER_PASSAGE_SECONDES`
+peut empêcher les autres, et que la veille du même passage voie le certificat
+neuf. Depuis C8-T1a, un **quatrième** `try`, après la veille du certificat, porte
+la veille de la licence (`veiller_licence`, événement `LICENCE`). Le premier tour du fil a lieu à `PREMIER_PASSAGE_SECONDES`
 (5 min) et non à 6 h (paramètre `premier_delai`). Pas de fil de plus
 (chaque fil a coûté cher sous Windows, C7-T5). Son état — dernier état écrit et
 instant monotone de l'écriture — vit dans `_VEILLE_CERTIFICAT`, sous son propre
@@ -151,6 +153,24 @@ cas contraire : jeton de `/etat` seulement, jamais écrit dans `technique.log`.
 la phrase de `EXPLICATIONS_ECHEANCE_MANUELLE` (le geste à la main) au lieu de
 celle de la réémission automatique.
 
+**Licence d'abonnement (C8-T1a).** Le serveur ne fait que **lire et dire** :
+la lecture signée, les états et la décision vivent dans `serveur/licence.py`
+(module voisin, stdlib seule, qui n'ouvre rien en écriture et ne parle pas au
+réseau ; pièce indispensable de `maj.py`, obligatoire pour `faire-paquet.sh`).
+Ici, `etat_licence_courant(jour)` relit la licence **seulement si l'empreinte
+`(st_mtime_ns, st_size)` d'un des trois fichiers change** (`licence-abonnement.json`,
+`cles_licence.json`, `cles_publication.json`) mais **recalcule l'état à chaque
+appel**, avec une date injectable : aucune date n'est mémorisée, une licence qui
+expire à minuit se voit sans relecture. `repondre_licence` sert `GET /licence`
+(authentifié, quatre clés : `mode`, `etat`, `fin`, `limite_export`). La durée de la
+grâce (`JOURS_GRACE`) n'existe qu'en Python : la tablette reçoit `limite_export`.
+`veiller_licence` écrit une ligne `LICENCE` au démarrage, à chaque changement
+d'état, puis une fois par jour tant que l'état n'est ni `inactive` ni `valide`
+(modèle de `veiller_certificat`). **Le dépôt ne connaît pas la licence** : le
+refus d'export vit dans le navigateur (D-L8), et une garde de l'AST l'exige de
+`traiter_post` et de `do_POST`. Deux globales : `LICENCE_MODE` et `LICENCE_CLIENT`,
+posées par `demarrer()`.
+
 **Arrêt concerté.** Contient elle aussi un corps étranger, sous sa propre
 sous-bannière `# --- Protection du dossier réservé ---` : la lecture des
 droits Windows (SDDL, `icacls`, SID). Ce bloc est **partagé avec `maj.py`**,
@@ -180,8 +200,8 @@ disponibilité du port pour une relance ».
 
 ## 3. L'état global : le couplage réel du fichier
 
-Quatorze globales de module portent l'état partagé : huit sont posées au
-démarrage, les six autres pendant le service. Douze sont **lues par plusieurs
+Seize globales de module portent l'état partagé : dix sont posées au
+démarrage, les six autres pendant le service. Quatorze sont **lues par plusieurs
 sections à la fois** ; les deux dernières (limitation des tentatives, C6-T2)
 ne sortent pas de la section « Serveur ». C'est elles, et non la longueur, qui
 rendent le fichier difficile à couper.
@@ -197,14 +217,16 @@ rendent le fichier difficile à couper.
 | `CERTIFICAT_CHARGE` | Démarrage, puis la réémission (réaffecté d'un bloc) | Page d'état, veille du certificat, réémission (fil périodique) |
 | `REEMISSION` | Démarrage (seulement si `reemission_automatique` vaut `true`) | Réémission du certificat (fil périodique) |
 | `RESULTAT_REEMISSION` | Démarrage (`desactivee` si le réglage est à `false`), puis la réémission du certificat (fil périodique) | Page d'état |
+| `LICENCE_MODE` | Démarrage (`inactive` par défaut, valeur inconnue comprise) | Licence d'abonnement, Page d'état |
+| `LICENCE_CLIENT` | Démarrage (le client lu comme `maj.py` le lit, ou `None`) | Licence d'abonnement |
 | `JOURNAL_TECHNIQUE_ACTIF` | Démarrage | Journal technique, Page d'état |
 | `CONSERVATION_JOURNAUX_MOIS` | Démarrage | Journal |
 | `_PROTECTION_SIGNALEE` | Arrêt concerté | Arrêt concerté |
 | `ECHECS_AUTH` | Serveur (`noter_echec_authentification`, `reinitialiser_echecs_authentification`, appelées par `authentifie`) | Serveur (mêmes fonctions) |
 | `DERNIER_ECHEC_AUTH` | Serveur (mêmes fonctions) | Serveur (oubli après la fenêtre) |
 
-Lecture de ce tableau : **« Démarrage » écrit, « Page d'état » lit.** Six des
-quatorze globales relient ces deux sections, qui sont aux deux extrémités du
+Lecture de ce tableau : **« Démarrage » écrit, « Page d'état » lit.** Huit des
+seize globales relient ces deux sections, qui sont aux deux extrémités du
 fichier. Et trois relient « Serveur » à « Arrêt concerté ». La réémission en
 ajoute une troisième paire : « Démarrage » pose `REEMISSION`, la section
 « Réémission du certificat » (dans le fil périodique) la lit et écrit
@@ -330,6 +352,7 @@ l'on touche à une section.
 | Journal | `test_serveur.py::RotationDuJournal` ; `test_conservation.py` (rotation mensuelle, purge des archives, purge à l'écriture, fil périodique, rotation atomique) |
 | Journal technique | `test_serveur.py::JournalTechnique`, `DepotEchecEcritureSansFuite` ; `test_veille_certificat.py` (échéance, détail, répétition, fil, gardes de module, démarrage en bac) |
 | Page d'état | `test_serveur.py::PageEtat`, `LecteurCertificat`, `VerdictAdresse`, `EtatDeLaMiseAJour` ; `test_integration.py::InterrupteurPageEtat` |
+| Licence d'abonnement | `test_licence_abonnement.py` (lecture et refus, états, fichiers et cache, veille, gardes `Gardes`, intégration en bac : `IntegrationInactive`, `IntegrationExiger`, `IntegrationRemplacement`, `IntegrationEtats`) ; `test_licence_navigateur.js` (côté tablette) |
 | Arrêt concerté | `test_serveur.py::DeciderArret`, `SurveillanceDeLArret`, `CompteursDeDepots`, `ObeissanceALaDemandeDArret` ; `test_maj_bout_en_bout.py::ArretConcerte`, `DepotEnCours`, `DepotFige` |
 | Serveur | `test_integration.py::ServeurEnMarche` (bout en bout, vrai TLS) ; `test_requetes_malformees.py` (requêtes malformées, version neutre, forme invalide, filet et index, journalisation) ; `test_negociation_tls.py::FinishRequest`, `NegociationEnBac` ; `test_serveur.py::ExpirationDuDelaiDInactivite` |
 | Démarrage | `test_integration.py::RefusDeDemarrer`, `PurgeAuDemarrage`, `AvertissementIdentiteCabinet` ; `test_racine_web.py::RefusDeDemarrer`, `SignalementDuRefus`, `RefusSousJonction` |
@@ -368,7 +391,10 @@ du fichier et exigent une propriété de sa forme.
 | `adresse_jamais_dans_la_page_etat` (parcours d'appels) | `test_serveur.py` | Aucune adresse n'atteint `/etat`, **en suivant les appels de proche en proche** |
 | `TestVocabulaire::test_aucun_import_de_certificat_au_niveau_du_module`, `…::test_la_decision_ne_consulte_jamais_l_adresse`, `…::test_cle_pem_n_est_jamais_lue_en_python` | `test_reemission.py` | L'import de `certificat` est paresseux ; la réémission ne consulte jamais l'adresse ; `cle.pem` ne se lit jamais en Python |
 | `GetRequest::test_aucune_negociation_dans_get_request`, `…::test_demarrer_n_enveloppe_plus_la_socket_d_ecoute` | `test_negociation_tls.py` | Aucune négociation sur le fil de `serve_forever()` ; la socket d'écoute reste TCP |
-| `TestFil::test_trois_try_independants_dans_le_source` | `test_reemission.py` | Entretien, réémission et veille ne se fusionnent pas |
+| `TestFil::test_quatre_try_independants_dans_le_source` | `test_reemission.py` | Entretien, réémission, veille du certificat et veille de la licence ne se fusionnent pas |
+| `Gardes::test_g3_le_depot_ne_connait_pas_la_licence` | `test_licence_abonnement.py` | Ni `traiter_post` ni `do_POST` ne nomment la licence : le serveur ne refuse jamais un dépôt pour elle (D-L8) |
+| `Gardes::test_g4_licence_py_ne_parle_pas_au_reseau_et_n_ecrit_pas` | `test_licence_abonnement.py` | `licence.py` n'importe aucun client réseau et n'ouvre rien en écriture |
+| `Gardes::test_g5_script_ne_connait_pas_la_duree_de_la_grace` | `test_licence_abonnement.py` | La durée de la grâce n'existe que côté Python |
 
 Et chacune de ces gardes possède **sa propre garde** : `test_la_garde_des_imports_mord`,
 `test_la_garde_des_appels_mord`, `test_la_garde_des_traces_mord`,

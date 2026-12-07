@@ -98,6 +98,29 @@ tentative sans attendre.
 > mais l'envoi ne reprend qu'au rechargement du formulaire. En fin de journée,
 > laisser la page ouverte jusqu'à disparition du bandeau.
 
+> **Un cadre « abonnement » en haut de la page** (cabinets abonnés seulement). Il
+> n'apparaît que si l'abonnement du cabinet touche à sa fin ou si la licence est à
+> vérifier ; il n'est jamais dans le PDF.
+>
+> - **« L'abonnement de ce poste a pris fin le … L'export des bilans reste possible
+>   jusqu'au … (N jours). »** — l'abonnement est terminé, mais rien ne change pendant
+>   le délai indiqué : exporter comme d'habitude, et prévenir le support pour le
+>   renouveler.
+> - **« … L'export des nouveaux bilans est suspendu depuis le … Vos bilans déjà
+>   produits ne sont pas touchés. »** — le délai est passé : la saisie, le brouillon et
+>   les bilans déjà produits ou en attente d'envoi ne sont pas touchés, mais un
+>   **nouveau** PDF ne peut plus être fabriqué avant le renouvellement. Un message
+>   rouge le dit au toucher du bouton, avec « Votre saisie est conservée ». Prévenir le
+>   support : une licence neuve se pose en deux minutes, sans rien perdre.
+> - **« La licence de ce poste est à vérifier. L'export reste possible. »** — un
+>   fichier manque ou ne se lit pas, ou l'heure de la tablette et celle du PC ne
+>   s'accordent pas : vérifier l'heure de la tablette, et prévenir le support. Rien
+>   n'est refusé.
+>
+> **Vos bilans ne sont jamais touchés par l'abonnement** : ceux déjà produits sont sur
+> le PC et sur la tablette, ceux en attente partent seuls, et la saisie en cours reste
+> dans le brouillon.
+
 ---
 
 ## 4. En fin de journée — classer les bilans
@@ -498,6 +521,15 @@ Elle dit, ligne à ligne :
   porte que `localhost`, ou il n'a pas pu être lu) ;
 - **Identité du cabinet** — « non renseignée » signifie que l'export des
   bilans est refusé : lancer `python serveur/serveur.py --config` ;
+- **Licence** — « inactive » pour un cabinet sans abonnement géré (le cas du cabinet
+  pilote : rien n'est actif) ; sinon le mode (`avertir` ou `exiger`) puis l'état :
+  « valide jusqu'au … », « en grâce » (avec le dernier jour d'export), « expirée »,
+  « aucune licence trouvée » ou « licence illisible ou refusée » (le motif, en un mot,
+  est dans `technique.log`, ligne `LICENCE`). Dans tous les cas sauf « expirée » en mode
+  `exiger`, l'export reste possible. Si le mode affiché est « inactive » alors que le
+  cabinet devrait avoir un abonnement géré, vérifier l'orthographe du réglage
+  `licence_mode` (`docs/configuration.md`, §9). La fiche de l'éditeur est
+  `docs/cle-licence.md` ;
 - **Mise à jour** — où en est la dernière mise à jour du serveur
   (`docs/mise-a-jour.md`) : « aucune mise à jour enregistrée » tant que la tâche de
   mise à jour n'a jamais tourné (c'est le cas d'un poste neuf, jusqu'à son premier
@@ -530,6 +562,9 @@ fichier non servi » avec).
 - `autorite-cle.pem` — permet de fabriquer de faux certificats
 - `cle.pem` — clé du serveur
 - `config.json` — contient l'empreinte du mot de passe
+- `licence-abonnement.json` — la licence d'abonnement : elle nomme le cabinet
+  (`cabinet-NN`). Pas un secret, mais jamais dans un dépôt. À reprendre, avec
+  `config.json`, lors d'un remplacement de PC
 
 À exclure de tout dépôt Git.
 
