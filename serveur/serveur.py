@@ -42,6 +42,9 @@ faux coûte plus cher qu'un index absent.
   Réémission du certificat (C3-T2b)   fabriquer_contexte_tls, reemettre_si_due :
                               le certificat qui approche de l'expiration est
                               réémis par certificat.py, importé paresseusement.
+  Licence d'abonnement (C8-T1a)   etat_licence_courant, veiller_licence : le
+                              serveur lit et dit l'état, licence.py décide ; il
+                              ne refuse jamais un dépôt pour elle.
   Arrêt concerté (C5-T2a)     Compteurs de dépôts, demande d'arrêt de maj.py,
                               et la protection Windows du dossier réservé
                               (sous-bannière).
@@ -2035,122 +2038,6 @@ def avertissement_certificat(echeance, jours, reemission_active=True):
             "expire »).")
 
 
-# --------------------------------------------------------------------------
-# Licence d'abonnement (C8-T1a)
-# --------------------------------------------------------------------------
-
-# Ce que cette section ne fait JAMAIS : refuser une requête, un dépôt ou le
-# démarrage à cause d'une licence, écrire un fichier, ouvrir une connexion, ni
-# mémoriser une date (D-L6). Elle sert l'état à la tablette, qui seule peut refuser
-# un NOUVEL export : le refus côté serveur effacerait des bilans en file, un 400 les
-# retirant de la file du navigateur (D-L8). traiter_post n'en lit rien (garde de
-# tests). Contrat : docs/contrats/C8-T1.md.
-
-# Le contenu des trois fichiers de licence, et les dates de modification d'où il
-# vient : tant qu'elles ne changent pas, la vérification Ed25519 (en Python pur) ne
-# se rejoue pas. Le JOUR, lui, se recalcule à chaque appel.
-_CACHE_LICENCE = {"empreintes": None, "contenu": None}
-_verrou_licence = threading.Lock()
-
-# Veille de la licence : l'état déjà écrit, et l'instant monotone de l'écriture.
-_VEILLE_LICENCE = {"etat": None, "mono": None}
-_verrou_veille_licence = threading.Lock()
-# Les états sans rappel : ni abonnement à surveiller (« inactive »), ni échéance
-# proche (« valide »). Tout autre état se répète une fois par INTERVALLE.
-ETATS_LICENCE_NOMINAUX = ("inactive", "valide")
-INTERVALLE_RAPPEL_LICENCE = 24 * 3600
-
-
-def _contenu_licence():
-    """Ce que disent les fichiers de licence (voir licence.lire_depuis_la_racine),
-    relu seulement quand l'un d'eux a changé de date de modification ou de taille.
-
-    Une empreinte inutilisable (erreur de lecture autre qu'un fichier absent) ne
-    met rien en cache : une panne passagère ne doit pas se figer.
-    """
-    empreintes = licence.empreintes_des_fichiers(RACINE)
-    with _verrou_licence:
-        if empreintes is not None and _CACHE_LICENCE["empreintes"] == empreintes:
-            return _CACHE_LICENCE["contenu"]
-        contenu = licence.lire_depuis_la_racine(RACINE)
-        _CACHE_LICENCE["empreintes"] = empreintes
-        _CACHE_LICENCE["contenu"] = contenu
-        return contenu
-
-
-def etat_licence_courant(jour=None):
-    """(état, fin, limite_export, motif) de la licence AUJOURD'HUI (voir
-    licence.etat_licence). Ne lève jamais pour une faute de fichier.
-
-    `jour` (une `datetime.date`) s'injecte ; par défaut, la date LOCALE du PC. En
-    mode « inactive », aucun fichier n'est ouvert.
-    """
-    if LICENCE_MODE == "inactive":
-        return licence.etat_licence(LICENCE_MODE, None, None, None)
-    if jour is None:
-        jour = datetime.date.today()
-    return licence.etat_licence(LICENCE_MODE, _contenu_licence(), LICENCE_CLIENT, jour)
-
-
-def client_attendu_licence(config):
-    """Le client (`cabinet-NN`) de config["mise_a_jour"]["client"], ou None.
-
-    C'est l'identifiant que le client de mise à jour lit aussi (D-L11) : un seul
-    identifiant d'installation, avec la même forme. Absent ou hors forme, il vaut
-    None, et une licence ne peut alors être « valide » pour personne.
-    """
-    bloc = config.get("mise_a_jour") if isinstance(config, dict) else None
-    client = bloc.get("client") if isinstance(bloc, dict) else None
-    if isinstance(client, str) and paquet_signe._CLIENT.fullmatch(client):
-        return client
-    return None
-
-
-def detail_licence(mode, etat, motif):
-    """Le détail de la ligne LICENCE : des jetons fermés, jamais un client, une date
-    ni un chemin. Un jeton hors de son vocabulaire ne passe pas (comme
-    detail_refus_logo), il se replie sur un jeton neutre."""
-    if mode not in licence.MODES:
-        mode = "inactive"
-    if etat not in licence.ETATS:
-        etat = "invalide"
-    detail = "mode={} etat={}".format(mode, etat)
-    if etat == "invalide":
-        detail += " motif={}".format(
-            motif if motif in licence.MOTIFS_INVALIDE else "forme")
-    return detail
-
-
-def veiller_licence(jour=None, mono=time.monotonic):
-    """Écrit la ligne LICENCE quand il le faut, sinon se tait.
-
-    La ligne est écrite : toujours au premier appel (le démarrage) ; ensuite si le
-    triplet (mode, état, motif) a changé ; ou, hors des états nominaux, si la
-    dernière écriture date d'au moins INTERVALLE_RAPPEL_LICENCE : un abonnement en
-    grâce doit figurer dans tout extrait récent du journal. Les jours ne comptent
-    pas dans la comparaison, sans quoi chaque cabinet écrirait une ligne par jour.
-
-    Totale, comme veiller_certificat : la décision se prend sous un verrou propre,
-    l'écriture hors de tout verrou (journaliser_technique prend _verrou_journal,
-    qui n'est pas réentrant).
-    """
-    etat, _, _, motif = etat_licence_courant(jour)
-    cle = (LICENCE_MODE, etat, motif)
-    with _verrou_veille_licence:
-        dernier = _VEILLE_LICENCE["etat"]
-        instant = mono()
-        ecrire = (
-            dernier is None
-            or cle != dernier
-            or (etat not in ETATS_LICENCE_NOMINAUX
-                and instant - _VEILLE_LICENCE["mono"] >= INTERVALLE_RAPPEL_LICENCE))
-        if ecrire:
-            _VEILLE_LICENCE["etat"] = cle
-            _VEILLE_LICENCE["mono"] = instant
-    if ecrire:
-        journaliser_technique("LICENCE", detail_licence(LICENCE_MODE, etat, motif))
-
-
 def dernieres_lignes_techniques():
     """Au plus LIGNES_ETAT dernières lignes de technique.log courant, ou None
     quand le journal technique est désactivé.
@@ -2819,6 +2706,122 @@ def reemettre_si_due(maintenant=None):
         RESULTAT_REEMISSION = "echec"
         journaliser_technique(
             "REEMISSION", "resultat=echec etape={}".format(etape))
+
+
+# --------------------------------------------------------------------------
+# Licence d'abonnement (C8-T1a)
+# --------------------------------------------------------------------------
+
+# Ce que cette section ne fait JAMAIS : refuser une requête, un dépôt ou le
+# démarrage à cause d'une licence, écrire un fichier, ouvrir une connexion, ni
+# mémoriser une date (D-L6). Elle sert l'état à la tablette, qui seule peut refuser
+# un NOUVEL export : le refus côté serveur effacerait des bilans en file, un 400 les
+# retirant de la file du navigateur (D-L8). traiter_post n'en lit rien (garde de
+# tests). Contrat : docs/contrats/C8-T1.md.
+
+# Le contenu des trois fichiers de licence, et les dates de modification d'où il
+# vient : tant qu'elles ne changent pas, la vérification Ed25519 (en Python pur) ne
+# se rejoue pas. Le JOUR, lui, se recalcule à chaque appel.
+_CACHE_LICENCE = {"empreintes": None, "contenu": None}
+_verrou_licence = threading.Lock()
+
+# Veille de la licence : l'état déjà écrit, et l'instant monotone de l'écriture.
+_VEILLE_LICENCE = {"etat": None, "mono": None}
+_verrou_veille_licence = threading.Lock()
+# Les états sans rappel : ni abonnement à surveiller (« inactive »), ni échéance
+# proche (« valide »). Tout autre état se répète une fois par INTERVALLE.
+ETATS_LICENCE_NOMINAUX = ("inactive", "valide")
+INTERVALLE_RAPPEL_LICENCE = 24 * 3600
+
+
+def _contenu_licence():
+    """Ce que disent les fichiers de licence (voir licence.lire_depuis_la_racine),
+    relu seulement quand l'un d'eux a changé de date de modification ou de taille.
+
+    Une empreinte inutilisable (erreur de lecture autre qu'un fichier absent) ne
+    met rien en cache : une panne passagère ne doit pas se figer.
+    """
+    empreintes = licence.empreintes_des_fichiers(RACINE)
+    with _verrou_licence:
+        if empreintes is not None and _CACHE_LICENCE["empreintes"] == empreintes:
+            return _CACHE_LICENCE["contenu"]
+        contenu = licence.lire_depuis_la_racine(RACINE)
+        _CACHE_LICENCE["empreintes"] = empreintes
+        _CACHE_LICENCE["contenu"] = contenu
+        return contenu
+
+
+def etat_licence_courant(jour=None):
+    """(état, fin, limite_export, motif) de la licence AUJOURD'HUI (voir
+    licence.etat_licence). Ne lève jamais pour une faute de fichier.
+
+    `jour` (une `datetime.date`) s'injecte ; par défaut, la date LOCALE du PC. En
+    mode « inactive », aucun fichier n'est ouvert.
+    """
+    if LICENCE_MODE == "inactive":
+        return licence.etat_licence(LICENCE_MODE, None, None, None)
+    if jour is None:
+        jour = datetime.date.today()
+    return licence.etat_licence(LICENCE_MODE, _contenu_licence(), LICENCE_CLIENT, jour)
+
+
+def client_attendu_licence(config):
+    """Le client (`cabinet-NN`) de config["mise_a_jour"]["client"], ou None.
+
+    C'est l'identifiant que le client de mise à jour lit aussi (D-L11) : un seul
+    identifiant d'installation, avec la même forme. Absent ou hors forme, il vaut
+    None, et une licence ne peut alors être « valide » pour personne.
+    """
+    bloc = config.get("mise_a_jour") if isinstance(config, dict) else None
+    client = bloc.get("client") if isinstance(bloc, dict) else None
+    if isinstance(client, str) and paquet_signe._CLIENT.fullmatch(client):
+        return client
+    return None
+
+
+def detail_licence(mode, etat, motif):
+    """Le détail de la ligne LICENCE : des jetons fermés, jamais un client, une date
+    ni un chemin. Un jeton hors de son vocabulaire ne passe pas (comme
+    detail_refus_logo), il se replie sur un jeton neutre."""
+    if mode not in licence.MODES:
+        mode = "inactive"
+    if etat not in licence.ETATS:
+        etat = "invalide"
+    detail = "mode={} etat={}".format(mode, etat)
+    if etat == "invalide":
+        detail += " motif={}".format(
+            motif if motif in licence.MOTIFS_INVALIDE else "forme")
+    return detail
+
+
+def veiller_licence(jour=None, mono=time.monotonic):
+    """Écrit la ligne LICENCE quand il le faut, sinon se tait.
+
+    La ligne est écrite : toujours au premier appel (le démarrage) ; ensuite si le
+    triplet (mode, état, motif) a changé ; ou, hors des états nominaux, si la
+    dernière écriture date d'au moins INTERVALLE_RAPPEL_LICENCE : un abonnement en
+    grâce doit figurer dans tout extrait récent du journal. Les jours ne comptent
+    pas dans la comparaison, sans quoi chaque cabinet écrirait une ligne par jour.
+
+    Totale, comme veiller_certificat : la décision se prend sous un verrou propre,
+    l'écriture hors de tout verrou (journaliser_technique prend _verrou_journal,
+    qui n'est pas réentrant).
+    """
+    etat, _, _, motif = etat_licence_courant(jour)
+    cle = (LICENCE_MODE, etat, motif)
+    with _verrou_veille_licence:
+        dernier = _VEILLE_LICENCE["etat"]
+        instant = mono()
+        ecrire = (
+            dernier is None
+            or cle != dernier
+            or (etat not in ETATS_LICENCE_NOMINAUX
+                and instant - _VEILLE_LICENCE["mono"] >= INTERVALLE_RAPPEL_LICENCE))
+        if ecrire:
+            _VEILLE_LICENCE["etat"] = cle
+            _VEILLE_LICENCE["mono"] = instant
+    if ecrire:
+        journaliser_technique("LICENCE", detail_licence(LICENCE_MODE, etat, motif))
 
 
 # --------------------------------------------------------------------------

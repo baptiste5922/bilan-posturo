@@ -12,7 +12,7 @@ ce fichier éprouve la décision, la bascule et la trace.
   TestOrchestration — `reemettre_si_due` : déclencheurs, indépendance de
                       l'adresse, chaque étape d'échec, ordre disque puis mémoire,
                       détail fermé et sans adresse ;
-  TestFil           — trois `try` indépendants, premier délai ;
+  TestFil           — quatre `try` indépendants, premier délai ;
   TestAvertissementConsole — la phrase de la console, réémission active ou non ;
   TestInterrupteur  — `reemission_automatique` : seul `true` active ;
   TestEtat          — `/etat` : la clé, la ligne, les phrases ;
@@ -1200,12 +1200,13 @@ class TestFil(unittest.TestCase):
                            fabriquer("veille"))
                 self.assertEqual(appels, {"entretien": 3, "reemission": 3, "veille": 3})
 
-    def test_trois_try_independants_dans_le_source(self):
+    def test_quatre_try_independants_dans_le_source(self):
         # MB8 : le `try` de la réémission n'est pas fusionné avec celui de la veille.
+        # C8-T1a : la veille de la licence a le sien, après celle du certificat.
         noeud = fonction_du_serveur("boucle_purge_periodique")
         essais = sorted((n for n in ast.walk(noeud) if isinstance(n, ast.Try)),
                         key=lambda n: n.lineno)
-        self.assertEqual(len(essais), 3)
+        self.assertEqual(len(essais), 4)
 
         def appels(essai):
             return [c.func.id for stmt in essai.body for c in ast.walk(stmt)
@@ -1214,6 +1215,7 @@ class TestFil(unittest.TestCase):
         self.assertIn("entretenir_journaux", appels(essais[0]))
         self.assertEqual(appels(essais[1]), ["reemettre_si_due"])
         self.assertEqual(appels(essais[2]), ["veiller_certificat"])
+        self.assertEqual(appels(essais[3]), ["veiller_licence"])
         for essai in essais:
             self.assertEqual(len(essai.handlers), 1)
             self.assertEqual(essai.handlers[0].type.id, "Exception")
@@ -1478,7 +1480,7 @@ class TestEtat(unittest.TestCase):
                 etat = serveur.construire_etat(self.config(), self.dossier)
                 self.assertEqual(etat["certificat_reemission"], jeton)
                 self.assertEqual(list(etat), list(serveur.CLES_ETAT))
-                self.assertEqual(len(etat), 17)
+                self.assertEqual(len(etat), 20)
 
     def test_la_page_porte_la_ligne_et_sa_phrase(self):
         dossier = self.dossier
