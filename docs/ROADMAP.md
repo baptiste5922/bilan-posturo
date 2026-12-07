@@ -1928,26 +1928,52 @@ abonné d'un ex-abonné. À cadrer pendant l'industrialisation, pas après.
 > avec le même mécanisme et le même message clair que le refus d'un bilan
 > anonyme (C2-T1). Le serveur ne s'arrête jamais, et les bilans déjà produits
 > ne sont jamais touchés.
+>
+> **D-L1, confirmée par Baptiste le 7 décembre 2026 :** cette décision fait foi
+> sur le texte plus ancien de la fiche. Le gel des mises à jour d'une installation expirée est abandonné : aucune
+> ligne de `maj.py` ne lit la licence, et la fin d'un contrat se traduit **côté
+> éditeur** (il cesse de publier et de renouveler). Contrat :
+> `docs/contrats/C8-T1.md`.
 
-- **Effort :** M
+- **Effort :** L en deux tranches (T1a L, T1b M)
 - **Process :** Complet — clé signée et vérification : même exigence que C5-T1.
-- **Dépendances :** C5-T1 (même outillage de signature), C0-T1
+- **Dépendances :** C5-T1 (même outillage de signature), C0-T1, C2-T1.
+  T1b ajoute C5-T3 (hébergeur), D9 et D-M3.
 - **Périmètre :** `serveur/licence.py` (nouveau)
+- **Découpage :**
+  - **C8-T1a — licence signée, état, bandeau, refus d'export** (contractée) : format
+    de licence, vérification Ed25519 locale, état (valide, grâce, expirée), route
+    `GET /licence`, bandeau, refus d'export dans le navigateur, interrupteur
+    `licence_mode`, outil d'émission, pose manuelle en séance. Aucune requête
+    réseau.
+  - **C8-T1b — renouvellement automatique** (à contracter) : licence tirée par
+    `maj.py` depuis l'adresse imprévisible du client, test octet par octet de la
+    requête sortante, « trois semaines sans réseau ». **Bloquée** par C5-T3, D9 et
+    D-M3. Tant qu'elle n'existe pas, une licence se renouvelle par dépôt d'un
+    fichier en séance d'assistance.
 - **Travail :**
-  1. Clé signée portant un identifiant d'installation et une date de fin.
-  2. Renouvellement par appel sortant périodique. **Seul un identifiant
-     d'installation circule** — compatible avec « aucune donnée de santé ne
-     sort », et cette propriété doit rester vérifiable par lecture du code.
-  3. Expiration **sans rien casser** : avertissement croissant, puis arrêt des
-     mises à jour. Jamais de blocage de l'accès aux bilans déjà produits —
-     bloquer l'accès à des données de santé pour un impayé est une faute.
-  4. Tolérance de panne réseau : plusieurs semaines de grâce, un cabinet hors
-     ligne n'est pas un fraudeur.
+  1. Licence signée portant un identifiant d'installation (`cabinet-NN`) et une
+     date de fin (T1a).
+  2. Renouvellement par appel sortant périodique, **tiré** par `maj.py` (T1b).
+     La requête est celle qui existe déjà : aucun corps, aucun cookie, et
+     l'identifiant d'installation est le chemin imprévisible lui-même. Cette
+     propriété doit rester vérifiable par lecture du code.
+  3. Expiration **sans rien casser**, selon la décision du 3 novembre : un bandeau
+     (avec le décompte des jours restants) pendant trente jours, puis la saisie et
+     le brouillon restent possibles et l'export d'un **nouveau** bilan est refusé
+     dans le navigateur. Jamais d'arrêt du serveur, jamais de refus côté serveur,
+     jamais un bilan produit ou en file touché. Sans réglage explicite
+     (`licence_mode`), rien n'est actif.
+  4. Tolérance de panne réseau : elle tient dans la durée de la licence au-delà de
+     sa période de republication (T1b), sans « dernier contact » mémorisé.
 - **Critères d'acceptation :**
-  - Une licence expirée affiche un avertissement et laisse le bilan se faire.
-  - Trois semaines sans réseau n'altèrent rien.
-  - La requête sortante ne contient que l'identifiant d'installation et la
-    version ; un test le vérifie octet par octet.
+  - Une licence expirée depuis moins de trente jours affiche un bandeau et laisse
+    exporter ; au-delà, la saisie et le brouillon restent possibles, l'export d'un
+    nouveau bilan est refusé avec un message, et aucun bilan déjà produit ou en
+    attente d'envoi n'est touché.
+  - Trois semaines sans réseau n'altèrent rien (T1b).
+  - La requête sortante ne contient rien de plus que ce que la requête de mise à
+    jour contient déjà ; un test le vérifie octet par octet (T1b).
 - **Risque :** un mécanisme trop zélé transforme une panne d'abonnement en
   incident de soin.
 
@@ -2070,7 +2096,7 @@ C2-T1 identité ─────────────────────�
 C4-T3 /etat ──► C4-T5 Tailscale
 C3-T2 certificat ──► C3-T3 installateur ──► C3-T4 recette
 C5-T1 signature ──► C5-T2 client de MAJ ──► C5-T3 publication
-C8-T1 licence technique
+C8-T1a licence signée ──► C8-T1b renouvellement (après C5-T3, D9, D-M3)
 C9-T1 feuille de route ──► C9-T2 atelier ──► C9-T3 politique
 C6, C7 au fil de l'eau, chaque tâche avec ses tests
 ```
