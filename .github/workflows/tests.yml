@@ -113,6 +113,11 @@ jobs:
       - name: Run logo tests
         run: node tests/test_logo.js
 
+      # Licence d'abonnement (C8-T1a) : bandeau, garde d'export, file des bilans.
+      # Ne lit que script.js et les deux pages HTML ; aucun serveur, aucune clé.
+      - name: Run licence tests
+        run: node tests/test_licence_navigateur.js
+
   lint:
     runs-on: ubuntu-latest
     steps:

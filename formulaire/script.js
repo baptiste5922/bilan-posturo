@@ -326,6 +326,16 @@ async function exporterBilanPDF() {
             annoncer(message, "erreur", true);
             return;
         }
+        // Abonnement terminé depuis plus de la grâce, sur le PC ET sur cette tablette :
+        // l'export d'un NOUVEAU bilan est refusé, comme pour l'identité, avant toute
+        // capture et avant la mise en file (contrat C8-T1). Le brouillon et les champs
+        // ne sont pas touchés ; la file des bilans déjà produits continue de partir.
+        // Tout autre cas, dont une licence illisible, laisse exporter.
+        const suspendu = await messageSiExportSuspendu();
+        if (suspendu) {
+            annoncer(suspendu, "erreur", true);
+            return;
+        }
         // Une grille trop large pour être réduite lisiblement : l'export est
         // refusé, comme pour l'identité, AVANT toute capture et avant la mise
         // en file — aucun PDF rogné n'entre dans la file ni sur le PC. Le
@@ -1087,6 +1097,255 @@ function logoPret() {
     });
 }
 
+/* ===================== Licence d'abonnement (C8-T1) ===================== */
+
+// L'abonnement d'un cabinet se lit sur le PC (GET /licence, authentifiée) ; la
+// tablette en tire un bandeau et, dans un seul cas, le refus d'un NOUVEL export.
+// Ce bloc et la garde d'exporterBilanPDF() sont les seuls endroits de ce fichier
+// qui connaissent la licence : la file, le dépôt, le brouillon et l'enregistrement
+// sur la tablette n'en savent rien, et c'est voulu. Un refus qui toucherait la file
+// ferait perdre des bilans (un 400 en retire l'entrée) ; ce que la praticienne a
+// déjà produit ou saisi ne dépend jamais de son abonnement (contrat C8-T1, D-L8).
+//
+// Ce n'est pas une protection : un navigateur de développement la contourne, et
+// c'est assumé. Le mécanisme rend visible la fin d'un abonnement pour un client
+// honnête. D'où la règle qui arbitre tout le reste : entre refuser à tort et
+// laisser passer, on laisse passer. Le refus exige DEUX affirmations concordantes
+// (le PC dit « expirée » ET la date de cette tablette le confirme), et tout le
+// reste (PC injoignable, réponse illisible, licence absente, invalide, horloge
+// douteuse) laisse exporter.
+//
+// Le nombre de jours de grâce n'est pas connu d'ici : le PC envoie la dernière date
+// d'export (`limite_export`), calculée à un seul endroit.
+
+const RELANCE_LICENCE = 3600000;   // ms : la page reste ouverte des jours, le bandeau se rafraîchit chaque heure
+const MODES_LICENCE = ["inactive", "avertir", "exiger"];
+const ETATS_LICENCE = ["inactive", "valide", "grace", "expiree", "absente", "invalide", "horloge"];
+const MOIS_LICENCE = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+                      "août", "septembre", "octobre", "novembre", "décembre"];
+const MS_PAR_JOUR_LICENCE = 86400000;
+
+const TEXTE_LICENCE_A_VERIFIER = "La licence de ce poste est à vérifier. "
+    + "L'export reste possible. Prévenez le support.";
+
+/** null tant qu'aucune réponse exploitable n'a été reçue du serveur. */
+let licenceDuPoste = null;
+
+// Même mécanisme que cabinetGeneration : seule la lecture démarrée en dernier a le
+// droit d'écrire l'état partagé, quel que soit l'ordre dans lequel les réponses
+// arrivent (le bandeau au chargement et la relecture d'un export peuvent se croiser).
+let licenceGeneration = 0;
+
+/** Vrai pour `AAAA-MM-JJ` désignant un vrai jour du calendrier. */
+function jourLicenceValide(valeur) {
+    const morceaux = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof valeur === "string" ? valeur : "");
+    if (!morceaux) return false;
+    const annee = Number(morceaux[1]), mois = Number(morceaux[2]), jour = Number(morceaux[3]);
+    const date = new Date(Date.UTC(annee, mois - 1, jour));
+    return date.getUTCFullYear() === annee && date.getUTCMonth() === mois - 1
+        && date.getUTCDate() === jour;
+}
+
+/**
+ * Vrai si la réponse a exactement la forme que le serveur promet : un mode et un
+ * état connus, qui s'accordent (« inactive » va avec « inactive »), et, pour les
+ * trois états qui portent une échéance, des dates réelles. Toute autre chose est
+ * traitée comme une absence de réponse, donc ne refuse rien.
+ */
+function licenceBienFormee(donnees) {
+    if (!donnees || typeof donnees !== "object") return false;
+    if (MODES_LICENCE.indexOf(donnees.mode) < 0) return false;
+    if (ETATS_LICENCE.indexOf(donnees.etat) < 0) return false;
+    if ((donnees.mode === "inactive") !== (donnees.etat === "inactive")) return false;
+    const dates = [donnees.fin, donnees.limite_export];
+    for (let i = 0; i < dates.length; i++) {
+        if (dates[i] !== null && !jourLicenceValide(dates[i])) return false;
+    }
+    const avecEcheance = ["valide", "grace", "expiree"].indexOf(donnees.etat) >= 0;
+    if (avecEcheance && (donnees.fin === null || donnees.limite_export === null)) return false;
+    return true;
+}
+
+/**
+ * Lit l'état de la licence sur le PC. Toute réponse non ok, tout JSON hors forme ou
+ * toute exception (délai dépassé, PC injoignable) rendent null : une licence qu'on
+ * ne peut pas lire n'est jamais une raison de refuser un bilan (D-L5).
+ */
+async function chargerLicence() {
+    const generation = ++licenceGeneration;
+    const abandon = new AbortController();
+    const minuterie = setTimeout(function () { abandon.abort(); }, DELAI_CABINET);
+    let resultat = null;
+    try {
+        const reponse = await fetch("/licence", {
+            cache: "no-store",
+            signal: abandon.signal
+        });
+        if (reponse.ok) {
+            const donnees = await reponse.json();
+            if (licenceBienFormee(donnees)) resultat = donnees;
+        }
+    } catch (erreur) {
+        resultat = null;
+    } finally {
+        clearTimeout(minuterie);
+    }
+    if (generation === licenceGeneration) {
+        licenceDuPoste = resultat;
+    }
+    return licenceDuPoste;
+}
+
+/** `AAAA-MM-JJ` de la date LOCALE de la tablette : des jours calendaires, pas des instants. */
+function jourTablette() {
+    const maintenant = new Date();
+    const deux = function (n) { return (n < 10 ? "0" : "") + n; };
+    return maintenant.getFullYear() + "-" + deux(maintenant.getMonth() + 1) + "-"
+         + deux(maintenant.getDate());
+}
+
+/**
+ * Ce que dit l'horloge de la TABLETTE de l'échéance reçue : « valide », « grace »
+ * ou « expiree ». Comparaison de chaînes `AAAA-MM-JJ`, qui se classent comme les
+ * dates ; `fin` est le dernier jour valide et `limite_export` le dernier jour
+ * d'export, tous deux inclus.
+ */
+function verdictTablette(licence, jour) {
+    if (jour <= licence.fin) return "valide";
+    if (jour <= licence.limite_export) return "grace";
+    return "expiree";
+}
+
+/**
+ * Vrai SEULEMENT si le PC et la tablette concordent : mode « exiger », état
+ * « expiree » côté PC, et date de la tablette au-delà de la limite. Une seule
+ * horloge avancée par accident donne un bandeau, jamais un refus.
+ */
+function exportBloque(licence, jour) {
+    return !!licence
+        && licence.mode === "exiger"
+        && licence.etat === "expiree"
+        && verdictTablette(licence, jour) === "expiree";
+}
+
+/** « 7 décembre 2026 » d'un `AAAA-MM-JJ` valide. */
+function dateLicenceEnFrancais(jour) {
+    const morceaux = jour.split("-");
+    const numero = Number(morceaux[2]);
+    return (numero === 1 ? "1er" : String(numero)) + " "
+        + MOIS_LICENCE[Number(morceaux[1]) - 1] + " " + morceaux[0];
+}
+
+/** Nombre de jours d'export restants, aujourd'hui compris, jusqu'à `limite` comprise. */
+function joursRestantsLicence(limite, jour) {
+    const aMinuit = function (date) {
+        const m = date.split("-");
+        return Date.UTC(Number(m[0]), Number(m[1]) - 1, Number(m[2]));
+    };
+    return Math.round((aMinuit(limite) - aMinuit(jour)) / MS_PAR_JOUR_LICENCE) + 1;
+}
+
+/**
+ * Le texte du bandeau, ou null quand il n'y a rien à dire. Textes fixés par le
+ * contrat (D-L12) ; le moteur n'invente ni ponctuation ni formulation.
+ */
+function texteBandeauLicence(licence, jour) {
+    if (!licence || licence.mode === "inactive") return null;
+    if (licence.etat === "absente" || licence.etat === "invalide") {
+        return TEXTE_LICENCE_A_VERIFIER;
+    }
+    if (["valide", "grace", "expiree"].indexOf(licence.etat) < 0) return null;   // « horloge » : rien à dire
+
+    // Le PC et la tablette ne comptent pas le même jour : l'un des deux a une horloge
+    // fausse. On ne devine pas laquelle, on invite à vérifier, et rien n'est refusé.
+    const verdict = verdictTablette(licence, jour);
+    if (verdict !== licence.etat) return TEXTE_LICENCE_A_VERIFIER;
+
+    if (licence.etat === "valide") return null;
+    const fin = dateLicenceEnFrancais(licence.fin);
+    const limite = dateLicenceEnFrancais(licence.limite_export);
+    if (licence.etat === "grace") {
+        const restants = joursRestantsLicence(licence.limite_export, jour);
+        return "L'abonnement de ce poste a pris fin le " + fin + ". L'export des bilans "
+            + "reste possible jusqu'au " + limite + " (" + restants + " "
+            + (restants > 1 ? "jours" : "jour") + "). Prévenez le support pour le renouveler.";
+    }
+    if (licence.mode === "exiger") {
+        return "L'abonnement de ce poste a pris fin le " + fin + ". L'export des nouveaux "
+            + "bilans est suspendu depuis le " + limite + ". Vos bilans déjà produits ne "
+            + "sont pas touchés. Prévenez le support.";
+    }
+    return "L'abonnement de ce poste a pris fin le " + fin + ". "
+        + "Prévenez le support pour le renouveler.";
+}
+
+/**
+ * Affiche ou masque #bandeau-licence. Le bandeau est créé à la demande, PREMIER
+ * ENFANT de <body> : jamais dans #form-bilan, que la capture du PDF photographie.
+ * Quand il n'y a rien à dire et qu'il n'existe pas, rien n'est ajouté au DOM : la
+ * page d'un cabinet sans licence reste celle d'avant. `textContent` seul. Ne lève
+ * jamais : un bandeau raté ne doit rien coûter à la consultation.
+ */
+function appliquerBandeauLicence(licence, jour) {
+    try {
+        const texte = texteBandeauLicence(licence, jour === undefined ? jourTablette() : jour);
+        let bandeau = document.getElementById("bandeau-licence");
+        if (texte === null) {
+            if (bandeau) {
+                bandeau.textContent = "";
+                bandeau.hidden = true;
+            }
+            return;
+        }
+        if (!bandeau) {
+            bandeau = document.createElement("div");
+            bandeau.id = "bandeau-licence";
+            bandeau.setAttribute("role", "status");
+            document.body.insertBefore(bandeau, document.body.firstChild);
+        }
+        bandeau.textContent = texte;
+        bandeau.hidden = false;
+    } catch (erreur) {
+        console.warn("Bandeau de licence non affiché :", erreur);
+    }
+}
+
+/** « L'abonnement… suspendu » : le message d'un export refusé (D-L12). */
+function messageExportSuspendu(fin) {
+    return "L'abonnement de ce poste a pris fin le " + dateLicenceEnFrancais(fin)
+        + " : l'export des nouveaux bilans est suspendu. Votre saisie est conservée, "
+        + "et les bilans déjà produits restent sur le PC et sur la tablette. "
+        + "Prévenez le support.";
+}
+
+/**
+ * La garde d'export : relit la licence (une seconde de réseau local, au pire
+ * DELAI_CABINET), rafraîchit le bandeau, et rend le message de refus si, et
+ * seulement si, l'export doit être refusé ; sinon null. Ne lève jamais : une
+ * défaillance ici laisse exporter, comme toute réponse illisible.
+ */
+async function messageSiExportSuspendu() {
+    try {
+        const etat = await chargerLicence();
+        const jour = jourTablette();
+        appliquerBandeauLicence(etat, jour);
+        if (exportBloque(etat, jour)) return messageExportSuspendu(etat.fin);
+    } catch (erreur) {
+        console.warn("Licence non vérifiée, export autorisé :", erreur);
+    }
+    return null;
+}
+
+/** Charge la licence au démarrage, sans attendre, puis chaque heure. */
+function demarrerLicence() {
+    chargerLicence().then(appliquerBandeauLicence);
+    setInterval(function () {
+        chargerLicence().then(appliquerBandeauLicence);
+    }, RELANCE_LICENCE);
+}
+
+/* ===================== Fin de la licence d'abonnement ===================== */
+
 /**
  * Affiche le numéro de version en pied de page (C4-T4), lu dans
  * version.json — la source unique que le serveur lit aussi au démarrage.
@@ -1149,6 +1408,7 @@ function demarrerApplication() {
     // propriété à préserver — « le formulaire reste utilisable » même si le
     // PC est injoignable à cet instant.
     chargerCabinet().then(appliquerCabinet);
+    demarrerLicence();
     afficherVersion();
 }
 
