@@ -14,7 +14,9 @@ ils signent par le signataire de test en Python pur.
 """
 
 import ast
+import base64
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -27,6 +29,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 import unicodedata
 import zipfile
 from pathlib import Path
@@ -36,6 +39,7 @@ sys.path.insert(0, str(RACINE / "serveur"))
 sys.path.insert(0, str(RACINE / "tests" / "outils"))
 sys.path.insert(0, str(RACINE / "tests"))
 
+import licence as licence_abonnement  # noqa: E402
 import paquet_signe as ps  # noqa: E402
 import ed25519_essai as essai  # noqa: E402
 from test_scripts_installation import lire_motif_des_secrets  # noqa: E402
@@ -729,6 +733,362 @@ class PaquetSigne(unittest.TestCase):
         self.assertIn("existe déjà", resultat.stderr)
 
 
+# --------------------------------------------------------------------------
+# Licence d'abonnement (C8-T1a) : generer-cle licence-…, emettre-licence,
+# verifier-licence, et le refus du rôle croisé
+# --------------------------------------------------------------------------
+
+GRAINE_VERIFICATION = bytes(range(40, 72))
+
+
+@unittest.skipIf(cryptography_absente(), "cryptography requis pour générer et signer")
+class EmissionDeLicence(unittest.TestCase):
+    """S1 à S3 : les clés se génèrent et se signent avec `cryptography` (CI et Mac
+    3.14), jamais avec une clé réelle ; les dossiers sont jetables et HORS du dépôt."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.travail = tempfile.mkdtemp(prefix="bilan-licence-outil-")
+        cls.cles = os.path.join(cls.travail, "cles-jetables")
+        cls.serveur = os.path.join(cls.travail, "serveur")
+        os.makedirs(cls.cles)
+        os.makedirs(cls.serveur)
+        cls.licence_cle = cls.generer("licence-2026")
+        cls.autre_licence = cls.generer("licence-2027")
+        cls.publication_cle = cls.generer("publication-2026")
+        cls.liste = os.path.join(cls.serveur, "cles_licence.json")
+        with open(cls.liste, "w", encoding="utf-8") as f:
+            f.write(cls.licence_cle["json"])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.travail, ignore_errors=True)
+
+    @classmethod
+    def generer(cls, nom):
+        resultat = lancer(SCRIPT, "generer-cle", "--dossier", cls.cles, "--nom", nom,
+                          "--phrase-stdin", entree=PHRASE + "\n")
+        if resultat.returncode != 0:
+            raise RuntimeError("generer-cle : " + resultat.stderr)
+        return {"json": resultat.stdout, "stderr": resultat.stderr,
+                "publique": json.loads(resultat.stdout)["cles"][0]["publique"],
+                "cle": os.path.join(cls.cles, nom + OUTIL.SUFFIXE_CLE_PRIVEE)}
+
+    def emettre(self, cle=None, sortie=None, client="cabinet-01", fin="2027-02-15",
+                emise_le="2026-12-07", cles=None, phrase=PHRASE, extra=()):
+        sortie = sortie or os.path.join(self.travail, "licence-%d.json" % time.time_ns())
+        arguments = ["emettre-licence", "--cle", cle or self.licence_cle["cle"],
+                     "--cles", cles or self.liste, "--client", client, "--fin", fin,
+                     "--sortie", sortie, "--phrase-stdin"]
+        if emise_le is not None:
+            arguments += ["--emise-le", emise_le]
+        arguments += list(extra)
+        resultat = lancer(SCRIPT, *arguments, entree=phrase + "\n")
+        resultat.sortie = sortie
+        return resultat
+
+    # -- S1 : generer-cle ------------------------------------------------------
+
+    def test_s1_generer_cle_de_licence_nomme_son_fichier_cible(self):
+        resultat = self.generer("licence-2099")
+        self.assertIn("serveur/cles_licence.json", resultat["stderr"])
+        self.assertNotIn("cles_publication.json", resultat["stderr"])
+        self.assertIn("docs/cle-licence.md", resultat["stderr"])
+        contenu = json.loads(resultat["json"])
+        self.assertEqual(contenu["cles"][0]["nom"], "licence-2099")
+        # Sortie standard = exactement l'objet à placer dans cles_licence.json, que le
+        # serveur charge comme celui de la publication.
+        self.assertEqual(ps.charger_cles_de_confiance(resultat["json"].encode()),
+                         (bytes.fromhex(resultat["publique"]),))
+        self.assertTrue(os.path.exists(resultat["cle"]))
+        self.assertNotIn("PRIVATE KEY", resultat["json"] + resultat["stderr"])
+
+    def test_s1_la_cle_de_publication_nomme_toujours_son_propre_fichier(self):
+        self.assertIn("serveur/cles_publication.json", self.publication_cle["stderr"])
+        self.assertNotIn("cles_licence.json", self.publication_cle["stderr"])
+
+    def test_s1_nom_hors_motif(self):
+        for nom in ("licence-26", "Licence-2026", "licence2026", "licence-2026_x",
+                    "licence-2026\n", "licences-2026"):
+            with self.subTest(nom=nom):
+                resultat = lancer(SCRIPT, "generer-cle", "--dossier", self.cles,
+                                  "--nom", nom, "--phrase-stdin", entree=PHRASE + "\n")
+                self.assertEqual(resultat.returncode, 2, resultat.stderr)
+
+    def test_s1_la_cle_de_licence_est_refusee_dans_le_depot(self):
+        resultat = lancer(SCRIPT, "generer-cle", "--dossier", str(RACINE / "docs"),
+                          "--nom", "licence-2088", "--phrase-stdin", entree=PHRASE + "\n")
+        self.assertEqual(resultat.returncode, 1)
+        self.assertFalse((RACINE / "docs" / "licence-2088-privee.pem").exists())
+
+    # -- S2 : emettre-licence --------------------------------------------------
+
+    def test_s2_licence_emise_lue_par_le_code_du_cabinet(self):
+        resultat = self.emettre()
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+        with open(resultat.sortie, "rb") as f:
+            octets = f.read()
+        cles = licence_abonnement.charger_cles_licence(self.licence_cle["json"].encode(), None)
+        contenu = licence_abonnement.lire_licence(octets, cles)
+        self.assertEqual(contenu, {
+            "type": "licence-abonnement", "format": 1, "produit": "bilan-posturo",
+            "client": "cabinet-01", "emise_le": "2026-12-07", "fin": "2027-02-15"})
+        self.assertIn("2027-03-17", resultat.stdout)       # fin + 30 jours
+        self.assertIn(licence_abonnement.NOM_FICHIER_LICENCE, resultat.stdout)
+        # Ni la clé, ni le PEM, ni la phrase ne sortent.
+        self.assertNotIn("PRIVATE KEY", resultat.stdout + resultat.stderr)
+        self.assertNotIn(PHRASE, resultat.stdout + resultat.stderr)
+        self.assertNotIn(self.licence_cle["publique"], octets.decode("utf-8"))
+
+    @unittest.skipIf(os.name == "nt", "les modes POSIX n'existent pas sous Windows")
+    def test_s2_le_fichier_est_lisible_par_la_tache_planifiee(self):
+        resultat = self.emettre()
+        self.assertEqual(stat.S_IMODE(os.stat(resultat.sortie).st_mode), 0o644)
+
+    def test_s2_le_serveur_et_l_outil_lisent_la_meme_licence(self):
+        resultat = self.emettre()
+        verification = lancer(SCRIPT, "verifier-licence", "--cles", self.liste,
+                              "--client", "cabinet-01", "--jour", "2026-12-07",
+                              resultat.sortie, sans_cryptography=True)
+        self.assertEqual(verification.returncode, 0, verification.stdout)
+        self.assertIn("LICENCE AUTHENTIQUE client cabinet-01", verification.stdout)
+
+    def test_s2_date_d_emission_par_defaut_aujourd_hui(self):
+        resultat = self.emettre(emise_le=None, fin="2099-01-01")
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+        with open(resultat.sortie, "rb") as f:
+            contenu = licence_abonnement.lire_licence(
+                f.read(), licence_abonnement.charger_cles_licence(
+                    self.licence_cle["json"].encode(), None))
+        self.assertEqual(contenu["emise_le"], datetime.date.today().isoformat())
+
+    def test_s2_refuse_une_cle_de_publication(self):
+        resultat = self.emettre(cle=self.publication_cle["cle"])
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("licence-", resultat.stderr)
+        self.assertFalse(os.path.exists(resultat.sortie))
+
+    def test_s2_refuse_une_cle_de_licence_absente_de_la_liste(self):
+        resultat = self.emettre(cle=self.autre_licence["cle"])
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("ne figure pas dans", resultat.stderr)
+        self.assertFalse(os.path.exists(resultat.sortie))
+
+    def test_s2_refuse_une_cle_partagee_avec_la_publication(self):
+        dossier = tempfile.mkdtemp(prefix="bilan-licence-partage-")
+        self.addCleanup(shutil.rmtree, dossier, ignore_errors=True)
+        with open(os.path.join(dossier, "cles_licence.json"), "w", encoding="utf-8") as f:
+            f.write(self.licence_cle["json"])
+        with open(os.path.join(dossier, "cles_publication.json"), "w", encoding="utf-8") as f:
+            f.write(self.licence_cle["json"])
+        resultat = self.emettre(cles=os.path.join(dossier, "cles_licence.json"))
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("jamais la même clé", resultat.stderr)
+        self.assertFalse(os.path.exists(resultat.sortie))
+
+    def test_s2_refuse_une_sortie_sous_le_depot(self):
+        for sortie in (str(RACINE / "docs" / "licence-essai.json"),
+                       str(RACINE / "licence-abonnement.json")):
+            with self.subTest(sortie=sortie):
+                resultat = self.emettre(sortie=sortie)
+                self.assertEqual(resultat.returncode, 1)
+                self.assertIn("dépôt", resultat.stderr)
+                self.assertFalse(os.path.exists(sortie))
+
+    def test_s2_une_cle_ou_une_sortie_dans_le_depot_est_refusee_sur_un_depot_jetable(self):
+        # Le refus ne dépend pas du vrai dépôt : sur une racine de dépôt déplacée, le
+        # même garde-fou joue (la fonction compare avec RACINE_DEPOT de l'outil).
+        faux_depot = os.path.join(self.travail, "faux-depot")
+        os.makedirs(os.path.join(faux_depot, "docs"))
+        copie = os.path.join(faux_depot, "docs", "licence-2026-privee.pem")
+        shutil.copy(self.licence_cle["cle"], copie)
+        sortie = os.path.join(self.travail, "sortie-faux-depot.json")
+        for cle, destination, attendu in (
+                (copie, sortie, "la clé privée est dans le dépôt"),
+                (self.licence_cle["cle"], os.path.join(faux_depot, "docs", "l.json"),
+                 "la licence ne s'écrit pas dans le dépôt")):
+            with self.subTest(attendu=attendu):
+                erreur = io.StringIO()
+                with unittest.mock.patch.object(OUTIL, "RACINE_DEPOT", faux_depot), \
+                        unittest.mock.patch.object(sys, "stdin", io.StringIO(PHRASE + "\n")), \
+                        contextlib.redirect_stderr(erreur), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    code = OUTIL.main([
+                        "emettre-licence", "--cle", cle, "--cles", self.liste,
+                        "--client", "cabinet-01", "--fin", "2027-02-15",
+                        "--emise-le", "2026-12-07", "--sortie", destination,
+                        "--phrase-stdin"])
+                self.assertEqual(code, 1, erreur.getvalue())
+                self.assertIn(attendu, erreur.getvalue())
+                self.assertFalse(os.path.exists(destination))
+
+    def test_s2_n_ecrase_jamais(self):
+        premiere = self.emettre()
+        self.assertEqual(premiere.returncode, 0)
+        with open(premiere.sortie, "rb") as f:
+            avant = f.read()
+        seconde = self.emettre(sortie=premiere.sortie, fin="2030-01-01")
+        self.assertEqual(seconde.returncode, 1)
+        self.assertIn("ne sera pas écrasé", seconde.stderr)
+        with open(premiere.sortie, "rb") as f:
+            self.assertEqual(f.read(), avant)
+
+    def test_s2_phrase_incorrecte(self):
+        resultat = self.emettre(phrase="une mauvaise phrase de passe de test")
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("phrase de passe incorrecte", resultat.stderr)
+        self.assertFalse(os.path.exists(resultat.sortie))
+
+    def test_s2_usage(self):
+        for nom, options in (
+                ("client invalide", dict(client="Cabinet-01")),
+                ("client vide", dict(client="")),
+                ("fin impossible", dict(fin="2027-02-30")),
+                ("fin au mauvais format", dict(fin="15/02/2027")),
+                ("fin avant l'émission", dict(fin="2026-12-06")),
+                ("émission impossible", dict(emise_le="2026-13-01"))):
+            with self.subTest(nom):
+                resultat = self.emettre(**options)
+                self.assertEqual(resultat.returncode, 2, resultat.stderr)
+                self.assertFalse(os.path.exists(resultat.sortie))
+
+    def test_s2_fin_le_jour_de_l_emission_est_acceptee(self):
+        resultat = self.emettre(fin="2026-12-07")
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+
+    def test_s2_liste_de_cles_illisible_ou_invalide(self):
+        resultat = self.emettre(cles=os.path.join(self.travail, "absente.json"))
+        self.assertEqual(resultat.returncode, 1)
+        invalide = os.path.join(self.travail, "invalide.json")
+        with open(invalide, "w", encoding="utf-8") as f:
+            f.write("{}")
+        resultat = self.emettre(cles=invalide)
+        self.assertEqual(resultat.returncode, 1)
+        self.assertFalse(os.path.exists(resultat.sortie))
+
+    def test_s2_une_ecriture_interrompue_ne_laisse_pas_de_licence_tronquee(self):
+        # La relecture par le code du cabinet efface ce qu'elle refuse.
+        sortie = os.path.join(self.travail, "relecture-refusee.json")
+        with unittest.mock.patch.object(
+                licence_abonnement, "lire_licence",
+                side_effect=licence_abonnement.LicenceRefusee("signature")), \
+                unittest.mock.patch.object(sys, "stdin", io.StringIO(PHRASE + "\n")), \
+                contextlib.redirect_stderr(io.StringIO()) as erreur, \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = OUTIL.main(["emettre-licence", "--cle", self.licence_cle["cle"],
+                               "--cles", self.liste, "--client", "cabinet-01",
+                               "--fin", "2027-02-15", "--emise-le", "2026-12-07",
+                               "--sortie", sortie, "--phrase-stdin"])
+        self.assertEqual(code, 1, erreur.getvalue())
+        self.assertIn("ne passerait pas la lecture du cabinet", erreur.getvalue())
+        self.assertFalse(os.path.exists(sortie))
+
+    # -- S3 : signer refuse une clé de licence ---------------------------------
+
+    def test_s3_signer_refuse_une_cle_de_licence(self):
+        archive = os.path.join(self.travail, "BilanPosturo-essai.zip")
+        resultat = lancer(SCRIPT, "signer", "--cle", self.licence_cle["cle"],
+                          "--client", "cabinet-01", "--version-minimale", "1.0.0",
+                          "--phrase-stdin", archive, entree=PHRASE + "\n")
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("clé de licence", resultat.stderr)
+        self.assertIn("publication", resultat.stderr)
+        self.assertFalse(os.path.exists(archive + OUTIL.SUFFIXE_MANIFESTE))
+        self.assertFalse(os.path.exists(archive + OUTIL.SUFFIXE_SIGNATURE))
+        # Contre-épreuve : une clé de publication passe ce garde-fou (et échoue plus
+        # loin, faute d'archive) : le refus ci-dessus est bien celui du rôle.
+        autre = lancer(SCRIPT, "signer", "--cle", self.publication_cle["cle"],
+                       "--client", "cabinet-01", "--version-minimale", "1.0.0",
+                       "--phrase-stdin", archive, entree=PHRASE + "\n")
+        self.assertEqual(autre.returncode, 1)
+        self.assertNotIn("clé de licence", autre.stderr)
+
+
+class VerificationDeLicence(unittest.TestCase):
+    """S4 : `verifier-licence` n'a besoin d'aucune clé privée, ni de cryptography."""
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp(prefix="bilan-verifier-licence-")
+        self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
+        self.cles = os.path.join(self.dossier, "cles_licence.json")
+        with open(self.cles, "w", encoding="utf-8") as f:
+            json.dump({"format": 1, "cles": [{
+                "nom": "licence-2026",
+                "publique": essai.cle_publique(GRAINE_VERIFICATION).hex()}]}, f)
+        self.fichier = self.poser("licence.json", {})
+
+    def poser(self, nom, remplacements, graine=GRAINE_VERIFICATION):
+        contenu = {"type": "licence-abonnement", "format": 1, "produit": "bilan-posturo",
+                   "client": "cabinet-01", "emise_le": "2026-01-15", "fin": "2027-02-15"}
+        contenu.update(remplacements)
+        signe = json.dumps(contenu, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        chemin = os.path.join(self.dossier, nom)
+        with open(chemin, "w", encoding="utf-8") as f:
+            json.dump({"format": 1,
+                       "contenu": base64.b64encode(signe).decode("ascii"),
+                       "signature": essai.signer(graine, signe).hex()}, f)
+        return chemin
+
+    def verifier(self, *options, fichier=None):
+        return lancer(SCRIPT, "verifier-licence", "--cles", self.cles, *options,
+                      fichier or self.fichier, sans_cryptography=True)
+
+    def test_s4_imprime_l_etat_et_les_dates(self):
+        for jour, etat in (("2026-06-01", "valide"), ("2027-02-15", "valide"),
+                           ("2027-02-16", "grace"), ("2027-03-17", "grace"),
+                           ("2027-03-18", "expiree"), ("2026-01-13", "horloge")):
+            with self.subTest(jour=jour):
+                resultat = self.verifier("--jour", jour)
+                self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+                self.assertIn("LICENCE AUTHENTIQUE client cabinet-01, émise le "
+                              "2026-01-15, fin le 2027-02-15", resultat.stdout)
+                self.assertIn("export possible jusqu'au : 2027-03-17", resultat.stdout)
+                self.assertIn("état au %s : %s" % (jour, etat), resultat.stdout)
+
+    def test_s4_sans_cle_privee_et_sans_cryptography(self):
+        # Le script est lancé avec `cryptography` rendue inimportable : seule la
+        # liste de clés publiques lui est donnée.
+        resultat = self.verifier("--jour", "2026-06-01")
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+        self.assertNotIn("cryptography", resultat.stderr)
+
+    def test_s4_refus_avec_motif(self):
+        autre = self.poser("autre.json", {}, graine=bytes(range(100, 132)))
+        resultat = self.verifier(fichier=autre)
+        self.assertEqual(resultat.returncode, 1)
+        self.assertEqual(resultat.stdout.strip(), "LICENCE REFUSÉE signature")
+        manifeste = self.poser("manifeste.json", {"type": "manifeste-mise-a-jour"})
+        self.assertEqual(self.verifier(fichier=manifeste).stdout.strip(),
+                         "LICENCE REFUSÉE type")
+        illisible = os.path.join(self.dossier, "illisible.json")
+        with open(illisible, "w", encoding="utf-8") as f:
+            f.write("{pas du json")
+        self.assertEqual(self.verifier(fichier=illisible).stdout.strip(),
+                         "LICENCE REFUSÉE forme")
+
+    def test_s4_autre_client(self):
+        resultat = self.verifier("--client", "cabinet-02", "--jour", "2026-06-01")
+        self.assertEqual(resultat.returncode, 1)
+        self.assertEqual(resultat.stdout.strip(), "LICENCE REFUSÉE client")
+
+    def test_s4_fichier_introuvable_et_usage(self):
+        resultat = self.verifier(fichier=os.path.join(self.dossier, "absent.json"))
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("LICENCE REFUSÉE forme", resultat.stdout)
+        for arguments in (["verifier-licence"], ["verifier-licence", "--cles", self.cles]):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(lancer(SCRIPT, *arguments).returncode, 2)
+        for options in (("--jour", "2026-02-30"), ("--client", "Cabinet-01")):
+            with self.subTest(options=options):
+                self.assertEqual(self.verifier(*options).returncode, 2)
+
+    def test_s4_une_cle_partagee_avec_la_publication_est_refusee(self):
+        shutil.copy(self.cles, os.path.join(self.dossier, "cles_publication.json"))
+        resultat = self.verifier("--jour", "2026-06-01")
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("jamais la même clé", resultat.stderr)
+
+
 class VerifierSansCryptography(unittest.TestCase):
     """`verifier` sans `cryptography` : tourne partout, y compris sous le 3.9.6 de macOS."""
 
@@ -945,7 +1305,9 @@ class GardesDeStructure(unittest.TestCase):
             f.name for f in ast.walk(arbre) if isinstance(f, ast.FunctionDef)
             and any(isinstance(n, ast.Call) and getattr(n.func, "id", None)
                     == "_importer_cryptography" for n in ast.walk(f)))
-        self.assertEqual(appelantes, ["generer_cle", "signer"])
+        # emettre_licence (C8-T1a) signe aussi : elle importe cryptography, comme
+        # les deux autres. verifier et verifier_licence, jamais.
+        self.assertEqual(appelantes, ["emettre_licence", "generer_cle", "signer"])
 
     def test_le_code_livre_ne_signe_jamais(self):
         # Le serveur ne sait que vérifier : aucune fonction de signature dans les
