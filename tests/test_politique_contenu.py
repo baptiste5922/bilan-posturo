@@ -542,7 +542,8 @@ def lancer_bac():
 # Les routes que do_GET et do_HEAD comparent au chemin, et la politique que
 # chacune doit recevoir. Une route nouvelle, dérivée de l'arbre, qui ne figure
 # pas ici fait échouer P5b : elle serait servie sans qu'on y ait pensé.
-ROUTES_CONNUES = {"/sante": "FERMEE", "/cabinet": "FERMEE", "/etat": "ETAT"}
+ROUTES_CONNUES = {"/sante": "FERMEE", "/cabinet": "FERMEE", "/etat": "ETAT",
+                  "/licence": "FERMEE"}
 
 
 def table_p5():
@@ -574,11 +575,13 @@ def table_p5():
     get(b"/sante", 200, "FERMEE", methode=b"HEAD", auth=False)
     get(b"/cabinet", 200, "FERMEE")
     get(b"/cabinet", 200, "FERMEE", methode=b"HEAD")
+    get(b"/licence", 200, "FERMEE")
+    get(b"/licence", 200, "FERMEE", methode=b"HEAD")
 
     # Refus : la politique fermée, jamais celle d'une page qui n'a pas été
     # servie. Le 401 vient avant tout choix (M9).
     for cible in (b"/index-v1.html", b"/", b"/index.html", b"/etat",
-                  b"/cabinet", b"/./index-v1.html"):
+                  b"/cabinet", b"/licence", b"/./index-v1.html"):
         get(cible, 401, "FERMEE", auth=False)
     get(b"/x.txt", 403, "FERMEE")
     get(b"/absent.html", 404, "FERMEE")
