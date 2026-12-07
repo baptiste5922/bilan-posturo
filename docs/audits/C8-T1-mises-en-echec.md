@@ -168,3 +168,54 @@ Toutes les étapes tiennent.
 - La capture de la grâce (`grace.png`) montre le bandeau dans la palette du cabinet, au-dessus de
   la barre d'outils. La suspension a été vue par le texte et par l'état du DOM ; la capture est
   dans le scratchpad, non versionnée.
+
+
+## Boucle d'audit 1 : le refus caché derrière un nom neutre, et la séparation des clés
+
+**Constat 1 (moyen).** G3 (AST) ne voit que les noms qui contiennent « licence » *dans*
+`traiter_post` et `do_POST` : un refus placé derrière une méthode au nom neutre
+(`abonnement_termine()`, qui lit `etat_licence_courant()`) lui échappait, et aucun test ne
+postait un bilan en mode `exiger`. Réponse : `IntegrationDepotJamaisRefuse` (dans
+`tests/test_licence_abonnement.py`), qui poste un vrai PDF à `/depot` dans un bac `BacDeLicence`
+en mode `exiger`, dans les états `valide`, `grace`, `expiree`, `absente`, `invalide` (mal
+signée et corrompue), plus `avertir` expirée, vérifie l'état annoncé par `/licence` avant de
+poster, puis 200, `ok: true` et le fichier écrit **octet pour octet** dans `bilans/`. G3 reste
+(elle attrape le nom évident) ; ce test voit le comportement.
+
+**Constat 2 (faible).** Une clé de licence recopiée dans `cles_publication.json` ferait accepter
+à `maj.py` les paquets qu'elle signe. `maj.py` ne lit toujours pas la licence (D-L1). Réponses :
+`signer` refuse désormais toute clé dont la publique figure dans `serveur/cles_licence.json`, celui
+du paquet **et** celui du dépôt de l'éditeur, quel que soit le nom du fichier de clé (une liste
+illisible ne signe rien) ; et `SeparationDesClesVersionnees` vérifie, avec le code même du serveur
+(`licence.charger_cles_licence`), que les listes **versionnées** (`git ls-files -z`) sont disjointes.
+Aujourd'hui aucune de ces deux listes n'est versionnée (aucune clé réelle n'existe) : le test du dépôt
+est donc vide de sujet, et ne vaut que par ses trois tests sur dépôt jetable (recouvrement refusé,
+disjointes acceptées, liste illisible refusée) et par la mutation C3 ci-dessous.
+
+Mutations, mêmes conditions que plus haut (clone sans `origin`, témoins avant/après rc=0, normal et
+`-O`, restauration par `git checkout` et empreinte comparée) :
+
+| Id | Mutation | Tests rouges (normal et `-O`, identiques) | rc | Restauration |
+|---|---|---|---|---|
+| A1 | `traiter_post` refuse en 400 via `abonnement_termine()` (états expiree, grace, absente, invalide) | `DepotJamaisRefuse.test_un_bilan_est_ecrit_dans_chaque_etat_en_mode_exiger`<br>`DepotJamaisRefuse.test_un_bilan_est_ecrit_en_mode_avertir_expire` | 1 | OK 96934eb94a44 témoins avant rc=0/0, après rc=0 |
+| A1b | même refus, limité à `expiree` | `DepotJamaisRefuse.test_un_bilan_est_ecrit_dans_chaque_etat_en_mode_exiger`<br>`DepotJamaisRefuse.test_un_bilan_est_ecrit_en_mode_avertir_expire` | 1 | OK 96934eb94a44 témoins avant rc=0/0, après rc=0 |
+| A1c | même refus, limité à `invalide` | `DepotJamaisRefuse.test_un_bilan_est_ecrit_dans_chaque_etat_en_mode_exiger` | 1 | OK 96934eb94a44 témoins avant rc=0/0, après rc=0 |
+| A1d | même refus, limité à `grace` | `DepotJamaisRefuse.test_un_bilan_est_ecrit_dans_chaque_etat_en_mode_exiger` | 1 | OK 96934eb94a44 témoins avant rc=0/0, après rc=0 |
+| A1e | même refus, limité à `absente` | `DepotJamaisRefuse.test_un_bilan_est_ecrit_dans_chaque_etat_en_mode_exiger` | 1 | OK 96934eb94a44 témoins avant rc=0/0, après rc=0 |
+| B1 | `signer` : la clé inscrite dans `cles_licence.json` n'est plus refusée | `PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_depot`<br>`PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_paquet` | 1 | OK 6438bf7cd3ae témoins avant rc=0/0, après rc=0 |
+| B2 | `signer` : la liste du dépôt n'est plus lue | `PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_depot` | 1 | OK 6438bf7cd3ae témoins avant rc=0/0, après rc=0 |
+| B3 | `signer` : la liste du paquet n'est plus lue | `PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_paquet`<br>`PaquetSigne.test_a16_une_liste_de_licence_illisible_ne_signe_rien` | 1 | OK 6438bf7cd3ae témoins avant rc=0/0, après rc=0 |
+| B4 | `signer` : une liste de licence illisible est ignorée | `PaquetSigne.test_a16_une_liste_de_licence_illisible_ne_signe_rien` | 1 | OK 6438bf7cd3ae témoins avant rc=0/0, après rc=0 |
+| B5 | `signer` n'appelle plus la garde | `PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_depot`<br>`PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_paquet`<br>`PaquetSigne.test_a16_une_liste_de_licence_illisible_ne_signe_rien` | 1 | OK 6438bf7cd3ae témoins avant rc=0/0, après rc=0 |
+| B6 | `_inspecter_archive` ne garde plus `cles_licence.json` du paquet | `PaquetSigne.test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_paquet`<br>`PaquetSigne.test_a16_une_liste_de_licence_illisible_ne_signe_rien` | 1 | OK 6438bf7cd3ae témoins avant rc=0/0, après rc=0 |
+| C1 | `charger_cles_licence` ne croise plus avec la publication | `SeparationDesClesVersionnees.test_la_garde_mord_quand_les_deux_listes_versionnees_se_recouvrent` | 1 | OK 9aa4031c9517 témoins avant rc=0/0, après rc=0 |
+| C3 | recouvrement **réellement versionné** : dans le clone, `serveur/cles_licence.json` et `serveur/cles_publication.json` partagent une clé, `git add -f` | `SeparationDesClesVersionnees.test_les_listes_versionnees_du_depot_sont_disjointes` (erreur `LicenceRefusee`) | 1 (normal) et 1 (`-O`) | `git rm --cached` et suppression, `git status` vide, témoin `SeparationDesClesVersionnees` OK |
+
+- **A1 passe G3** : le tableau ne montre aucun test `Gardes` rouge pour A1, et c'est le point :
+  seul le nouveau test comportemental la tue, dans chacun des quatre états pris isolément
+  (A1b à A1e).
+- Les mutations sont jouées sous 3.14 (les bacs exigent `cryptography`) ; les tests de `signer`
+  lancent l'outil dans un dépôt jetable copié par `git ls-files -z`.
+- **Retour arrière, fiche de l'éditeur :** `docs/cle-licence.md` §7 cite maintenant l'effacement ou le
+  renommage de `licence-abonnement.json` (état `absente`, export libre, sans relance) comme geste le
+  plus rapide ; `FicheDeLaCleDeLicence` reste verte.
