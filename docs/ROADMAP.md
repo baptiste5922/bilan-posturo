@@ -1951,6 +1951,22 @@ abonné d'un ex-abonné. À cadrer pendant l'industrialisation, pas après.
     requête sortante, « trois semaines sans réseau ». **Bloquée** par C5-T3, D9 et
     D-M3. Tant qu'elle n'existe pas, une licence se renouvelle par dépôt d'un
     fichier en séance d'assistance.
+- **Observations de l'audit C8-T1a** (`docs/audits/C8-T1.md`, verdict CONFORME
+  au réaudit ; aucune ne bloque, à reprendre avant qu'un cabinet passe en
+  `exiger`) :
+  - l'état `horloge` n'a pas de test de dépôt en mode `exiger` (les cinq autres
+    états l'ont, `IntegrationDepotJamaisRefuse`) ;
+  - une relecture de `/licence` concurrente d'un export peut rendre un état périmé et
+    refuser une fois un export juste après un renouvellement (le second passe) ;
+  - en `inactive`, un export attend `/licence` jusqu'à 5 s si le PC ne répond pas
+    (D-L13) : à mesurer à C1-T4b ;
+  - `outils/faire-paquet.sh` copie `serveur/` et `formulaire/` par `cp -R`,
+    fichiers non suivis compris : une licence posée là partirait chez tous les
+    clients ;
+  - sous POSIX seulement, un tube nommé à la place de `licence-abonnement.json`
+    bloquerait le démarrage (sans objet sous Windows) ;
+  - le test de disjonction des listes de clés versionnées n'examine rien tant
+    qu'aucune liste n'est versionnée : il mordra à la première clé réelle.
 - **Travail :**
   1. Licence signée portant un identifiant d'installation (`cabinet-NN`) et une
      date de fin (T1a).
