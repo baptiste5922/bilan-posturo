@@ -41,9 +41,12 @@ La clé de licence est **distincte de la clé de publication** (`docs/cle-public
 La seconde exécute du code sous SYSTEM sur tout le parc et reste rare et hors ligne ;
 la première sert à chaque renouvellement. Une fuite de la clé de licence permet de
 forger des licences (un manque à gagner) ; elle ne permet pas de faire exécuter du
-code. Trois refus mécaniques empêchent de les confondre : `emettre-licence` n'accepte
-qu'une clé `licence-…` ; `signer` (les paquets) refuse une clé `licence-…` ; le
-serveur refuse (`invalide`, motif `cles`) une clé présente dans les deux listes.
+code. Quatre refus mécaniques empêchent de les confondre : `emettre-licence` n'accepte
+qu'une clé `licence-…` ; `signer` (les paquets) refuse une clé `licence-…`, **et** toute
+clé dont la publique figure dans `serveur/cles_licence.json` (celui du paquet, celui du
+dépôt de l'éditeur), quel que soit le nom de son fichier ; le serveur refuse (`invalide`,
+motif `cles`) une clé présente dans les deux listes ; enfin un test du dépôt vérifie que
+les listes versionnées `cles_licence.json` et `cles_publication.json` sont disjointes.
 
 ## 2. Générer la clé
 
@@ -193,6 +196,12 @@ tablette, ceux en file partent seuls, la saisie en cours est dans le brouillon.
 1. **Export refusé à tort, licence à renouveler (moins de 2 minutes, sans relance).**
    Émettre une licence neuve (section 5), la poser (section 6), puis recharger la page de
    la tablette ou simplement réessayer l'export.
+   **Le geste le plus rapide, quand aucune licence neuve n'est prête (moins d'une minute,
+   sans relance) :** effacer ou renommer `licence-abonnement.json` sur le PC du cabinet
+   (par exemple en `licence-abonnement.json.ancienne`). Le serveur relit le dossier à la
+   requête suivante : l'état devient `absente`, l'export n'est plus refusé (une licence
+   absente ou invalide ne refuse jamais rien, elle affiche le bandeau « à vérifier »), et
+   `/etat` le montre. Remettre le fichier à son nom rétablit l'état d'avant.
 2. **Mécanisme suspect, sans licence prête (moins de 3 minutes).** Dans `config.json`,
    remplacer `"licence_mode": "exiger"` par `"avertir"` (ou supprimer la clé), relancer la
    tâche, recharger la page. Les bandeaux restent visibles en `avertir`, aucun export

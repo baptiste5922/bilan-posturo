@@ -518,6 +518,50 @@ class PaquetSigne(unittest.TestCase):
         self.assertIn("ne figure pas", resultat.stderr)
         self._aucun_fichier_de_signature(archive)
 
+    def _racine_de_l_archive(self):
+        with zipfile.ZipFile(self.archive) as z:
+            return z.namelist()[0].split("/")[0]
+
+    def test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_paquet(self):
+        # D-L3 vu de la signature : la liste fait foi, pas le nom du fichier de clé. Ici
+        # la clé s'appelle « publication-… », mais sa publique est une clé de licence.
+        archive = self._variante("licence-dans-le-paquet", ajouter={
+            self._racine_de_l_archive() + "/serveur/cles_licence.json":
+                self.liste["json"].encode("utf-8")})
+        resultat = self.signer(archive, self.liste["cle"])
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("cles_licence.json", resultat.stderr)
+        self.assertIn("clé de licence", resultat.stderr)
+        self._aucun_fichier_de_signature(archive)
+
+    def test_a16_signer_refuse_une_cle_inscrite_dans_les_cles_de_licence_du_depot(self):
+        chemin = os.path.join(self.depot, "serveur", "cles_licence.json")
+        with open(chemin, "w", encoding="utf-8") as f:
+            f.write(self.liste["json"])
+        self.addCleanup(os.remove, chemin)
+        archive = self._variante("licence-dans-le-depot")
+        resultat = self.signer(archive, self.liste["cle"])
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("cles_licence.json", resultat.stderr)
+        self.assertIn("le dépôt", resultat.stderr)
+        self._aucun_fichier_de_signature(archive)
+
+    def test_a16_une_liste_de_licence_illisible_ne_signe_rien(self):
+        archive = self._variante("licence-illisible", ajouter={
+            self._racine_de_l_archive() + "/serveur/cles_licence.json": b"{pas du json"})
+        resultat = self.signer(archive, self.liste["cle"])
+        self.assertEqual(resultat.returncode, 1)
+        self.assertIn("clés de licence", resultat.stderr)
+        self._aucun_fichier_de_signature(archive)
+
+    def test_a16_contre_epreuve_une_autre_cle_de_licence_laisse_signer(self):
+        # Le refus ci-dessus est bien celui de la clé, non celui de la présence du fichier.
+        archive = self._variante("licence-distincte", ajouter={
+            self._racine_de_l_archive() + "/serveur/cles_licence.json":
+                self.autre["json"].encode("utf-8")})
+        resultat = self.signer(archive, self.liste["cle"])
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+
     def test_a15_phrase_incorrecte(self):
         archive = self._variante("mauvaise-phrase")
         resultat = self.signer(archive, self.liste["cle"], phrase="mauvaise phrase de passe")

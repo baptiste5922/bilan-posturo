@@ -965,6 +965,71 @@ def jour_relatif(decalage):
     return (datetime.date.today() + datetime.timedelta(days=decalage)).isoformat()
 
 
+def verifier_separation_des_cles_versionnees(racine):
+    """Les listes de clés VERSIONNÉES de `racine` ne partagent aucune clé (D-L3).
+
+    Les fichiers sont ceux que Git suit (`git ls-files -z`), la vérification est celle du
+    serveur (`licence.charger_cles_licence`) : rien n'est recopié. Rend les noms des
+    listes examinées ; lève LicenceRefusee si elles se recouvrent ou ne se lisent pas."""
+    sortie = subprocess.run(
+        ["git", "ls-files", "-z", "--", licence.CHEMIN_CLES_LICENCE,
+         licence.CHEMIN_CLES_PUBLICATION],
+        cwd=racine, stdout=subprocess.PIPE, check=True).stdout
+    suivis = [n.decode("utf-8") for n in sortie.split(b"\0") if n]
+    octets = {}
+    for nom in suivis:
+        with open(os.path.join(racine, *nom.split("/")), "rb") as f:
+            octets[nom] = f.read()
+    if licence.CHEMIN_CLES_LICENCE in octets:
+        licence.charger_cles_licence(octets[licence.CHEMIN_CLES_LICENCE],
+                                     octets.get(licence.CHEMIN_CLES_PUBLICATION))
+    return sorted(octets)
+
+
+@unittest.skipUnless(shutil.which("git"), "git requis")
+class SeparationDesClesVersionnees(unittest.TestCase):
+    """Complète U12 : la séparation des rôles se garde aussi dans le dépôt, avant que
+    quelqu'un n'y versionne une clé de licence dans la liste de publication (qui ferait
+    accepter par maj.py les paquets qu'elle signe)."""
+
+    def depot_jetable(self, licence_octets, publication_octets, suivre_publication=True):
+        racine = tempfile.mkdtemp(prefix="bilan-cles-versionnees-")
+        self.addCleanup(shutil.rmtree, racine, ignore_errors=True)
+        os.mkdir(os.path.join(racine, "serveur"))
+        subprocess.run(["git", "init", "-q"], cwd=racine, check=True)
+        a_suivre = []
+        for relatif, octets, suivre in (
+                (licence.CHEMIN_CLES_LICENCE, licence_octets, True),
+                (licence.CHEMIN_CLES_PUBLICATION, publication_octets, suivre_publication)):
+            with open(os.path.join(racine, *relatif.split("/")), "wb") as f:
+                f.write(octets)
+            if suivre:
+                a_suivre.append(relatif)
+        subprocess.run(["git", "add", "--"] + a_suivre, cwd=racine, check=True)
+        return racine
+
+    def test_les_listes_versionnees_du_depot_sont_disjointes(self):
+        # Aujourd'hui aucune clé réelle n'est versionnée : la garde mord dès que la
+        # première l'est (les trois tests suivants le prouvent sur un dépôt jetable).
+        verifier_separation_des_cles_versionnees(PROJET)
+
+    def test_la_garde_mord_quand_les_deux_listes_versionnees_se_recouvrent(self):
+        racine = self.depot_jetable(liste_de_cles(CLE), liste_de_cles(CLE_ETRANGERE, CLE))
+        with self.assertRaises(licence.LicenceRefusee) as contexte:
+            verifier_separation_des_cles_versionnees(racine)
+        self.assertEqual(contexte.exception.motif, "cles")
+
+    def test_la_garde_laisse_passer_deux_listes_disjointes(self):
+        racine = self.depot_jetable(liste_de_cles(CLE), liste_de_cles(CLE_ETRANGERE))
+        self.assertEqual(verifier_separation_des_cles_versionnees(racine),
+                         sorted([licence.CHEMIN_CLES_LICENCE, licence.CHEMIN_CLES_PUBLICATION]))
+
+    def test_une_liste_de_licence_versionnee_illisible_est_refusee(self):
+        racine = self.depot_jetable(b"{pas du json", liste_de_cles(CLE_ETRANGERE))
+        with self.assertRaises(licence.LicenceRefusee):
+            verifier_separation_des_cles_versionnees(racine)
+
+
 class BacDeLicence(object):
     """Un serveur complet, démarré dans son bac à sable, avec ses fichiers de
     licence posés AVANT le démarrage. Le bac est jetable et ne contient aucune
@@ -1017,7 +1082,7 @@ class BacDeLicence(object):
         self.processus.stdout.close()
         shutil.rmtree(self.dossier, ignore_errors=True)
 
-    def requete(self, methode, chemin, authentifie=True, json_demande=False):
+    def requete(self, methode, chemin, authentifie=True, json_demande=False, corps=None):
         entetes = {}
         if authentifie:
             jeton = base64.b64encode(("%s:%s" % (UTILISATEUR, MOT_DE_PASSE)).encode("utf-8"))
@@ -1027,9 +1092,24 @@ class BacDeLicence(object):
         connexion = http.client.HTTPSConnection(
             "127.0.0.1", self.port, context=self.contexte, timeout=20)
         try:
-            connexion.request(methode, chemin, headers=entetes)
+            connexion.request(methode, chemin, body=corps, headers=entetes)
             reponse = connexion.getresponse()
             return reponse.status, dict(reponse.getheaders()), reponse.read()
+        finally:
+            connexion.close()
+
+    def deposer(self, nom, contenu):
+        """POST /depot comme la tablette : le nom voyage en base64 dans X-Fichier."""
+        jeton = base64.b64encode(("%s:%s" % (UTILISATEUR, MOT_DE_PASSE)).encode("utf-8"))
+        connexion = http.client.HTTPSConnection(
+            "127.0.0.1", self.port, context=self.contexte, timeout=20)
+        try:
+            connexion.request("POST", "/depot", body=contenu, headers={
+                "Authorization": "Basic " + jeton.decode("ascii"),
+                "X-Fichier": base64.b64encode(nom.encode("utf-8")).decode("ascii"),
+                "Content-Type": "application/pdf"})
+            reponse = connexion.getresponse()
+            return reponse.status, json.loads(reponse.read().decode("utf-8"))
         finally:
             connexion.close()
 
@@ -1208,6 +1288,50 @@ class IntegrationRemplacement(unittest.TestCase):
         bac.poser_licence(b"{ceci est tronque", time.time() + 10)
         self.assertEqual(bac.licence()["etat"], "invalide")
         self.assertEqual(bac.licence()["fin"], None)
+
+
+@unittest.skipIf(cryptography_absente(), "cryptography requis pour fabriquer les certificats")
+class IntegrationDepotJamaisRefuse(unittest.TestCase):
+    """D-L8 : le serveur écrit le PDF quel que soit l'état de la licence.
+
+    Un refus côté serveur (un 400) ferait RETIRER de la file de la tablette un bilan
+    qu'elle croirait refusé : il serait perdu. La garde G3 (AST) ne voit que les noms
+    qui contiennent « licence » ; ce test est celle qui voit le COMPORTEMENT, donc aussi
+    un refus caché derrière une fonction au nom neutre."""
+
+    PDF = b"%PDF-1.4\n% bilan d'essai\n%%EOF\n"
+
+    def cas(self):
+        return (
+            ("valide", licence_relative(30), "valide"),
+            ("grace", licence_relative(-10), "grace"),
+            ("expiree", licence_relative(-100), "expiree"),
+            ("absente", None, "absente"),
+            ("invalide : mal signée", licence_de(
+                graine=GRAINE_ETRANGERE, emise_le=jour_relatif(-300), fin=jour_relatif(10)),
+             "invalide"),
+            ("invalide : corrompue", b"{ceci est tronque", "invalide"),
+        )
+
+    def test_un_bilan_est_ecrit_dans_chaque_etat_en_mode_exiger(self):
+        for nom, octets, etat in self.cas():
+            with self.subTest(nom):
+                bac = BacDeLicence(self, {"licence_mode": "exiger"}, licence_octets=octets)
+                # Le test ne vaut que si le bac est bien dans l'état annoncé.
+                self.assertEqual(bac.licence()["etat"], etat)
+                statut, reponse = bac.deposer("Bilan_essai.pdf", self.PDF)
+                self.assertEqual(statut, 200)
+                self.assertTrue(reponse["ok"])
+                ecrit = os.path.join(bac.dossier, "bilans", reponse["fichier"])
+                with open(ecrit, "rb") as f:
+                    self.assertEqual(f.read(), self.PDF)
+
+    def test_un_bilan_est_ecrit_en_mode_avertir_expire(self):
+        bac = BacDeLicence(self, {"licence_mode": "avertir"},
+                           licence_octets=licence_relative(-100))
+        self.assertEqual(bac.licence()["etat"], "expiree")
+        statut, reponse = bac.deposer("Bilan_essai.pdf", self.PDF)
+        self.assertEqual((statut, reponse["ok"]), (200, True))
 
 
 @unittest.skipIf(cryptography_absente(), "cryptography requis pour fabriquer les certificats")

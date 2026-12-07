@@ -238,13 +238,45 @@ def _inspecter_archive(chemin):
                     # Les trois pièces dont la signature a besoin se gardent en
                     # mémoire ; le reste n'est que haché.
                     if nom.endswith(("/formulaire/version.json",
-                                     "/formulaire/schema.json", "/" + NOM_CLES_DE_CONFIANCE)):
+                                     "/formulaire/schema.json", "/" + NOM_CLES_DE_CONFIANCE,
+                                     "/" + NOM_CLES_DE_LICENCE)):
                         contenus[nom] = contenus.get(nom, b"") + bloc
             fichiers[nom] = (taille, condensat.hexdigest())
     if len(racines) != 1:
         raise Echec("l'archive doit contenir un seul dossier racine, trouvé : %s"
                     % (", ".join(sorted(racines)) or "aucun"))
     return next(iter(racines)), fichiers, contenus
+
+
+def _refuser_une_cle_de_licence(publique, brut_du_paquet):
+    """Refuse de signer un paquet avec une clé dont la publique est une clé de LICENCE.
+
+    Le nom du fichier de clé (« licence-… ») ne prouve rien : c'est la liste qui fait foi.
+    Si la publique d'une clé de licence se retrouvait dans cles_publication.json, le
+    client de mise à jour accepterait les paquets qu'elle signe, et la clé qui sert
+    chaque mois ouvrirait une exécution de code sur le parc (D-L3). La liste se lit
+    dans le paquet (ce qui part au cabinet) et dans le dépôt de l'éditeur ; maj.py ne
+    lit pas la licence pour autant (D-L1)."""
+    sources = []
+    if brut_du_paquet is not None:
+        sources.append(("le paquet", brut_du_paquet))
+    chemin = os.path.join(RACINE_DEPOT, *NOM_CLES_DE_LICENCE.split("/"))
+    try:
+        sources.append(("le dépôt", _lire_borne(chemin, paquet_signe.TAILLE_MAX_CLES)))
+    except FileNotFoundError:
+        pass
+    except OSError as erreur:
+        raise Echec("liste de clés de licence illisible, rien n'est signé : %s" % erreur)
+    for provenance, brut in sources:
+        try:
+            cles_de_licence = paquet_signe.charger_cles_de_confiance(brut)
+        except paquet_signe.PaquetRefuse as erreur:
+            raise Echec("liste de clés de licence de %s invalide, rien n'est signé : %s"
+                        % (provenance, erreur.detail))
+        if publique in cles_de_licence:
+            raise Echec("refus : cette clé figure dans %s de %s : c'est une clé de "
+                        "licence. Un paquet de mise à jour ne se signe qu'avec une clé "
+                        "de publication." % (NOM_CLES_DE_LICENCE, provenance))
 
 
 def signer(args):
@@ -326,6 +358,7 @@ def signer(args):
         raise Echec("refus : la clé publique de cette clé ne figure pas dans "
                     "%s du paquet. Le cabinet ne pourrait pas vérifier la mise à "
                     "jour suivante." % NOM_CLES_DE_CONFIANCE)
+    _refuser_une_cle_de_licence(publique, contenus.get(racine + "/" + NOM_CLES_DE_LICENCE))
 
     with open(archive, "rb") as f:
         octets_archive = f.read()
