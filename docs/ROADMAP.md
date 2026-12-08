@@ -1946,6 +1946,17 @@ abonné d'un ex-abonné. À cadrer pendant l'industrialisation, pas après.
     `GET /licence`, bandeau, refus d'export dans le navigateur, interrupteur
     `licence_mode`, outil d'émission, pose manuelle en séance. Aucune requête
     réseau.
+    **Livrée le 7 décembre 2026** sur la branche `c8-t1a-licence`, **CI à
+    confirmer** (critère C5 : rien n'est encore poussé). Critères A1-A11,
+    B1-B10, C1-C4 et C6 vérifiés ; 1 428 → 1 559 tests Python, 18 → 19 suites
+    Node. Mises en échec : `docs/audits/C8-T1-mises-en-echec.md` (57 mutations
+    de l'implémenteur). Audit `docs/audits/C8-T1.md` : CONFORME au réaudit, et
+    sur les corrections de revue. Revue `docs/revues/C8-T1.md` : À LIVRER ; les
+    trois remarques importantes (assertion d'absence de `cles_licence.json`,
+    `/licence` exemptée de l'arrêt concerté, README) sont corrigées. Écart au
+    contrat consigné : texte de suspension « dernier jour d'export : <limite> ».
+    Reste à mesurer au cabinet : le rendu sur la tablette (Safari), et le délai
+    d'export en `inactive` à C1-T4b.
   - **C8-T1b — renouvellement automatique** (à contracter) : licence tirée par
     `maj.py` depuis l'adresse imprévisible du client, test octet par octet de la
     requête sortante, « trois semaines sans réseau ». **Bloquée** par C5-T3, D9 et
