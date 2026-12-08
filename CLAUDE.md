@@ -5,12 +5,11 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 7 décembre 2026, par `/cloture-projet`
+**Dernière mise à jour :** 8 décembre 2026, par `/cloture-projet`
 **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
-**Jalon en cours :** V2 — 33 tâches livrées, C1-T5 et C9-T2 fusionnées en
-attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
-**`d43350a` (26 août)**, étiquette `production-cabinet-01`, fiche
-`docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
+**Jalon en cours :** V2 — 34 tâches livrées, C1-T5 et C9-T2 fusionnées en attente de leur
+mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
+`production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -28,8 +27,9 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 
 | Composant | Rôle |
 |---|---|
-| `serveur/serveur.py` (~4 000 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, deux journaux purgés à six mois, veille (C3-T2a) et réémission à chaud (C3-T2b) du certificat, arrêt concerté |
+| `serveur/serveur.py` (~4 000 l.) | HTTPS, dépôt, authentification (refus temporisés, C6-T2), `/sante`, `/cabinet`, `/etat`, `/licence`, deux journaux purgés à six mois, veille (C3-T2a) et réémission à chaud (C3-T2b) du certificat, arrêt concerté |
 | `serveur/certificat.py` | Réémission du certificat en Python pur : lecteur DER strict, signature RSA aveuglée et vérifiée ; interrupteur `reemission_automatique` |
+| `serveur/licence.py` | Licence d'abonnement signée (C8-T1a) : lecture seule, aucun réseau ; `licence_mode` inactif par défaut ; le refus d'export vit dans le navigateur, jamais sur `/depot` |
 | `serveur/maj.py` (~2 550 l.) | Client de mise à jour (C5-T2) : télécharge, vérifie, applique la nuit, revient en arrière ; tâche `BilanPosturo-MiseAJour` ; **désactivé** sans adresse de publication |
 | `serveur/generer_autorite.py` | Autorité de certification locale + certificat serveur |
 | `formulaire/script.js` | PDF, stylet, brouillon, dépôt, file d'attente, tokens de couleur |
@@ -45,7 +45,7 @@ attente de leur mesure ; rien de la V2 n'est au cabinet, qui tourne sur
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 428 tests Python + 18 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | 1 559 tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -96,7 +96,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
 | C7 | Filet de tests | **T1, T2 (moteur), T5 livrés** ; T3, T4, T6 |
-| C8 | Mécanisme de licence d'abonnement | à faire (grâce de 30 j puis export bloqué : décidé) |
+| C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
 
 **Décisions métier du 3 novembre**, dans `docs/ROADMAP.md` en tête : pas de
@@ -140,8 +140,8 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 428 Python (23 sautés sur le Mac) et 18 suites Node, tous verts
-au 7 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 559 Python (23 sautés sur le Mac) et 19 suites Node, tous verts
+au 8 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
@@ -170,6 +170,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-08 — La licence d'abonnement est signée, et ne coûte jamais un bilan](docs/resumes/2026-12-08-licence-d-abonnement.md) :
+  C8-T1 cadrée, C8-T1a livrée et fusionnée ; audit CONFORME au réaudit ; revue À LIVRER.
 - [2026-12-05 — Le certificat se réémet seul, sans coupure](docs/resumes/2026-12-05-reemission-du-certificat.md) :
   C3-T2b livrée, donc C3-T2 ; audit CONFORME au réaudit ; R1-R5 versés.
 - [2026-12-04 — Le certificat se surveille, et un changement d'adresse se voit](docs/resumes/2026-12-04-veille-du-certificat.md) :
@@ -178,8 +180,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C7-T2 livrée ; audit CONFORME ; `test_logo.js` enfin en CI ; 4 écarts du moteur consignés.
 - [2026-12-01 (3) — Un brouillon proposé attend qu'on le tranche](docs/resumes/2026-12-01-brouillon-propose.md) :
   C6-T9 livrée ; audit CONFORME ; C6-T10 candidate.
-- [2026-12-01 (2) — Un brouillon relu ne casse plus rien, et chaque réponse porte sa politique](docs/resumes/2026-12-01-brouillon-et-politique-de-contenu.md) :
-  C6-T3 et C6-T1 livrées ; audits CONFORMES ; C6-T9 ouverte.
 
 ## Comment on travaille ici
 
@@ -256,8 +256,8 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   <branche>`. Un `GITHUB_TOKEN` invalide dans l'environnement masque le
   trousseau de `gh`. Ne pas laisser `main` local longtemps sans CI. Un job
   « not acquired by Runner » est un manque de capacité : relancer ce seul job.
-- **Un harnais de mutation peut mentir** (`$?` après un `printf` ; commande en
-  variable sous zsh, rendue 127 : écrire `A() { … "$@"; }`) : toujours un témoin.
+- **Un harnais de mutation peut mentir** (`$?` après un `printf` ; commande en variable sous zsh,
+  rendue 127 : écrire `A() { … "$@"; }`) : toujours un témoin ; un `cd` raté l'arrête (C8-T1a).
   Muter une copie `git ls-files -z`, ou un clone jetable **sans `origin`**.
 - **Piloter Chrome** : défiler avant `Input.dispatchMouseEvent` ; sans `Network.setCacheDisabled`,
   un PDF régénéré ressort identique ; pages selon la fenêtre (3 à 1 280 px, 6 vers 760 px).
