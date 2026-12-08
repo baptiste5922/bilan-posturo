@@ -1946,9 +1946,9 @@ abonné d'un ex-abonné. À cadrer pendant l'industrialisation, pas après.
     `GET /licence`, bandeau, refus d'export dans le navigateur, interrupteur
     `licence_mode`, outil d'émission, pose manuelle en séance. Aucune requête
     réseau.
-    **Livrée le 7 décembre 2026** sur la branche `c8-t1a-licence`, **CI à
-    confirmer** (critère C5 : rien n'est encore poussé). Critères A1-A11,
-    B1-B10, C1-C4 et C6 vérifiés ; 1 428 → 1 559 tests Python, 18 → 19 suites
+    **Livrée le 7 décembre 2026** sur la branche `c8-t1a-licence`, fusionnée
+    dans `main` le 8 décembre, CI verte sur les sept jobs (run 48064966962).
+    Critères A1-A11, B1-B10 et C1-C6 vérifiés ; 1 428 → 1 559 tests Python, 18 → 19 suites
     Node. Mises en échec : `docs/audits/C8-T1-mises-en-echec.md` (57 mutations
     de l'implémenteur). Audit `docs/audits/C8-T1.md` : CONFORME au réaudit, et
     sur les corrections de revue. Revue `docs/revues/C8-T1.md` : À LIVRER ; les
