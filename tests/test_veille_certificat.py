@@ -54,7 +54,7 @@ import serveur
 from test_integration import (
     MODULES_VOISINS, MOT_DE_PASSE, UTILISATEUR, attendre_lignes_technique,
     chercher_adresse, compter_lignes_technique, cryptography_absente,
-    demarrer_sandbox_court, port_libre, preparer_sandbox)
+    demarrer_sandbox_court, lignes_technique, port_libre, preparer_sandbox)
 
 if not cryptography_absente():
     from cryptography import x509
@@ -68,13 +68,6 @@ def lire(dossier, nom):
         return ""
     with open(chemin, encoding="utf-8") as f:
         return f.read()
-
-
-def lignes_technique(dossier, evenement):
-    """Les lignes de technique.log dont le SECOND mot est exactement
-    `evenement` : jamais une sous-chaîne (DEMARRAGE préfixe DEMARRAGE_REFUSE)."""
-    return [ligne for ligne in lire(dossier, "technique.log").splitlines()
-            if ligne.split(" ", 2)[1:2] == [evenement]]
 
 
 def port_ferme(port):

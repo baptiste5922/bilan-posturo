@@ -1955,8 +1955,19 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 - **Travail :** mesurer la durée réelle de `-Verifier` en CI Windows ; borner
   l'attente sur une mesure, pas sur un chiffre rond ; en cas d'expiration,
   rendre la sortie partielle de PowerShell dans le message d'échec.
-- **Critères d'acceptation :** une expiration nomme ce que PowerShell faisait ;
-  trente exécutions consécutives du travail Windows 3.13 sans échec de ce test.
+- **Fait le 9 décembre 2026 :** `lancer_powershell` (`tests/test_scripts_installation.py`)
+  porte les deux appels `powershell.exe` : sur expiration, l'échec nomme l'appel
+  et rend la sortie partielle décodée ; la durée réelle de chaque appel est écrite
+  sur stderr (`DUREE_POWERSHELL <nom> : <s>`). Borne portée de 120 à 300 s, motivée
+  en commentaire par l'exécuteur lent du 25 novembre, **à resserrer** sur les
+  durées lues en CI. Comptage de `technique.log` unifié : `lignes_technique` /
+  `compter_lignes_technique` vivent dans `tests/test_integration.py`, importées
+  par `test_negociation_tls.py` et `test_veille_certificat.py` (troisième copie
+  trouvée). Mises en échec : `docs/audits/C7-T6-mises-en-echec.md`.
+- **Critères d'acceptation :** une expiration nomme ce que PowerShell faisait
+  (**vérifié**, sous un faux PowerShell Python) ; trente exécutions consécutives
+  du travail Windows 3.13 sans échec de ce test (**à observer** sur les CI à venir,
+  et à relever aussi les durées `DUREE_POWERSHELL`).
 
 ---
 

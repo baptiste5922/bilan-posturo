@@ -43,7 +43,7 @@ sys.path.insert(0, DOSSIER_TESTS)
 import serveur
 from test_integration import (
     MOT_DE_PASSE, PDF, UTILISATEUR, chercher_adresse, cryptography_absente,
-    demarrer_sandbox_court)
+    demarrer_sandbox_court, lignes_technique)
 
 ANCRE_DELAI = b"DELAI_NEGOCIATION_TLS_SECONDES = 10\n"
 DELAI_BAC = 2          # secondes : le délai du serveur du bac à sable
@@ -397,10 +397,8 @@ class NegociationEnBac(unittest.TestCase):
             connexion.close()
 
     def lignes_technique(self, evenement):
-        """Les lignes du journal technique dont le second mot est exactement
-        `evenement` : jamais une sous-chaîne (DEMARRAGE préfixe DEMARRAGE_REFUSE)."""
-        return [ligne for ligne in lire(self.dossier, "technique.log").splitlines()
-                if ligne.split(" ", 2)[1:2] == [evenement]]
+        # Une seule lecture du journal pour tout le dépôt (C7-T6).
+        return lignes_technique(self.dossier, evenement)
 
     def attendre_nouvelle_ligne(self, evenement, detail, avant, limite=10):
         """Attend qu'une ligne `evenement detail` exacte s'ajoute aux `avant`

@@ -126,15 +126,20 @@ def attendre_ligne_technique(dossier, sous_chaine, limite=10):
             sous_chaine, limite))
 
 
-def compter_lignes_technique(dossier, evenement):
-    """Nombre de lignes de technique.log dont le SECOND mot est exactement
-    `evenement` : jamais une sous-chaîne (DEMARRAGE préfixe DEMARRAGE_REFUSE)."""
+def lignes_technique(dossier, evenement):
+    """Les lignes de technique.log dont le SECOND mot est exactement
+    `evenement` : jamais une sous-chaîne (DEMARRAGE préfixe DEMARRAGE_REFUSE).
+    Source unique du comptage : les autres modules de test l'importent (C7-T6)."""
     chemin = os.path.join(dossier, "technique.log")
     if not os.path.exists(chemin):
-        return 0
+        return []
     with open(chemin, encoding="utf-8") as f:
-        return sum(1 for ligne in f.read().splitlines()
-                   if ligne.split(" ", 2)[1:2] == [evenement])
+        return [ligne for ligne in f.read().splitlines()
+                if ligne.split(" ", 2)[1:2] == [evenement]]
+
+
+def compter_lignes_technique(dossier, evenement):
+    return len(lignes_technique(dossier, evenement))
 
 
 def attendre_lignes_technique(dossier, evenement, nombre, limite=10):
@@ -1446,6 +1451,27 @@ class RefusDeDemarrer(unittest.TestCase):
             cwd=dossier, capture_output=True, text=True, timeout=30)
         self.assertEqual(sortie.returncode, 1)
         self.assertIn("Refus de démarrer", sortie.stdout)
+
+
+class ComptageDesLignesTechniques(unittest.TestCase):
+    """Le comptage partagé cherche un jeton exact (C7-T6)."""
+
+    def test_jeton_exact_et_non_prefixe(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            with open(os.path.join(dossier, "technique.log"), "w",
+                      encoding="utf-8") as f:
+                f.write("2026-12-09 DEMARRAGE port=8000\n"
+                        "2026-12-09 DEMARRAGE_REFUSE raison=x\n"
+                        "2026-12-09 ARRET DEMARRAGE\n")
+            self.assertEqual(compter_lignes_technique(dossier, "DEMARRAGE"), 1)
+            self.assertEqual(
+                lignes_technique(dossier, "DEMARRAGE_REFUSE"),
+                ["2026-12-09 DEMARRAGE_REFUSE raison=x"])
+            self.assertEqual(compter_lignes_technique(dossier, "ABSENT"), 0)
+
+    def test_journal_absent(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            self.assertEqual(lignes_technique(dossier, "DEMARRAGE"), [])
 
 
 if __name__ == "__main__":

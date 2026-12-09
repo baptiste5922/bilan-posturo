@@ -20,13 +20,16 @@ Deux classes :
     python3 -m unittest tests.test_scripts_installation
 """
 
+import io
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 
@@ -1039,6 +1042,71 @@ def _normaliser(sortie):
     return re.sub(r"\s+", "", sortie)
 
 
+# Borne d'un appel PowerShell. Origine : sur la CI de main 43465630699
+# (windows-latest, 3.13, exécuteur lent, 10 min 30 au total), un appel `-Verifier`
+# a dépassé 120 s ; la même suite était verte à la relance. La durée réelle de
+# chaque appel est maintenant écrite sur stderr (« DUREE_POWERSHELL ») : à relire
+# dans les journaux de CI pour resserrer cette borne sur une mesure. 300 s est
+# une borne d'attente d'exécuteur, pas une tolérance : un script qui boucle
+# expire quand même, et l'échec rend alors ce que PowerShell avait écrit.
+DELAI_POWERSHELL = 300
+
+
+def lancer_powershell(commande, delai=None, nom="powershell"):
+    """Lance `commande` ; rend (code de retour, sortie décodée).
+
+    Sur expiration, échoue en nommant la sortie partielle capturée avant
+    l'arrêt : sans elle, on ne sait pas ce que PowerShell faisait (C7-T6).
+    """
+    delai = DELAI_POWERSHELL if delai is None else delai
+    debut = time.monotonic()
+    try:
+        resultat = subprocess.run(
+            commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, timeout=delai)
+    except subprocess.TimeoutExpired as exc:
+        partielle = exc.stdout if exc.stdout is not None else exc.output
+        if isinstance(partielle, bytes):
+            partielle = partielle.decode("utf-8", errors="replace")
+        raise AssertionError(
+            "{} : aucune fin après {} s. Sortie partielle de PowerShell :\n{}"
+            .format(nom, delai, partielle or "(rien n'avait encore été écrit)")
+        ) from None
+    finally:
+        sys.stderr.write("DUREE_POWERSHELL {} : {:.1f} s\n".format(
+            nom, time.monotonic() - debut))
+    return resultat.returncode, resultat.stdout.decode("utf-8", errors="replace")
+
+
+class LanceurPowershell(unittest.TestCase):
+    """`lancer_powershell`, éprouvé avec Python comme faux PowerShell : tourne
+    partout, alors que les appels réels ne tournent que sous Windows (C7-T6)."""
+
+    def test_expiration_nomme_ce_que_faisait_le_processus(self):
+        faux = [sys.executable, "-u", "-c",
+                "import time; print('Application : étape-de-test'); time.sleep(60)"]
+        with self.assertRaises(AssertionError) as ctx:
+            lancer_powershell(faux, delai=3, nom="essai-expire")
+        message = str(ctx.exception)
+        self.assertIn("essai-expire", message)
+        self.assertIn("étape-de-test", message)
+
+    def test_expiration_sans_sortie_le_dit(self):
+        faux = [sys.executable, "-c", "import time; time.sleep(60)"]
+        with self.assertRaises(AssertionError) as ctx:
+            lancer_powershell(faux, delai=2)
+        self.assertIn("rien n'avait encore été écrit", str(ctx.exception))
+
+    def test_duree_ecrite_et_resultat_rendu(self):
+        faux = [sys.executable, "-c", "print('ok'); raise SystemExit(3)"]
+        tampon = io.StringIO()
+        with unittest.mock.patch.object(sys, "stderr", tampon):
+            code, sortie = lancer_powershell(faux, nom="essai-duree")
+        self.assertEqual(code, 3)
+        self.assertIn("ok", sortie)
+        self.assertRegex(tampon.getvalue(), r"DUREE_POWERSHELL essai-duree : \d+\.\d s")
+
+
 @unittest.skipUnless(os.name == "nt", "exécution de powershell.exe : Windows seulement")
 class ExecutionReelleSousWindows(unittest.TestCase):
     """`installer-demarrage.ps1 -Verifier`, exécuté pour de bon.
@@ -1075,19 +1143,16 @@ class ExecutionReelleSousWindows(unittest.TestCase):
         if defauts:
             self.fail("exécution refusée, -Verifier ne sort pas avant tout "
                       "effet de bord : " + " ; ".join(defauts))
-        resultat = subprocess.run(
+        code, sortie = lancer_powershell(
             [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(script), "-Verifier"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=120)
-        sortie = resultat.stdout.decode("utf-8", errors="replace")
+             "-File", str(script), "-Verifier"], nom="-Verifier")
         brut = sortie.lower()
         if "requires" in brut and "administrat" in brut:
             self.fail(
                 "le lanceur n'est pas administrateur : #Requires "
                 "-RunAsAdministrator refuse le script. Ce test ne se saute pas "
                 "(C3-T3a, étape 9) ; remonter au donneur d'ordre.\n" + sortie)
-        return resultat.returncode, sortie
+        return code, sortie
 
     def test_verifier_depuis_la_racine(self):
         script = Path(self.dossier) / "installer-demarrage.ps1"
@@ -1195,12 +1260,9 @@ class ChiffrementSousWindows(unittest.TestCase):
             f.write("try { & '%s' %s } catch { Write-Host ('ERREUR : ' + "
                     "$_.Exception.Message); exit 1 }\r\n" % (
                         str(script).replace("'", "''"), appel))
-        resultat = subprocess.run(
+        code, sortie = lancer_powershell(
             [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(lanceur)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=120)
-        sortie = resultat.stdout.decode("utf-8", errors="replace")
+             "-File", str(lanceur)], nom="chiffrement " + (simulation or "réel"))
         brut = sortie.lower()
         if "requires" in brut and "administrat" in brut:
             self.fail("le lanceur n'est pas administrateur : #Requires "
