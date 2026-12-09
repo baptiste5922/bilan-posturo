@@ -851,6 +851,17 @@ def defauts_du_chiffrement(texte):
     if not re.search(r"Write-Host\s+\"Chiffrement :", avant):
         defauts.append("l'état du chiffrement n'est pas affiché")
 
+    # Une jonction, un lien ou un point de montage trompe la lettre du chemin :
+    # le contrôle précède la lecture BitLocker et rend « non verifiable ».
+    lecture = avant.find("Get-BitLockerVolume")
+    reparse = avant.find("[System.IO.FileAttributes]::ReparsePoint")
+    if reparse < 0 or (lecture >= 0 and reparse > lecture):
+        defauts.append("les jonctions (ReparsePoint) ne sont pas écartées avant la lecture BitLocker")
+    if not re.search(r"if\s*\(-not\s+\$raison\)\s*\{\s*\$lu\s*=\s*Get-BitLockerVolume", avant):
+        defauts.append("la lecture BitLocker n'est pas subordonnée à l'absence de jonction")
+    if not re.search(r'\$volume\s*=\s*"UNC"', avant):
+        defauts.append("un chemin UNC doit être consigné « UNC », pas son nom de partage")
+
     # -Verifier dit, ne fait pas.
     if not re.search(r"REFUSEE", bloc_verifier):
         defauts.append("-Verifier ne dit pas que l'installation serait refusée")
@@ -866,6 +877,8 @@ def defauts_du_chiffrement(texte):
         branche = _bloc_accolades(apres, decision.start())
         if "throw" not in branche:
             defauts.append("le refus ne s'arrête pas (throw absent)")
+        if "$raison" not in branche:
+            defauts.append("le message de refus ne dit pas la raison d'un état non vérifiable")
         for exigence in ("BitLocker", "-DerogationChiffrement", "derogation-chiffrement.txt",
                          "praticien"):
             if exigence not in branche:
@@ -902,7 +915,10 @@ def defauts_du_chiffrement(texte):
         for exigence in (r"Get-Date", r"\$volume", r"\$motif", r"\$etatChiffrement"):
             if not re.search(exigence, ligne.group(1)):
                 defauts.append("la ligne de dérogation n'a pas « %s »" % exigence)
-    # Le contrôle n'existe qu'à l'installation.
+    # Une dérogation tient sur UNE ligne : un motif sur deux lignes la casserait.
+    motif = re.search(r"^\s*\$motif\s*=\s*(.+)$", apres, re.MULTILINE)
+    if motif is None or not re.search(r'-replace\s+"\[\\r\\n\]\+"\s*,\s*" "', motif.group(1)):
+        defauts.append("les sauts de ligne du motif ne sont pas remplacés par une espace")
     return defauts
 
 
@@ -978,6 +994,18 @@ class ChiffrementDuVolume(unittest.TestCase):
                 t, "-f (Get-Date -Format", "-f $cheminPdf, (Get-Date -Format"),
             "Verifier qui consigne": self.muter(
                 t, "    if ($refus) {\n        Write-Warning", "    Add-Content x y\n    if ($refus) {\n        Write-Warning"),
+            "jonction non cherchée": self.muter(
+                t, "[System.IO.FileAttributes]::ReparsePoint", "[System.IO.FileAttributes]::Hidden"),
+            "jonction cherchée après BitLocker": self.muter(
+                t, "if (-not $raison) {\n            $lu = Get-BitLockerVolume",
+                "if ($true) {\n            $lu = Get-BitLockerVolume"),
+            "raison tue dans le refus": self.muter(
+                t, "(etat : $etatChiffrement). $raison", "(etat : $etatChiffrement)."),
+            "UNC consigné avec son partage": self.muter(
+                t, '$volume = "UNC"', "$volume = $point"),
+            "sauts de ligne du motif conservés": self.muter(
+                t, '($DerogationChiffrement -replace "[\\r\\n]+", " ").Trim()',
+                "$DerogationChiffrement.Trim()"),
             "état non affiché": self.muter(
                 t, 'Write-Host "Chiffrement :', 'Write-Host "Etat :'),
         }
@@ -1119,6 +1147,21 @@ class ChiffrementSousWindows(unittest.TestCase):
         self.ecrire_config({"port": 8000})
         self.derogation = Path(self.dossier) / FICHIER_DEROGATION
 
+    def _faire_jonction(self):
+        """Une jonction `lien` vers un dossier `cible` : se crée sans droits
+        d'administrateur. Rendu : le nom relatif de la jonction."""
+        cible = os.path.join(self.dossier, "cible")
+        lien = os.path.join(self.dossier, "lien")
+        os.makedirs(cible)
+        resultat = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", lien, cible], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        # Retirée la première (nettoyages en ordre inverse) : rmtree ne doit pas
+        # la suivre.
+        self.addCleanup(lambda: os.path.isdir(lien) and os.rmdir(lien))
+        return "lien"
+
     def ecrire_config(self, valeurs):
         import json
         with open(os.path.join(self.dossier, "config.json"), "w") as f:
@@ -1239,6 +1282,52 @@ class ChiffrementSousWindows(unittest.TestCase):
             "erreur", ["-DerogationChiffrement", "'lecteur reseau'"])
         self.assertIn("FIN-DU-CONTROLE", plat, sortie)
         self.assertIn("non verifiable", self.derogation.read_text(encoding="utf-8-sig"))
+
+    # Jonction, lien ou point de montage : la lettre du chemin ment.
+    def test_jonction_non_verifiable_refuse(self):
+        self.ecrire_config({"port": 8000, "dossier_pdf": self._faire_jonction()})
+        # La simulation répondrait « chiffré » : seul un refus prouve que la
+        # jonction a été vue avant la lecture BitLocker.
+        plat, sortie = self._lancer("chiffre")
+        self._exiger_refus(plat, sortie)
+        self.assertIn("nonverifiable", plat, sortie)
+        self.assertIn("jonction", plat, sortie)
+
+    def test_dossier_sous_une_jonction_refuse(self):
+        self._faire_jonction()
+        self.ecrire_config({"port": 8000, "dossier_pdf": "lien\\bilans"})
+        plat, sortie = self._lancer("chiffre")
+        self._exiger_refus(plat, sortie)
+        self.assertIn("jonction", plat, sortie)
+
+    def test_jonction_sous_derogation_ne_consigne_que_la_lettre(self):
+        self.ecrire_config({"port": 8000, "dossier_pdf": self._faire_jonction()})
+        plat, sortie = self._lancer(
+            "chiffre", ["-DerogationChiffrement", "'cible sur un autre disque'"])
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        contenu = self.derogation.read_text(encoding="utf-8-sig")
+        self.assertIn("non verifiable", contenu)
+        self.assertNotIn("cible", contenu.split("motif :")[0])
+        self.assertNotIn("lien", contenu)
+
+    def test_unc_sous_derogation_consigne_unc(self):
+        self.ecrire_config({"port": 8000, "dossier_pdf": "\\\\serveur\\partage\\bilans"})
+        plat, sortie = self._lancer(
+            "chiffre", ["-DerogationChiffrement", "'volume reseau'"])
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        contenu = self.derogation.read_text(encoding="utf-8-sig")
+        self.assertIn("volume UNC", contenu)
+        self.assertNotIn("serveur", contenu)
+        self.assertNotIn("partage", contenu)
+
+    def test_motif_sur_deux_lignes_tient_sur_une_ligne(self):
+        plat, sortie = self._lancer(
+            "non chiffre", ["-DerogationChiffrement",
+                            "('ligne un' + [char]13 + [char]10 + 'ligne deux')"])
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        lignes = self.derogation.read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(len(lignes), 1, lignes)
+        self.assertIn("motif : ligne un ligne deux", lignes[0])
 
     # A5
     def test_verifier_affiche_l_etat_sans_rien_modifier(self):

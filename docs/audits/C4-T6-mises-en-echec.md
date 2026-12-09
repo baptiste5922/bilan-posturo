@@ -28,6 +28,24 @@ Un code 1 signifie que la garde a mordu.
 | M18 | « BitLocker » dans `serveur.py` | pas de contrôle au démarrage | mord |
 | M19 | `Register-ScheduledTask` avant le contrôle | ordre des effets | mord |
 
+## Correctifs d'audit (jonction, sauts de ligne, UNC)
+
+Même harnais, même commande, témoin à 0 d'abord.
+
+| # | Mutation | Garde éprouvée | Résultat |
+|---|---|---|---|
+| M20 | `ReparsePoint` remplacé par `Hidden` | jonction, lien ou point de montage cherché | mord |
+| M21 | lecture BitLocker faite même en présence d'une jonction | jonction vue avant BitLocker | mord |
+| M22 | `$raison` retirée du message de refus | le refus dit pourquoi | mord |
+| M23 | volume UNC consigné avec son nom de partage | UNC consigné « UNC » | mord |
+| M24 | `-replace "[\r\n]+"` retiré du motif | une dérogation tient sur une ligne | mord |
+
+M24 a été jouée à la main : le harnais convertit les `\n` du motif en CRLF.
+Côté Windows, `test_jonction_*`, `test_dossier_sous_une_jonction_refuse`,
+`test_unc_sous_derogation_consigne_unc` et `test_motif_sur_deux_lignes_…` ne sont
+éprouvés que par la CI ; la mutation de leur côté exécution n'a pas été rejouée
+(pas de PowerShell ici, pas de poussée demandée).
+
 Deux premiers essais (M2, M6, M12) en « motif introuvable » : le harnais ne
 convertissait pas `\n` en `\r\n` pour le `.ps1` (CRLF). Corrigé, rejoués, mordent.
 
