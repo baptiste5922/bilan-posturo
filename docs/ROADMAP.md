@@ -1158,8 +1158,24 @@ d'une installation à distance. L'éditeur est à Lille, le cabinet en Bretagne.
 
 ### C4-T6 — Chiffrement au repos
 
+> **État : livrée le 9 décembre 2026** sur la branche `c4-t6-chiffrement`
+> (contrat court `docs/contrats/C4-T6.md`). `installer-demarrage.ps1` refuse
+> l'installation si le volume de `dossier_pdf` n'est pas protégé par BitLocker,
+> si l'état n'est pas vérifiable (UNC, module absent, erreur, jonction ou point
+> de montage sur le chemin), sauf `-DerogationChiffrement "<motif>"`, consignée
+> dans `derogation-chiffrement.txt` (date, lettre du volume ou « UNC », état,
+> motif ; ignoré par Git et refusé par la CI). `-Verifier` affiche l'état sans
+> rien refuser. Le contrôle n'existe qu'à l'installation : `serveur/` intact.
+> Recette : `docs/recette-installation.md` (nouveau). Mises en échec :
+> `docs/audits/C4-T6-mises-en-echec.md` (24). Audit `docs/audits/C4-T6.md` :
+> CONFORME SOUS RÉSERVE de la CI Windows, levée ; les deux faibles (jonction,
+> saut de ligne du motif) corrigés. **À la visite C1-T4b** : si le PC de la
+> pilote n'est pas chiffré, relancer l'installation exige BitLocker ou une
+> dérogation motivée ; un Windows sans BitLocker n'installe que sous dérogation.
+
 - **Effort :** S
-- **Process :** Direct — étape d'installation, pas de code applicatif.
+- **Process :** Allégé + audit — monté depuis « Direct » : le script s'exécute
+  sur le poste d'un client.
 - **Dépendances :** aucune
 - **Périmètre :** `docs/recette-installation.md`, liste de contrôle
   d'installation
