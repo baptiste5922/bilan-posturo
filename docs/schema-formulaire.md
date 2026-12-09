@@ -741,8 +741,21 @@ la mettre en échec : `tests/test_moteur.js` en éprouve chacune (C7-T2).
    est refusé en nommant le type et le bloc où il apparaît.
 8. Pour les types `texte`, `zone-texte`, `date`, `case` et `image-annotable` :
    la `cle` du champ est obligatoire et unique dans tout le document, tous
-   blocs confondus. Une collision est refusée en nommant les deux
-   emplacements en cause.
+   blocs confondus. **Un seul espace d'`id`** (C1-T7) : cette unicité vaut entre
+   *tous* les genres de clé que le rendu écrit en `id` — `cle` de bloc,
+   `titre_cle` (quand le rendu l'émet : un bloc qui a un `titre` et qui n'est
+   pas un tableau ni une grille), `cle` de champ, `cle` d'option de `radio`,
+   clé de cellule de grille — et, pour la `cle` d'une grille, qui n'est l'`id`
+   de rien mais reste unique, avec eux. Deux éléments de même `id` partageraient
+   leur clé de brouillon ; la dernière saisie écraserait l'autre. Toute collision,
+   entre deux genres comme dans un même genre, est refusée en nommant la clé et
+   les **deux emplacements** en cause, sous la forme
+   `règle N : « cle » <genre> dupliquée (<second emplacement>) : <clé> — déjà
+   déclarée au <premier emplacement>.` `N` est le numéro de la règle du genre
+   du second déclarant (4 bloc, 14 titre, 8 champ, option et grille, 18 cellule) ;
+   les clés de bloc et de titre sont déclarées avant celles des champs, quel que
+   soit l'ordre du document. Pas de nouvelle `version_schema` : ce qui est
+   refusé produisait déjà un DOM faux.
 9. Pour `radio` : `valeurs` est un tableau d'au moins deux entrées, chacune
    avec `cle`, `valeur` et `libelle` non vides. Les `cle` y sont soumises à
    la même règle d'unicité globale qu'au point 8.

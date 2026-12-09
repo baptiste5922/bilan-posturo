@@ -114,7 +114,28 @@ function rendreSchema(schema, cadre) {
     const resultat = rendre(schema, doc, conteneur);
     assert.strictEqual(resultat.ok, true, cadre + " : rendre() doit réussir : " + JSON.stringify(resultat.erreurs));
     assert.strictEqual(conteneur.enfants[0], temoin, cadre + " : le témoin a bougé");
+    exigerIdsUniquesDansLeDom(conteneur, cadre);
     return conteneur;
+}
+
+/**
+ * Garde de propriété (C1-T7, A3) : un schéma accepté ne donne jamais deux
+ * éléments de même `id`. Compté dans l'ARBRE RENDU, pas dans le schéma : c'est
+ * ce que le navigateur voit, et ce que `cleChamp()` transforme en clé de
+ * brouillon. Appelée par `rendreSchema()`, donc pour chaque schéma accepté.
+ */
+function idsDuDom(noeud, vus) {
+    if (noeud._attributs && noeud._attributs.has("id")) {
+        const id = noeud._attributs.get("id");
+        vus.set(id, (vus.get(id) || 0) + 1);
+    }
+    (noeud.enfants || []).forEach(function (enfant) { idsDuDom(enfant, vus); });
+    return vus;
+}
+function exigerIdsUniquesDansLeDom(conteneur, cadre) {
+    const vus = idsDuDom(conteneur, new Map());
+    const doubles = [...vus.entries()].filter(function (e) { return e[1] > 1; }).map(function (e) { return e[0] + " ×" + e[1]; });
+    assert.deepStrictEqual(doubles, [], cadre + " : id en double dans le DOM rendu");
 }
 
 /** L'arbre rendu, sans le témoin : la liste sérialisée des blocs. */
@@ -508,7 +529,7 @@ const CAS_REGLES = {
         casRegle(4, "bloc sans cle", schemaV1([{ champs: [] }]), ["index 0"]),
         casRegle(4, "cle de bloc vide", schemaV1([{ cle: "", champs: [] }]), ["index 0"]),
         casRegle(4, "cle de bloc dupliquée", schemaV1([blocTexte("dup", "a"), blocTexte("dup", "b")]),
-            ["dupliquée", "index 1", "dup"])
+            ["dupliquée", "index 1", "dup", "déjà déclarée au bloc d'index 0"])
     ],
     5: [
         casRegle(5, "disposition inconnue, citée",
@@ -534,16 +555,16 @@ const CAS_REGLES = {
             schemaV1([{ cle: "a", champs: ["texte"] }]), ["bloc 0, champ 0", "n'est pas un objet"])
     ],
     8: [
-        // Le message nomme la clé et l'emplacement du SECOND champ ; la
-        // spécification exige les deux emplacements, le moteur n'en nomme qu'un
-        // (écart consigné dans la feuille de route) : on n'affirme que ce qui est vrai.
+        // Le message nomme la clé et les DEUX emplacements (C1-T7), comme l'exige
+        // la spécification : le second entre parenthèses, le premier après « déjà déclarée au ».
         casRegle(8, "deux champs ordinaires de même clé dans un bloc",
             schemaV1([{ cle: "a", champs: [
                 { type: "texte", cle: "doublon", libelle: "A" },
                 { type: "zone-texte", cle: "doublon", libelle: "B" }
-            ] }]), ["dupliquée", "doublon", "bloc 0, champ 1"]),
+            ] }]), ["dupliquée", "doublon", "bloc 0, champ 1", "déjà déclarée au bloc 0, champ 0"]),
         casRegle(8, "deux champs de même clé dans deux blocs",
-            schemaV1([blocTexte("a", "doublon"), blocTexte("b", "doublon")]), ["doublon", "bloc 1, champ 0"]),
+            schemaV1([blocTexte("a", "doublon"), blocTexte("b", "doublon")]),
+            ["doublon", "bloc 1, champ 0", "déjà déclarée au bloc 0, champ 0"]),
         casRegle(8, "champ ordinaire sans clé",
             schemaV1([{ cle: "a", champs: [{ type: "texte", libelle: "A" }] }]), ["manquante ou vide", "bloc 0, champ 0"])
     ],
@@ -563,7 +584,7 @@ const CAS_REGLES = {
         // La règle 9 soumet les clés d'option à l'unicité de la règle 8 : le
         // refus d'une clé d'option dupliquée porte le numéro 8, et nomme l'option.
         casRegle(8, "clé d'option dupliquée (unicité de la règle 8, voulue par la règle 9)",
-            schemaV1([{ cle: "a", champs: [champRadio("o1", "o1")] }]), ["dupliquée", "option 1", "o1"])
+            schemaV1([{ cle: "a", champs: [champRadio("o1", "o1")] }]), ["dupliquée", "option 1", "o1", "déjà déclarée au bloc 0, champ 0, option 0"])
     ],
     10: [
         casRegle(10, "tableau sans entetes",
@@ -594,6 +615,9 @@ const CAS_REGLES = {
             schemaV1([{ cle: "a", titre_apparence: "gras", champs: [] }]), ["gras", "index 0"]),
         casRegle(14, "titre_cle vide",
             schemaV1([{ cle: "a", titre_cle: "", champs: [] }]), ["« titre_cle »", "index 0"]),
+        casRegle(14, "titre_cle égale à la clé d'un bloc (un seul espace d'id)",
+            schemaV1([blocTexte("a"), { cle: "b", titre: "T", titre_cle: "a", champs: [] }]),
+            ["de titre de bloc dupliquée", "titre du bloc d'index 1", "déjà déclarée au bloc d'index 0"]),
         casRegle(14, "titre_apparence portée par un champ",
             schemaV1([{ cle: "a", champs: [{ type: "texte", cle: "x", libelle: "X", titre_apparence: "h3" }] }]),
             ["ne sont valides que sur un bloc", "bloc 0, champ 0"])
@@ -615,12 +639,12 @@ const CAS_REGLES = {
             { version_schema: 2, blocs: [
                 { cle: "b", champs: [{ type: "grille", cle: "g", libelle: "", colonnes: [{ cle: "c", libelle: "C", nature: "case" }], lignes: [{ cle: "l", libelle: "L" }] }] },
                 { cle: "g__l__c", champs: [] }
-            ] }, ["égale à la « cle » d'un bloc", "g__l__c"]),
+            ] }, ["de cellule dupliquée", "g__l__c", "bloc 0, champ 0, ligne l, colonne c", "déjà déclarée au bloc d'index 1"]),
         casRegle(18, "cellule dont la clé égale celle d'un champ",
             { version_schema: 2, blocs: [
                 { cle: "a", champs: [{ type: "texte", cle: "g__l__c", libelle: "T :" }] },
                 { cle: "b", champs: [{ type: "grille", cle: "g", libelle: "", colonnes: [{ cle: "c", libelle: "C", nature: "case" }], lignes: [{ cle: "l", libelle: "L" }] }] }
-            ] }, ["de cellule dupliquée", "g__l__c"])
+            ] }, ["de cellule dupliquée", "g__l__c", "bloc 1, champ 0, ligne l, colonne c", "déjà déclarée au bloc 0, champ 0"])
     ],
     // 19 : en croix sur la fiche `grille` (defaut, indication, apparence).
     19: [],
@@ -1024,6 +1048,147 @@ cas("E : une panne à chacun des appels de construction du schéma du pilote ne 
     const resultat = rendre(pilote, documentQuiLeveAuAppel(total + 1), conteneur);
     assert.strictEqual(resultat.ok, true, "sans panne le rendu doit réussir : " + JSON.stringify(resultat.erreurs));
     assert.strictEqual(conteneur.enfants.length, 1 + pilote.blocs.length, "un nœud par bloc, plus le témoin");
+});
+
+/* ============ F. Un seul espace d'`id` (C1-T7) : le registre, ses genres, ses paires ============ */
+
+const CLE_PARTAGEE = "cle-partagee";
+
+/**
+ * Les genres d'`id`, un par façon dont une clé du schéma devient (ou, pour la
+ * grille, reste unique comme) un `id`. `expression` est ce que le rendu passe à
+ * `setAttribute("id", …)` : la garde F1 la relit dans `rendu.js`, donc un
+ * nouveau site d'`id` sans genre ici fait rougir la suite en le nommant. `bloc(cle, i)`
+ * rend le bloc d'index `i` qui déclare `cle` ; `emplacement(i)` est le texte
+ * que le refus doit citer pour lui.
+ */
+const GENRES_D_ID = {
+    "bloc": {
+        expression: "bloc.cle",
+        bloc: function (cle) { return { cle: cle, champs: [] }; },
+        emplacement: function (i) { return "bloc d'index " + i; }
+    },
+    "titre": {
+        expression: "bloc.titre_cle",
+        bloc: function (cle, i) { return { cle: "b" + i, titre: "T", titre_cle: cle, champs: [] }; },
+        emplacement: function (i) { return "titre du bloc d'index " + i; }
+    },
+    "champ": {
+        expression: "champ.cle",
+        bloc: function (cle, i) { return { cle: "b" + i, champs: [{ type: "texte", cle: cle, libelle: "T :" }] }; },
+        emplacement: function (i) { return "bloc " + i + ", champ 0"; }
+    },
+    "option": {
+        expression: "option.cle",
+        bloc: function (cle, i) { return { cle: "b" + i, champs: [champRadio(cle, "o" + i)] }; },
+        emplacement: function (i) { return "bloc " + i + ", champ 0, option 0"; }
+    },
+    "cellule": {
+        expression: "cleCellule(champ, ligne, colonne)",
+        // La clé d'une cellule est « grille__ligne__colonne » (règle 17 : pas de « _ » dans une clé de grille).
+        cle: "gk__l__c",
+        bloc: function (cle, i) {
+            return { cle: "b" + i, champs: [{ type: "grille", cle: "gk", libelle: "", colonnes: [{ cle: "c", libelle: "C", nature: "case" }], lignes: [{ cle: "l", libelle: "L" }] }] };
+        },
+        emplacement: function (i) { return "bloc " + i + ", champ 0, ligne l, colonne c"; }
+    },
+    // Pas un `id` du DOM (la table porte celui de son bloc), mais une clé qui doit
+    // rester unique dans le document (règle 17) : elle est donc au registre.
+    "grille": {
+        expression: null,
+        cle: "gk",
+        bloc: function (cle, i) {
+            return { cle: "b" + i, champs: [{ type: "grille", cle: cle, libelle: "", colonnes: [{ cle: "c" + i, libelle: "C", nature: "case" }], lignes: [{ cle: "l", libelle: "L" }] }] };
+        },
+        emplacement: function (i) { return "bloc " + i + ", champ 0"; }
+    }
+};
+
+cas("F1 : chaque site `setAttribute(\"id\", …)` de rendu.js appartient à un genre du registre, et chaque genre à un site", () => {
+    const vues = new Set();
+    sourceMoteur.split("\n").forEach(function (ligne) {
+        if (/^\s*(\*|\/\/)/.test(ligne)) return;
+        const m = /setAttribute\("id",\s*(.+)\);\s*$/.exec(ligne);
+        if (m) vues.add(m[1]);
+    });
+    assert.ok(vues.size > 0, "aucun site setAttribute(\"id\") trouvé : la garde ne garde rien");
+    const declarees = Object.keys(GENRES_D_ID).map(function (g) { return GENRES_D_ID[g].expression; })
+        .filter(function (e) { return e !== null; });
+    exigerEnsemblesEgaux("les expressions d'id de rendu.js", Array.from(vues), "les genres de GENRES_D_ID", declarees);
+});
+
+cas("F2 (A1) : le schéma du pilote, son miroir, chaque recette et chaque fragment restent acceptés", () => {
+    const composeur = require(path.join(RACINE, "outils", "composer-schema.js"));
+    const sources = [
+        ["clients/cabinet-01/schema.json", JSON.parse(lireNormalise(path.join(RACINE, "clients", "cabinet-01", "schema.json")))],
+        ["formulaire/schema.json", JSON.parse(lireNormalise(CHEMIN_SCHEMA_PROD))]
+    ];
+    const recettes = fs.readdirSync(path.join(RACINE, "templates")).filter(function (n) { return /\.json$/.test(n); });
+    assert.ok(recettes.length >= 2, "templates/ doit contenir au moins deux recettes, lu : " + recettes.join(", "));
+    recettes.forEach(function (nom) {
+        const resultat = composeur.composer(path.join(RACINE, "templates", nom));
+        assert.deepStrictEqual(resultat.refus, [], "recette " + nom + " refusée");
+        sources.push(["templates/" + nom, resultat.schema]);
+    });
+    const fragments = fs.readdirSync(path.join(RACINE, "blocs")).filter(function (n) { return /\.json$/.test(n); });
+    assert.ok(fragments.length >= 9, "blocs/ doit contenir au moins neuf fragments, lu : " + fragments.length);
+    fragments.forEach(function (nom) {
+        const lu = composeur.lireFragment(nom.replace(/\.json$/, ""));
+        assert.deepStrictEqual(lu.refus, [], "fragment " + nom + " illisible");
+        sources.push(["blocs/" + nom, { version_schema: 2, blocs: lu.fragment.blocs }]);
+    });
+    sources.forEach(function (source) {
+        assert.deepStrictEqual(Array.from(validerSchema(source[1])), [], source[0] + " doit rester accepté");
+        rendreSchema(source[1], source[0]); // A3 : aucun id en double dans le DOM rendu
+    });
+});
+
+// A2 : chaque paire de genres (y compris deux fois le même) est refusée, et le
+// refus nomme les deux emplacements. La paire cellule/grille est impossible à
+// construire : une clé de cellule contient « __ », une clé de grille jamais
+// (règle 17), elles ne peuvent pas être égales.
+const NOMS_GENRES = Object.keys(GENRES_D_ID);
+NOMS_GENRES.forEach(function (premier, indexPremier) {
+    NOMS_GENRES.slice(indexPremier).forEach(function (second) {
+        const ensemble = [premier, second];
+        if (ensemble.indexOf("cellule") !== -1 && ensemble.indexOf("grille") !== -1) return;
+        cas("F3 (A2) : collision d'id entre « " + premier + " » et « " + second + " » refusée, deux emplacements nommés", () => {
+            const cle = GENRES_D_ID[premier].cle || GENRES_D_ID[second].cle || CLE_PARTAGEE;
+            const schema = { version_schema: 2, blocs: [
+                GENRES_D_ID[premier].bloc(cle, 0),
+                GENRES_D_ID[second].bloc(cle, 1)
+            ] };
+            const messages = Array.from(validerSchema(schema)).filter(function (m) { return m.indexOf("dupliquée") !== -1; });
+            const e0 = GENRES_D_ID[premier].emplacement(0), e1 = GENRES_D_ID[second].emplacement(1);
+            const citant = messages.filter(function (m) {
+                return m.indexOf(cle) !== -1 && m.indexOf(e0) !== -1 && m.indexOf(e1) !== -1;
+            });
+            assert.ok(citant.length >= 1, "aucun refus ne nomme la clé « " + cle + " » et les deux emplacements « " + e0
+                + " » et « " + e1 + " » ; refus lus : " + JSON.stringify(messages));
+            exigerRefus(schema, ["dupliquée", cle, e0, e1], premier + "/" + second);
+        });
+    });
+});
+
+cas("F4 : l'ordre des blocs ne change pas le refus (clé de bloc partagée avec un champ, avant ou après)", () => {
+    const champ = GENRES_D_ID.champ.bloc(CLE_PARTAGEE, 0);
+    const bloc = GENRES_D_ID.bloc.bloc(CLE_PARTAGEE, 1);
+    [[champ, bloc], [bloc, champ]].forEach(function (blocs) {
+        const messages = Array.from(validerSchema(schemaV1(blocs.map(cloner))));
+        assert.strictEqual(messages.filter(function (m) { return m.indexOf("dupliquée") !== -1; }).length, 1,
+            "exactement un refus de collision : " + JSON.stringify(messages));
+    });
+});
+
+cas("F5 : un titre_cle que le rendu n'émet pas (sans titre, ou sur une table) ne bloque pas une clé identique", () => {
+    // Le DOM n'aura qu'un seul élément de cette clé : refuser serait refuser un schéma juste.
+    const sansTitre = schemaV1([{ cle: "a", titre_cle: CLE_PARTAGEE, champs: [] }, blocTexte("b", CLE_PARTAGEE)]);
+    rendreSchema(sansTitre, "titre_cle sans titre");
+    const surTable = schemaV1([
+        { cle: "t", titre: "T", titre_cle: CLE_PARTAGEE, champs: [champTableau()] },
+        blocTexte("b", CLE_PARTAGEE)
+    ]);
+    rendreSchema(surTable, "titre_cle sur un bloc-tableau");
 });
 
 console.log("\n" + nbCas + " cas joués, " + echecs.length + " en échec.");
