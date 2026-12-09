@@ -144,6 +144,12 @@ firewall port and prints the address to use on the tablet.
 `.\desinstaller-demarrage.ps1` removes both tasks (the update one first, and it refuses
 while an update is running) and reverts to manual start.
 
+The installer also refuses to finish if the volume holding the PDFs
+(`dossier_pdf`) is not protected by BitLocker, unless it is rerun with
+`-DerogationChiffrement "<reason>"`, which is recorded in
+`derogation-chiffrement.txt`. `-Verifier` reports the state without changing
+anything; see `docs/recette-installation.md`.
+
 Without this step the server depends on someone double-clicking
 `demarrer-serveur.bat` every morning, and a workstation that rebooted
 overnight greets the first patient with `ERR_CONNECTION_REFUSED`.
