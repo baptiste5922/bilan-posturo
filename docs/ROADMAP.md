@@ -597,6 +597,16 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 
 > **Ouverte le 9 décembre 2026** depuis les constats de C7-T2 (consignés sous
 > C7-T2 ci-dessous). Contrat court : `docs/contrats/C1-T7.md`.
+>
+> **État : livrée le 9 décembre 2026** sur la branche `c1-t7-ids-moteur`.
+> Un registre unique tient tous les `id` du rendu (bloc, `titre_cle` quand il est
+> émis, champ, option, cellule) et la clé de grille ; toute collision est refusée
+> en nommant les deux emplacements. Le pilote, les 2 recettes et les 9 fragments
+> restent acceptés (cas F2). `test_moteur.js` : 159 → 184 cas. Mises en échec :
+> `docs/audits/C1-T7-mises-en-echec.md`. Audit `docs/audits/C1-T7.md` : CONFORME
+> (1 faible : la garde F1 ne repère que `setAttribute("id", …)` sur une ligne ;
+> le comptage du DOM rattrape le reste). Observation acceptée : une clé de grille
+> égale à une clé de bloc est refusée, comme la règle 17 le veut déjà.
 
 - **Effort :** S
 - **Process :** Allégé + audit — touche `validerSchema`, qui décide si le
