@@ -777,6 +777,231 @@ class SecondeTache(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# C4-T6 : le chiffrement du volume des bilans, jugé par lecture du script.
+# ---------------------------------------------------------------------------
+
+SCRIPT_SERVEUR = RACINE / "serveur" / "serveur.py"
+FICHIER_DEROGATION = "derogation-chiffrement.txt"
+# Le script d'exécution réelle s'arrête ici : tout ce qui suit pose la tâche
+# planifiée, le pare-feu, démarre le serveur — des effets qu'un test ne doit pas
+# produire sur la machine qui le joue.
+BORNE_DES_EFFETS = "# --- La tache"
+
+
+def defaut_dossier_pdf_du_serveur():
+    """Le défaut de `dossier_pdf`, LU dans `CONFIG_DEFAUT` de `serveur.py` (sans
+    importer ni lancer le serveur) : le recopier ici à la main laisserait les
+    deux dériver sans qu'aucun test ne le voie."""
+    texte = SCRIPT_SERVEUR.read_text(encoding="utf-8")
+    bloc = re.search(r"^CONFIG_DEFAUT\s*=\s*\{(.*?)^\}", texte,
+                     re.DOTALL | re.MULTILINE)
+    if bloc is None:
+        raise RuntimeError("CONFIG_DEFAUT introuvable dans serveur.py")
+    valeur = re.search(r'"dossier_pdf"\s*:\s*"([^"]+)"', bloc.group(1))
+    if valeur is None:
+        raise RuntimeError("dossier_pdf introuvable dans CONFIG_DEFAUT")
+    return valeur.group(1)
+
+
+def defauts_du_chiffrement(texte):
+    """Les défauts du contrôle de chiffrement de `installer-demarrage.ps1` ;
+    liste vide si tout va bien. Fonction de module : un test la met en échec sur
+    des textes fabriqués (une garde jamais mise en échec ne garde rien)."""
+    defauts = []
+    code = _retirer_commentaires(texte)
+    debut = re.search(r"^[ \t]*if\s*\(\s*\$Verifier\s*\)\s*\{", code,
+                      re.IGNORECASE | re.MULTILINE)
+    if debut is None:
+        return ["bloc -Verifier introuvable"]
+    fin_verifier = debut.start() + len(_bloc_accolades(code, debut.start())) + 2
+    bloc_verifier, apres = code[debut.start():fin_verifier], code[fin_verifier:]
+    avant = code[:debut.start()]
+
+    if not re.search(r"param\(\s*\[switch\]\$Verifier\s*,\s*"
+                     r"\[string\]\$DerogationChiffrement\s*\)", code):
+        defauts.append("le paramètre -DerogationChiffrement n'est pas déclaré")
+    # Le défaut est celui du serveur ; il vit AVANT -Verifier, qui l'affiche.
+    defaut = re.search(r'^\$dossierPdf\s*=\s*"([^"]+)"\s*$', avant, re.MULTILINE)
+    if defaut is None or defaut.group(1) != defaut_dossier_pdf_du_serveur():
+        defauts.append("le défaut de $dossierPdf n'est pas celui de serveur.py")
+    if not re.search(r"\$configLue\.dossier_pdf", avant):
+        defauts.append("dossier_pdf n'est pas lu dans config.json")
+    # Motif vide refusé, même sous -Verifier et même sur un volume chiffré.
+    vide = re.search(r'ContainsKey\("DerogationChiffrement"\)\s*-and\s*'
+                     r"\[string\]::IsNullOrWhiteSpace\(\$DerogationChiffrement\)\)\s*\{"
+                     r"\s*throw", avant)
+    if vide is None:
+        defauts.append("un motif vide n'est pas refusé avant -Verifier")
+
+    # Le constat : lecture seule, avant la sortie de -Verifier.
+    if "Get-BitLockerVolume" not in avant:
+        defauts.append("Get-BitLockerVolume n'est pas appelé avant -Verifier")
+    if not re.search(r'"\$\(\$lu\.ProtectionStatus\)"\s+-eq\s+"On"', avant):
+        defauts.append("le volume n'est pas jugé chiffré sur ProtectionStatus à On")
+    if not re.search(r'\$point\[1\]\s+-eq\s+":"', avant):
+        defauts.append("un chemin UNC n'est pas écarté (lettre de lecteur exigée)")
+    if not re.search(r"\}\s*catch\s*\{\s*\$etatChiffrement\s*=\s*\"non verifiable\"", avant):
+        defauts.append("une erreur de lecture ne vaut pas « non verifiable »")
+    if not re.search(r'^\$etatChiffrement\s*=\s*"non verifiable"\s*$', avant, re.MULTILINE):
+        defauts.append("l'état par défaut n'est pas « non verifiable »")
+    refus = re.search(r"^\$refus\s*=\s*\(\$etatChiffrement\s+-ne\s+\"chiffre\"\)\s+"
+                      r"-and\s+-not\s+\$DerogationChiffrement\s*$", avant, re.MULTILINE)
+    if refus is None:
+        defauts.append("$refus n'est pas « non chiffré et sans dérogation »")
+    if not re.search(r"Write-Host\s+\"Chiffrement :", avant):
+        defauts.append("l'état du chiffrement n'est pas affiché")
+
+    # -Verifier dit, ne fait pas.
+    if not re.search(r"REFUSEE", bloc_verifier):
+        defauts.append("-Verifier ne dit pas que l'installation serait refusée")
+    for interdit in (r"\bthrow\b", r"Add-Content", r"Set-Content", r"Out-File"):
+        if re.search(interdit, bloc_verifier, re.IGNORECASE):
+            defauts.append("-Verifier ne doit pas faire « %s »" % interdit)
+
+    # Le refus : après -Verifier, avant tout enregistrement et le pare-feu.
+    decision = re.search(r"^if\s*\(\s*\$refus\s*\)\s*\{", apres, re.MULTILINE)
+    if decision is None:
+        defauts.append("le refus « if ($refus) » est introuvable après -Verifier")
+    else:
+        branche = _bloc_accolades(apres, decision.start())
+        if "throw" not in branche:
+            defauts.append("le refus ne s'arrête pas (throw absent)")
+        for exigence in ("BitLocker", "-DerogationChiffrement", "derogation-chiffrement.txt",
+                         "praticien"):
+            if exigence not in branche:
+                defauts.append("le message de refus ne dit pas « %s »" % exigence)
+        # La clé de récupération reste chez le praticien : aucune invitation à
+        # la confier à l'éditeur ou à la transmettre.
+        if re.search(r"editeur|support|envoyer|transmettre|Tailscale|mail", branche,
+                     re.IGNORECASE):
+            defauts.append("le message de refus invite à confier la clé à un tiers")
+        premier_effet = min(
+            (apres.find(x) for x in ("Register-ScheduledTask", "New-NetFirewallRule")
+             if apres.find(x) >= 0), default=-1)
+        if premier_effet < 0 or decision.start() > premier_effet:
+            defauts.append("le refus doit précéder la tâche planifiée et le pare-feu")
+
+    # La consignation : après le refus, avant les effets, sans rien de patient.
+    ajout = re.search(r"Add-Content\s+-Path\s+\(Join-Path\s+\$racine\s+\"%s\"\)" %
+                      re.escape(FICHIER_DEROGATION), apres)
+    if ajout is None:
+        defauts.append("la dérogation n'est pas consignée dans %s à la racine" % FICHIER_DEROGATION)
+    else:
+        if decision is not None and ajout.start() < decision.start():
+            defauts.append("la consignation précède le refus")
+        premier_effet = apres.find("Register-ScheduledTask")
+        if premier_effet >= 0 and ajout.start() > premier_effet:
+            defauts.append("la consignation doit précéder la tâche planifiée")
+    ligne = re.search(r"^\s*\$ligne\s*=\s*(.+)$", apres, re.MULTILINE)
+    if ligne is None:
+        defauts.append("la ligne de dérogation est introuvable")
+    else:
+        for patient in (r"\$cheminPdf", r"\$dossierPdf", r"\$racine", r"bilans"):
+            if re.search(patient, ligne.group(1), re.IGNORECASE):
+                defauts.append("la ligne de dérogation contient un chemin (%s)" % patient)
+        for exigence in (r"Get-Date", r"\$volume", r"\$motif", r"\$etatChiffrement"):
+            if not re.search(exigence, ligne.group(1)):
+                defauts.append("la ligne de dérogation n'a pas « %s »" % exigence)
+    # Le contrôle n'existe qu'à l'installation.
+    return defauts
+
+
+class ChiffrementDuVolume(unittest.TestCase):
+    """C4-T6 : sans PowerShell, par lecture du script."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.installateur = _lire_script(SCRIPT_INSTALLATION).replace("\r\n", "\n")
+
+    def muter(self, texte, ancien, nouveau, fois=1):
+        self.assertEqual(texte.count(ancien), fois, ancien)
+        return texte.replace(ancien, nouveau)
+
+    def test_le_script_est_conforme(self):
+        self.assertEqual(defauts_du_chiffrement(self.installateur), [])
+
+    def test_le_defaut_est_lu_dans_serveur_py(self):
+        self.assertEqual(defaut_dossier_pdf_du_serveur(), "bilans")
+        self.assertIn('$dossierPdf = "%s"' % defaut_dossier_pdf_du_serveur(),
+                      self.installateur)
+
+    def test_l_ordre_des_effets_reste_garde(self):
+        self.assertEqual(verifier_ordre_des_effets(self.installateur), [])
+        self.assertEqual(defauts_de_l_installateur(self.installateur), [])
+
+    def test_le_refus_precede_la_tache_et_le_pare_feu(self):
+        refus = self.installateur.index("\nif ($refus) {")
+        self.assertLess(self.installateur.index("exit 0"), refus)
+        self.assertLess(refus, self.installateur.index("Register-ScheduledTask"))
+        self.assertLess(refus, self.installateur.index("New-NetFirewallRule"))
+        self.assertLess(refus, self.installateur.index(BORNE_DES_EFFETS) + 1)
+
+    def test_aucun_controle_au_demarrage_du_serveur(self):
+        # Le contrôle n'intervient qu'à l'installation : serveur.py n'en sait rien.
+        serveur = SCRIPT_SERVEUR.read_text(encoding="utf-8")
+        self.assertNotIn("BitLocker", serveur)
+
+    def test_la_garde_mord(self):
+        t = self.installateur
+        cas = {
+            "paramètre retiré": self.muter(
+                t, "param([switch]$Verifier, [string]$DerogationChiffrement)",
+                "param([switch]$Verifier)"),
+            "défaut du dossier faux": self.muter(
+                t, '$dossierPdf = "bilans"', '$dossierPdf = "pdf"'),
+            "config non lue": self.muter(
+                t, "$configLue.dossier_pdf", "$configLue.autre", fois=2),
+            "motif vide accepté": self.muter(
+                t, "[string]::IsNullOrWhiteSpace($DerogationChiffrement)", "$false"),
+            "protection non jugée": self.muter(
+                t, '-eq "On"', '-ne "Off"'),
+            "UNC accepté": self.muter(
+                t, '$point[1] -eq ":"', '$point[1] -ne ""'),
+            "erreur de lecture valant chiffré": self.muter(
+                t, '} catch {\n    $etatChiffrement = "non verifiable"',
+                '} catch {\n    $etatChiffrement = "chiffre"'),
+            "refus ignorant l'état": self.muter(
+                t, '($etatChiffrement -ne "chiffre") -and', '$false -and'),
+            "refus sans arrêt": self.muter(
+                t, "    throw (\"Le volume", "    Write-Host (\"Le volume"),
+            "refus après la tâche": self.muter(
+                t, "if ($refus) {\n    throw", "if ($false) {\n    throw")
+            .replace("# --- La mise a jour automatique", "if ($refus) { throw 'x' }\n"
+                     "# --- La mise a jour automatique"),
+            "clé confiée à l'éditeur": self.muter(
+                t, "la conserver chez le praticien",
+                "la conserver chez le praticien, ou l'envoyer a l'editeur"),
+            "consignation dans un autre fichier": self.muter(
+                t, '(Join-Path $racine "derogation-chiffrement.txt")',
+                '(Join-Path $racine "journal.log")'),
+            "chemin de bilan consigné": self.muter(
+                t, "-f (Get-Date -Format", "-f $cheminPdf, (Get-Date -Format"),
+            "Verifier qui consigne": self.muter(
+                t, "    if ($refus) {\n        Write-Warning", "    Add-Content x y\n    if ($refus) {\n        Write-Warning"),
+            "état non affiché": self.muter(
+                t, 'Write-Host "Chiffrement :', 'Write-Host "Etat :'),
+        }
+        for nom, texte in cas.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_du_chiffrement(texte), nom)
+
+    def test_le_fichier_de_derogation_est_ignore_et_refuse_en_ci(self):
+        gitignore = (RACINE / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(FICHIER_DEROGATION, [l.strip() for l in gitignore])
+        motif = lire_motif_des_secrets()
+        self.assertIsNotNone(motif.search(FICHIER_DEROGATION))
+        self.assertIsNone(motif.search("docs/recette-installation.md"))
+
+    def test_la_recette_et_le_readme_decrivent_l_etape(self):
+        recette = (RACINE / "docs" / "recette-installation.md").read_text(encoding="utf-8")
+        for mot in ("-Verifier", "-DerogationChiffrement", FICHIER_DEROGATION,
+                    "praticien", "Jamais chez l'éditeur", "BitLocker"):
+            self.assertIn(mot, recette)
+        readme = (RACINE / "README.md").read_text(encoding="utf-8")
+        self.assertIn("docs/recette-installation.md", readme)
+
+
+# ---------------------------------------------------------------------------
 # Exécution réelle, sous Windows seulement.
 # ---------------------------------------------------------------------------
 
@@ -860,6 +1085,173 @@ class ExecutionReelleSousWindows(unittest.TestCase):
         code, sortie = self._lancer(script)
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("introuvable", _normaliser(sortie), sortie)
+
+
+SIMULATIONS = {
+    "chiffre": "function Get-BitLockerVolume { [CmdletBinding()] param($MountPoint) "
+               "[pscustomobject]@{ MountPoint = $MountPoint; ProtectionStatus = 'On' } }",
+    "non chiffre": "function Get-BitLockerVolume { [CmdletBinding()] param($MountPoint) "
+                   "[pscustomobject]@{ MountPoint = $MountPoint; ProtectionStatus = 'Off' } }",
+    "erreur": "function Get-BitLockerVolume { [CmdletBinding()] param($MountPoint) "
+              "throw 'lecture impossible' }",
+}
+
+
+@unittest.skipUnless(os.name == "nt", "exécution de powershell.exe : Windows seulement")
+class ChiffrementSousWindows(unittest.TestCase):
+    """C4-T6, A1 à A5 : le contrôle exécuté pour de bon, avec un
+    `Get-BitLockerVolume` simulé (fonction de même nom, qui l'emporte sur le
+    cmdlet) — la machine d'essai n'est jamais chiffrée ni déchiffrée.
+
+    Le script est COUPÉ avant la tâche planifiée (`BORNE_DES_EFFETS`) : un test
+    qui laisserait passer un refus ne doit pas enregistrer une tâche SYSTEM sur
+    le poste qui le joue. Que le refus précède bien ces effets est gardé par
+    `ChiffrementDuVolume`. Comme `ExecutionReelleSousWindows`, un lanceur non
+    administrateur fait ÉCHOUER le test.
+    """
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp(prefix="bilan-chiffrement-")
+        self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
+        os.makedirs(os.path.join(self.dossier, "serveur"))
+        with open(os.path.join(self.dossier, "serveur", "serveur.py"), "w"):
+            pass
+        self.ecrire_config({"port": 8000})
+        self.derogation = Path(self.dossier) / FICHIER_DEROGATION
+
+    def ecrire_config(self, valeurs):
+        import json
+        with open(os.path.join(self.dossier, "config.json"), "w") as f:
+            json.dump(valeurs, f)
+
+    def _lancer(self, simulation, arguments=(), remplacer=None):
+        powershell = shutil.which("powershell") or shutil.which("powershell.exe")
+        if powershell is None:
+            self.fail("powershell.exe est introuvable : sous Windows, c'est un "
+                      "échec et non un saut")
+        complet = _lire_script(SCRIPT_INSTALLATION)
+        defauts = verifier_ordre_des_effets(complet)
+        if defauts:
+            self.fail("exécution refusée : " + " ; ".join(defauts))
+        coupe = complet[:complet.index(BORNE_DES_EFFETS)]
+        self.assertNotIn("Register-ScheduledTask", coupe)
+        self.assertNotIn("New-NetFirewallRule", coupe)
+        if remplacer is not None:
+            self.assertIn(remplacer[0], coupe)
+            coupe = coupe.replace(*remplacer)
+        coupe += "Write-Host 'FIN-DU-CONTROLE'\r\n"
+        script = Path(self.dossier) / "installer-demarrage.ps1"
+        with open(str(script), "w", encoding="utf-8-sig", newline="") as f:
+            f.write(coupe)
+        appel = " ".join(arguments)
+        lanceur = Path(self.dossier) / "lanceur.ps1"
+        with open(str(lanceur), "w", encoding="ascii", newline="") as f:
+            f.write("$ErrorActionPreference = 'Stop'\r\n")
+            if simulation is not None:
+                f.write(SIMULATIONS[simulation] + "\r\n")
+            f.write("try { & '%s' %s } catch { Write-Host ('ERREUR : ' + "
+                    "$_.Exception.Message); exit 1 }\r\n" % (
+                        str(script).replace("'", "''"), appel))
+        resultat = subprocess.run(
+            [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(lanceur)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, timeout=120)
+        sortie = resultat.stdout.decode("utf-8", errors="replace")
+        brut = sortie.lower()
+        if "requires" in brut and "administrat" in brut:
+            self.fail("le lanceur n'est pas administrateur : #Requires "
+                      "-RunAsAdministrator refuse le script. Ce test ne se saute "
+                      "pas ; remonter au donneur d'ordre.\n" + sortie)
+        return _normaliser(sortie), sortie
+
+    def _exiger_refus(self, plat, sortie):
+        self.assertNotIn("FIN-DU-CONTROLE", plat, sortie)
+        self.assertIn("BitLocker", plat, sortie)
+        self.assertIn("-DerogationChiffrement", plat, sortie)
+        self.assertFalse(self.derogation.exists(), "fichier de dérogation écrit")
+
+    # A1
+    def test_volume_non_chiffre_sans_derogation_refuse(self):
+        plat, sortie = self._lancer("non chiffre")
+        self._exiger_refus(plat, sortie)
+        self.assertIn("nonchiffre", plat, sortie)
+
+    # A2
+    def test_derogation_poursuit_et_consigne(self):
+        plat, sortie = self._lancer(
+            "non chiffre", ["-DerogationChiffrement", "'poste de demonstration'"])
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        self.assertTrue(self.derogation.exists(), sortie)
+        contenu = self.derogation.read_text(encoding="utf-8-sig")
+        lettre = os.path.splitdrive(os.path.realpath(self.dossier))[0].upper()
+        self.assertRegex(contenu, r"^\d{4}-\d\d-\d\d \d\d:\d\d \| volume %s \| "
+                         r"non chiffre \| motif : poste de demonstration\s*$" % re.escape(lettre))
+        # Rien d'un patient ni d'un chemin de bilan au-delà de la lettre du volume.
+        self.assertNotIn(os.path.basename(self.dossier), contenu)
+        self.assertNotIn("bilans", contenu)
+
+    def test_motif_vide_refuse(self):
+        for simulation in ("non chiffre", "chiffre"):
+            for motif in ("''", "'   '"):
+                with self.subTest(simulation=simulation, motif=motif):
+                    plat, sortie = self._lancer(
+                        simulation, ["-DerogationChiffrement", motif])
+                    self.assertNotIn("FIN-DU-CONTROLE", plat, sortie)
+                    self.assertIn("motif", plat, sortie)
+                    self.assertFalse(self.derogation.exists())
+
+    # A3
+    def test_volume_chiffre_ne_demande_rien_et_n_ecrit_rien(self):
+        plat, sortie = self._lancer("chiffre")
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        self.assertIn("Chiffrement:chiffre", plat, sortie)
+        self.assertFalse(self.derogation.exists())
+
+    def test_volume_chiffre_avec_motif_n_ecrit_rien(self):
+        plat, sortie = self._lancer("chiffre", ["-DerogationChiffrement", "'inutile'"])
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        self.assertFalse(self.derogation.exists())
+
+    # A4
+    def test_chemin_unc_non_verifiable_refuse(self):
+        # La simulation répondrait « chiffré » : seul un refus prouve que le
+        # chemin réseau n'a pas été interrogé.
+        self.ecrire_config({"port": 8000, "dossier_pdf": "\\\\serveur\\partage\\bilans"})
+        plat, sortie = self._lancer("chiffre")
+        self._exiger_refus(plat, sortie)
+        self.assertIn("nonverifiable", plat, sortie)
+
+    def test_cmdlet_absent_non_verifiable_refuse(self):
+        plat, sortie = self._lancer(
+            None, remplacer=("Get-BitLockerVolume -MountPoint",
+                             "Get-BitLockerVolumeInexistant -MountPoint"))
+        self._exiger_refus(plat, sortie)
+        self.assertIn("nonverifiable", plat, sortie)
+
+    def test_erreur_de_lecture_non_verifiable_refuse(self):
+        plat, sortie = self._lancer("erreur")
+        self._exiger_refus(plat, sortie)
+        self.assertIn("nonverifiable", plat, sortie)
+
+    def test_non_verifiable_sous_derogation_est_consigne(self):
+        plat, sortie = self._lancer(
+            "erreur", ["-DerogationChiffrement", "'lecteur reseau'"])
+        self.assertIn("FIN-DU-CONTROLE", plat, sortie)
+        self.assertIn("non verifiable", self.derogation.read_text(encoding="utf-8-sig"))
+
+    # A5
+    def test_verifier_affiche_l_etat_sans_rien_modifier(self):
+        for simulation, attendu in (("non chiffre", "nonchiffre"),
+                                    ("erreur", "nonverifiable"), ("chiffre", "chiffre")):
+            with self.subTest(simulation):
+                plat, sortie = self._lancer(simulation, ["-Verifier"])
+                self.assertIn("Chiffrement:" + attendu, plat, sortie)
+                self.assertIn("Verificationseulement", plat, sortie)
+                self.assertNotIn("FIN-DU-CONTROLE", plat, sortie)
+                self.assertNotIn("ERREUR", plat, sortie)
+                self.assertFalse(self.derogation.exists())
+                self.assertEqual("REFUSEE" in plat, simulation != "chiffre", sortie)
 
 
 if __name__ == "__main__":
