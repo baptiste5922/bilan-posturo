@@ -1969,6 +1969,15 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   du travail Windows 3.13 sans échec de ce test (**à observer** sur les CI à venir,
   et à relever aussi les durées `DUREE_POWERSHELL`).
 
+- **Échec intermittent capturé, hors périmètre (9 décembre 2026)** : sur la CI
+  48391607696 (Windows, Python 3.9), `test_maj_windows.WindowsReel.
+  test_pilote_de_tache_planifiee_sur_une_tache_jetable` a échoué par « la tâche
+  ne bat plus » : `battement.txt` relu vide, sans doute pendant que la tâche le
+  réécrit. Ni ce test ni `maj.py` n'étaient touchés ; vert sur Windows 3.13 du
+  même run et sur Windows 3.9 du run précédent. Non relancé, journal gardé hors
+  dépôt. À traiter : lire le battement avec une attente bornée, ou l'écrire par
+  remplacement atomique (`os.replace`) dans la tâche de test.
+
 ---
 
 ## C8 — Mécanisme de licence d'abonnement
