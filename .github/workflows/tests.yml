@@ -154,6 +154,9 @@ jobs:
           # La licence d'abonnement d'un cabinet nomme son client (C8-T1a) : elle se
           # pose sur son PC en séance, jamais dans le dépôt.
           motif="$motif"'|licence-abonnement\.json$'
+          # La dérogation de chiffrement d'un cabinet (C4-T6) consigne l'état de son
+          # disque : elle reste sur son PC, jamais dans le dépôt.
+          motif="$motif"'|derogation-chiffrement\.txt$'
           if git -c core.quotePath=false ls-files | grep -Ei "$motif"; then
             echo "::error::Un fichier sensible est versionné."
             exit 1

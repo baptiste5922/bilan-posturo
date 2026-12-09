@@ -17,11 +17,18 @@
     le script s'arrete avant la tache planifiee et le pare-feu. A utiliser
     avant une installation a distance : il ne modifie rien.
 
+    Chiffrement (C4-T6) : le volume qui porte le dossier des bilans doit etre
+    protege par BitLocker (ou le chiffrement de l'appareil de Windows). Sinon
+    l'installation s'arrete avant la tache planifiee. Option
+    -DerogationChiffrement "<motif>" : la poursuit malgre tout, et consigne la
+    date, le volume et le motif dans derogation-chiffrement.txt, a la racine.
+    Le script constate, il n'active rien. Voir docs/recette-installation.md.
+
     demarrer-serveur.bat reste utilisable pour un demarrage manuel ponctuel,
     par exemple pour lire les messages du serveur dans une fenetre.
 #>
 
-param([switch]$Verifier)
+param([switch]$Verifier, [string]$DerogationChiffrement)
 
 #Requires -RunAsAdministrator
 
@@ -51,7 +58,8 @@ if (-not (Test-Path $config)) {
     throw "config.json introuvable dans $racine. Definir d'abord le mot de passe : python serveur\serveur.py --config"
 }
 
-$port = (Get-Content $config -Raw | ConvertFrom-Json).port
+$configLue = Get-Content $config -Raw | ConvertFrom-Json
+$port = $configLue.port
 if (-not $port) { $port = 8000 }
 
 # pythonw.exe plutot que python.exe : aucune fenetre de console n'est ouverte,
@@ -71,11 +79,75 @@ Write-Host "Port        : $port"
 $presenceMaj = "absent"
 if (Test-Path $maj) { $presenceMaj = "present" }
 Write-Host "Client de mise a jour : $presenceMaj"
+
+# --- Le chiffrement du volume des bilans ---------------------------------
+
+# Un PC vole dont le disque est en clair, ce sont tous les bilans lisibles. Le
+# dossier est celui de serveur.py (cle dossier_pdf, defaut "bilans" relatif a la
+# racine : un test compare ce defaut a CONFIG_DEFAUT). Ce bloc ne fait que lire ;
+# le refus et la consignation sont plus bas, apres la sortie de -Verifier.
+if ($PSBoundParameters.ContainsKey("DerogationChiffrement") -and
+    [string]::IsNullOrWhiteSpace($DerogationChiffrement)) {
+    throw "-DerogationChiffrement demande un motif : par exemple -DerogationChiffrement ""poste de demonstration, sans bilan reel""."
+}
+$dossierPdf = "bilans"
+if ($configLue.dossier_pdf) { $dossierPdf = [string]$configLue.dossier_pdf }
+
+# Trois issues seulement : chiffre, non chiffre, non verifiable. Un chemin UNC
+# (le volume est celui d'un autre PC), un cmdlet absent ou une erreur de lecture
+# sont non verifiables, et traites comme non chiffre : on ne devine pas.
+$etatChiffrement = "non verifiable"
+$volume = "?"
+try {
+    if ([System.IO.Path]::IsPathRooted($dossierPdf)) { $cheminPdf = $dossierPdf }
+    else { $cheminPdf = Join-Path $racine $dossierPdf }
+    $cheminPdf = [System.IO.Path]::GetFullPath($cheminPdf)
+    $point = [System.IO.Path]::GetPathRoot($cheminPdf)
+    if ($point -and $point.Length -ge 2 -and $point[1] -eq ":") {
+        $volume = $point.Substring(0, 2)
+        $lu = Get-BitLockerVolume -MountPoint $volume -ErrorAction Stop
+        if ("$($lu.ProtectionStatus)" -eq "On") { $etatChiffrement = "chiffre" }
+        else { $etatChiffrement = "non chiffre" }
+    } elseif ($point) {
+        $volume = $point
+    }
+} catch {
+    $etatChiffrement = "non verifiable"
+}
+$refus = ($etatChiffrement -ne "chiffre") -and -not $DerogationChiffrement
+
+Write-Host "Chiffrement : $etatChiffrement (volume $volume)"
 Write-Host ""
 
 if ($Verifier) {
+    if ($refus) {
+        Write-Warning "L'installation serait REFUSEE : volume $volume $etatChiffrement. Activer BitLocker, ou relancer avec -DerogationChiffrement ""<motif>""."
+    } elseif ($etatChiffrement -ne "chiffre") {
+        Write-Host "L'installation se poursuivrait sous derogation motivee (volume $volume $etatChiffrement)."
+    }
     Write-Host "Verification seulement : aucune tache planifiee ni regle de pare-feu n'a ete modifiee."
     exit 0
+}
+
+# --- Decision sur le chiffrement -----------------------------------------
+
+# Avant la tache planifiee et le pare-feu : un refus ne laisse rien derriere lui.
+# Le controle n'a lieu qu'ici, a l'installation : jamais au demarrage du serveur,
+# qu'un PC deja installe doit retrouver quoi qu'il arrive. La cle de recuperation
+# reste chez le praticien : le message n'invite a la confier a personne d'autre.
+if ($refus) {
+    throw ("Le volume $volume qui porte les bilans n'est pas protege (etat : $etatChiffrement). " +
+           "Activer BitLocker ou le chiffrement de l'appareil de Windows, puis noter la cle de " +
+           "recuperation et la conserver chez le praticien. Si le chiffrement est impossible, " +
+           "relancer avec -DerogationChiffrement ""<motif>"" : la derogation sera consignee " +
+           "dans derogation-chiffrement.txt. Rien n'a ete installe.")
+}
+if ($etatChiffrement -ne "chiffre") {
+    # Date, volume, motif : rien d'un patient, pas de chemin de bilan.
+    $motif = ($DerogationChiffrement -replace "[\r\n]+", " ").Trim()
+    $ligne = "{0} | volume {1} | {2} | motif : {3}" -f (Get-Date -Format "yyyy-MM-dd HH:mm"), $volume, $etatChiffrement, $motif
+    Add-Content -Path (Join-Path $racine "derogation-chiffrement.txt") -Value $ligne -Encoding UTF8
+    Write-Warning "Derogation de chiffrement consignee : $ligne"
 }
 
 # --- La tache ------------------------------------------------------------

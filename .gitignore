@@ -85,3 +85,8 @@ apercu-atelier.html
 # sauvegarde, état. Il vit sur le PC du cabinet, réservé à SYSTEM et aux
 # administrateurs, jamais dans le dépôt.
 mise-a-jour/
+
+# La dérogation de chiffrement (C4-T6) : date, volume et motif, écrits par
+# installer-demarrage.ps1 à la racine du cabinet. Elle décrit l'état du disque
+# d'un client : jamais dans le dépôt. La CI la refuse aussi.
+derogation-chiffrement.txt
