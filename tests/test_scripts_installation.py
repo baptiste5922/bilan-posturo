@@ -1083,8 +1083,13 @@ class LanceurPowershell(unittest.TestCase):
     partout, alors que les appels réels ne tournent que sous Windows (C7-T6)."""
 
     def test_expiration_nomme_ce_que_faisait_le_processus(self):
+        # Octets UTF-8 écrits tels quels : un print() sortirait en cp1252 sous
+        # Windows, et le décodage UTF-8 du lanceur rendrait « �tape »
+        # (CI du 9 décembre 2026). C'est l'encodage du faux, pas du lanceur.
         faux = [sys.executable, "-u", "-c",
-                "import time; print('Application : étape-de-test'); time.sleep(60)"]
+                "import sys, time; "
+                "sys.stdout.buffer.write('Application : étape-de-test\\n'.encode('utf-8')); "
+                "sys.stdout.flush(); time.sleep(60)"]
         with self.assertRaises(AssertionError) as ctx:
             lancer_powershell(faux, delai=3, nom="essai-expire")
         message = str(ctx.exception)
