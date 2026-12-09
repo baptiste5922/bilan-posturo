@@ -593,6 +593,24 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 - **Critères d'acceptation :** chaque point est fermé par une garde mise en
   échec par une mutation, ou consigné comme accepté avec sa raison.
 
+### C1-T7 — Fermer les écarts du moteur avant le premier client hors pilote
+
+> **Ouverte le 9 décembre 2026** depuis les constats de C7-T2 (consignés sous
+> C7-T2 ci-dessous). Contrat court : `docs/contrats/C1-T7.md`.
+
+- **Effort :** S
+- **Process :** Allégé + audit — touche `validerSchema`, qui décide si le
+  formulaire de production s'affiche : l'audit vérifie qu'aucun schéma existant
+  n'est refusé et qu'aucun `id` dupliqué ne peut plus naître.
+- **Dépendances :** C7-T2
+- **Périmètre :** `formulaire/moteur/rendu.js` (validation seule),
+  `tests/test_moteur.js`, `docs/schema-formulaire.md`
+- **Travail :** un seul espace d'`id` pour tout le schéma (collision bloc,
+  `titre_cle`, champ, cellule refusée en nommant les deux emplacements) ; règle 8
+  qui nomme les deux emplacements ; commentaire « 14 règles » périmé.
+  `defaut` reste hors périmètre (décision produit, voir C7-T2).
+- **Critères d'acceptation :** voir le contrat.
+
 ## C2 — Identité du cabinet en configuration
 
 **Pourquoi.** Le nom, l'adresse, le courriel et le téléphone de la praticienne
