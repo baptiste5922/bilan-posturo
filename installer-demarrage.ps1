@@ -95,9 +95,13 @@ if ($configLue.dossier_pdf) { $dossierPdf = [string]$configLue.dossier_pdf }
 
 # Trois issues seulement : chiffre, non chiffre, non verifiable. Un chemin UNC
 # (le volume est celui d'un autre PC), un cmdlet absent ou une erreur de lecture
-# sont non verifiables, et traites comme non chiffre : on ne devine pas.
+# sont non verifiables, et traites comme non chiffre : on ne devine pas. Un
+# dossier (ou l'un de ses parents) qui est une jonction, un lien symbolique ou un
+# point de montage l'est aussi : la lettre du chemin n'est pas celle du volume qui
+# porte vraiment les fichiers.
 $etatChiffrement = "non verifiable"
 $volume = "?"
+$raison = ""
 try {
     if ([System.IO.Path]::IsPathRooted($dossierPdf)) { $cheminPdf = $dossierPdf }
     else { $cheminPdf = Join-Path $racine $dossierPdf }
@@ -105,11 +109,22 @@ try {
     $point = [System.IO.Path]::GetPathRoot($cheminPdf)
     if ($point -and $point.Length -ge 2 -and $point[1] -eq ":") {
         $volume = $point.Substring(0, 2)
-        $lu = Get-BitLockerVolume -MountPoint $volume -ErrorAction Stop
-        if ("$($lu.ProtectionStatus)" -eq "On") { $etatChiffrement = "chiffre" }
-        else { $etatChiffrement = "non chiffre" }
+        $ici = $cheminPdf
+        while ($ici -and -not $raison) {
+            if ((Test-Path -LiteralPath $ici) -and
+                ((Get-Item -LiteralPath $ici -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                $raison = "le dossier des bilans, ou l'un de ses parents, est une jonction, un lien ou un point de montage : le volume reel n'est pas celui du chemin."
+            }
+            $ici = Split-Path -Path $ici -Parent
+        }
+        if (-not $raison) {
+            $lu = Get-BitLockerVolume -MountPoint $volume -ErrorAction Stop
+            if ("$($lu.ProtectionStatus)" -eq "On") { $etatChiffrement = "chiffre" }
+            else { $etatChiffrement = "non chiffre" }
+        }
     } elseif ($point) {
-        $volume = $point
+        # Seule la lettre d'un volume peut etre consignee, jamais un nom de partage.
+        $volume = "UNC"
     }
 } catch {
     $etatChiffrement = "non verifiable"
@@ -117,6 +132,7 @@ try {
 $refus = ($etatChiffrement -ne "chiffre") -and -not $DerogationChiffrement
 
 Write-Host "Chiffrement : $etatChiffrement (volume $volume)"
+if ($raison) { Write-Host "  $raison" }
 Write-Host ""
 
 if ($Verifier) {
@@ -136,7 +152,7 @@ if ($Verifier) {
 # qu'un PC deja installe doit retrouver quoi qu'il arrive. La cle de recuperation
 # reste chez le praticien : le message n'invite a la confier a personne d'autre.
 if ($refus) {
-    throw ("Le volume $volume qui porte les bilans n'est pas protege (etat : $etatChiffrement). " +
+    throw ("Le volume $volume qui porte les bilans n'est pas protege (etat : $etatChiffrement). $raison " +
            "Activer BitLocker ou le chiffrement de l'appareil de Windows, puis noter la cle de " +
            "recuperation et la conserver chez le praticien. Si le chiffrement est impossible, " +
            "relancer avec -DerogationChiffrement ""<motif>"" : la derogation sera consignee " +
