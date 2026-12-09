@@ -5,9 +5,8 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 8 décembre 2026, par `/cloture-projet`
-**Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
-**Jalon en cours :** V2 — 34 tâches livrées, C1-T5 et C9-T2 fusionnées en attente de leur
+**Dernière mise à jour :** 9 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
+**Jalon en cours :** V2 — 37 tâches livrées, C1-T5 et C9-T2 fusionnées en attente de leur
 mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
@@ -38,14 +37,14 @@ mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**
 | `formulaire/schema.json` | Les 28 blocs du corps du bilan, en données |
 | `formulaire/style.css` | La palette du cabinet : cinq tokens sur `:root`, **source unique** |
 | `formulaire/version.json` | Numéro de version, **source unique** (serveur, pied de page, `technique.log`) |
-| `installer-demarrage.ps1` | Tâche planifiée SYSTEM + pare-feu ; `-Verifier` contrôle sans rien modifier |
+| `installer-demarrage.ps1` | Tâche planifiée SYSTEM + pare-feu ; refuse un `dossier_pdf` non chiffré par BitLocker sauf `-DerogationChiffrement` (C4-T6) ; `-Verifier` contrôle sans rien modifier |
 | `clients/cabinet-01/schema.json` | Schéma du client, **fait foi** ; `formulaire/schema.json` en est le miroir gardé à l'octet |
 | `outils/faire-paquet.sh <client>` | Paquet d'un client, argument obligatoire ; le serveur ne voit jamais `clients/` |
 | `serveur/paquet_signe.py`, `signature_ed25519.py`, `outils/signer-paquet.py` | Paquet signé (C5-T1) : vérification Ed25519 en Python pur au cabinet, signature par `cryptography` chez l'éditeur ; fiche `docs/cle-publication.md` |
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 559 tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | 1 587 tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -89,13 +88,13 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | Chantier | Intitulé | État |
 |---|---|---|
 | C0 | Cadre juridique et licence | T1 **livré** ; T2 (contrat RGPD, modèles génériques) à faire |
-| C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b **livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
+| C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b, **T7 (un seul espace d'`id`) livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
 | C3 | Adressage, certificat et installateur | T1, **T2 (T2a veille, T2b réémission)**, T3a **livrés** (T3a : VM Windows à faire) ; R1-R5 au plus tard avec T3 ; T3, T4 |
-| C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4 **livrés** ; T5 **sortie de la V2** ; T6 |
+| C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
-| C7 | Filet de tests | **T1, T2 (moteur), T5 livrés** ; T3, T4, T6 |
+| C7 | Filet de tests | **T1, T2 (moteur), T5, T6 livrés** (T6 : trente CI Windows à observer) ; T3, T4 |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
 
@@ -140,8 +139,8 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 559 Python (23 sautés sur le Mac) et 19 suites Node, tous verts
-au 8 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 587 Python (40 sautés sur le Mac) et 19 suites Node, tous verts
+au 9 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
@@ -154,7 +153,7 @@ rapide (B-5 variante 4). Fiches A et B (`docs/essais/C5-T2-windows.md`) : VM.
 **Mesures de Baptiste en attente** : C1-T5 (`docs/essais/C1-T5-client-fictif.md`),
 C9-T2 (`docs/essais/C9-T2-fabrication.md`) et, sur VM, un `adresse=changee` passager
 au démarrage du PC (C3-T2a). Avant le premier client hors pilote, trancher D-O1
-(son schéma), D-O2 (sa palette) et fermer la collision d'`id` du moteur (C7-T2).
+(son schéma) et D-O2 (sa palette) ; la collision d'`id` est fermée (C1-T7).
 **Et des gestes** : générer la clé (`docs/cle-publication.md`), choisir l'hébergeur, trancher D9 avant C5-T3.
 
 **Une grille n'entre dans un schéma client** qu'aux trois conditions de
@@ -170,6 +169,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-09 — Un seul espace d'`id`, un disque chiffré, un test PowerShell qui parle](docs/resumes/2026-12-09-ids-chiffrement-powershell.md) :
+  C1-T7, C4-T6, C7-T6 livrées en autonomie ; audits CONFORMES ; un intermittent capturé.
 - [2026-12-08 — La licence d'abonnement est signée, et ne coûte jamais un bilan](docs/resumes/2026-12-08-licence-d-abonnement.md) :
   C8-T1 cadrée, C8-T1a livrée et fusionnée ; audit CONFORME au réaudit ; revue À LIVRER.
 - [2026-12-05 — Le certificat se réémet seul, sans coupure](docs/resumes/2026-12-05-reemission-du-certificat.md) :
@@ -178,8 +179,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C3-T2 découpée, D1-D3 tranchées ; C3-T2a livrée ; audit CONFORME ; C3-T2b à cadrer.
 - [2026-12-02 — Le moteur de rendu a son filet](docs/resumes/2026-12-02-moteur-de-rendu-teste.md) :
   C7-T2 livrée ; audit CONFORME ; `test_logo.js` enfin en CI ; 4 écarts du moteur consignés.
-- [2026-12-01 (3) — Un brouillon proposé attend qu'on le tranche](docs/resumes/2026-12-01-brouillon-propose.md) :
-  C6-T9 livrée ; audit CONFORME ; C6-T10 candidate.
 
 ## Comment on travaille ici
 
@@ -254,8 +253,9 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
 - **La CI ne part que sur `main`, une pull request ou à la main.** Une branche
   poussée ne lance rien : `env -u GITHUB_TOKEN gh workflow run tests.yml --ref
   <branche>`. Un `GITHUB_TOKEN` invalide dans l'environnement masque le
-  trousseau de `gh`. Ne pas laisser `main` local longtemps sans CI. Un job
-  « not acquired by Runner » est un manque de capacité : relancer ce seul job.
+  trousseau de `gh`. Ne pas laisser `main` local longtemps sans CI. Un job « not acquired
+  by Runner » ou annulé sans étape : relancer ce seul job. **`gh run view` rend 0 sur un
+  échec** : lire la conclusion avant de fusionner, jamais `&&` (fusion ratée du 9 décembre).
 - **Un harnais de mutation peut mentir** (`$?` après un `printf` ; commande en variable sous zsh,
   rendue 127 : écrire `A() { … "$@"; }`) : toujours un témoin ; un `cd` raté l'arrête (C8-T1a).
   Muter une copie `git ls-files -z`, ou un clone jetable **sans `origin`**.
