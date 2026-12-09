@@ -293,9 +293,14 @@ function validerSchema(schema) {
         return erreurs;
     }
 
-    const clesBlocVues = new Set();
-    const clesChampVues = new Set();
-    const cellulesDeGrille = [];
+    // UN SEUL registre pour tout ce que le rendu écrit en attribut `id` (C1-T7) :
+    // un `id` est une clé de brouillon (`cleChamp()`), deux éléments de même `id`
+    // en partagent la saisie et la dernière écrase l'autre, quel que soit le
+    // genre des deux. Les clés de bloc et de titre sont déclarées d'abord, dans
+    // un premier passage, pour qu'une collision avec un champ ou une cellule se
+    // dise de la même façon que le bloc vienne avant ou après.
+    const ids = new Map();
+    declarerIdsDesBlocs(schema.blocs, ids, erreurs);
     let blocEnTeteVu = false;
 
     schema.blocs.forEach(function (bloc, indexBloc) {
@@ -308,10 +313,6 @@ function validerSchema(schema) {
             erreurs.push("règle 4 : le bloc d'index " + indexBloc + " n'a pas de « cle » non vide.");
         } else if (IDS_RESERVES_COQUILLE.has(bloc.cle)) {
             erreurs.push("sécurité du moteur : « cle » de bloc réservée à la coquille (index " + indexBloc + ") : " + bloc.cle);
-        } else if (clesBlocVues.has(bloc.cle)) {
-            erreurs.push("règle 4 : « cle » de bloc dupliquée (index " + indexBloc + ") : " + bloc.cle);
-        } else {
-            clesBlocVues.add(bloc.cle);
         }
 
         if ("disposition" in bloc && DISPOSITIONS_FERMEES.indexOf(bloc.disposition) === -1) {
@@ -353,21 +354,10 @@ function validerSchema(schema) {
         }
 
         bloc.champs.forEach(function (champ, indexChamp) {
-            validerChamp(champ, indexBloc, indexChamp, clesChampVues, erreurs, version, cellulesDeGrille);
+            validerChamp(champ, indexBloc, indexChamp, ids, erreurs, version);
         });
 
         verifierCompatibiliteBloc(bloc, indexBloc, erreurs);
-    });
-
-    // Règle 18 : une clé de cellule devient un `id`, comme la `cle` d'un bloc.
-    // Les deux ensembles sont tenus séparés ci-dessus, et une collision entre
-    // une `cle` de bloc et une `cle` de champ n'est pas vue en général (défaut
-    // préexistant, hors périmètre) : on ferme ici le seul cas des cellules,
-    // après la boucle pour que l'ordre des blocs n'y change rien.
-    cellulesDeGrille.forEach(function (cellule) {
-        if (clesBlocVues.has(cellule.cle)) {
-            erreurs.push("règle 18 : « cle » de cellule égale à la « cle » d'un bloc (" + cellule.position + ") : " + cellule.cle);
-        }
     });
 
     return erreurs;
@@ -386,7 +376,7 @@ function avertirAttributsInconnus(objet, connues, etiquette) {
     });
 }
 
-function validerChamp(champ, indexBloc, indexChamp, clesChampVues, erreurs, version, cellulesDeGrille) {
+function validerChamp(champ, indexBloc, indexChamp, ids, erreurs, version) {
     const position = "bloc " + indexBloc + ", champ " + indexChamp;
 
     if (champ === null || typeof champ !== "object" || Array.isArray(champ)) {
@@ -406,7 +396,7 @@ function validerChamp(champ, indexBloc, indexChamp, clesChampVues, erreurs, vers
     }
 
     if (TYPES_AVEC_CLE_OBLIGATOIRE.indexOf(champ.type) !== -1) {
-        verifierCleUnique(champ.cle, position, clesChampVues, erreurs);
+        verifierCleUnique(champ.cle, position, ids, erreurs);
     }
 
     if (champ.type === "radio") {
@@ -418,7 +408,7 @@ function validerChamp(champ, indexBloc, indexChamp, clesChampVues, erreurs, vers
                 if (!option || typeof option !== "object" || !option.cle || !option.valeur || !option.libelle) {
                     erreurs.push("règle 9 : option incomplète au " + positionOption + " (cle, valeur et libelle sont requis).");
                 } else {
-                    verifierCleUnique(option.cle, positionOption, clesChampVues, erreurs);
+                    verifierCleUnique(option.cle, positionOption, ids, erreurs, 8, "d'option");
                 }
             });
         }
@@ -452,7 +442,7 @@ function validerChamp(champ, indexBloc, indexChamp, clesChampVues, erreurs, vers
     }
 
     if (champ.type === "grille") {
-        validerGrille(champ, position, clesChampVues, erreurs, cellulesDeGrille);
+        validerGrille(champ, position, ids, erreurs);
     }
 
     // Sur une grille, les trois interdits portent le numéro de la règle 19
@@ -495,12 +485,12 @@ function validerChamp(champ, indexBloc, indexChamp, clesChampVues, erreurs, vers
         erreurs.push("règle 14 : « titre_apparence »/« titre_cle » ne sont valides que sur un bloc, pas sur un champ, au " + position + ".");
     }
 
-    // Au-delà des 14 règles numérotées : un `image-annotable` sans chemin
+    // Au-delà des règles numérotées de ce contrôle : un `image-annotable` sans chemin
     // d'image ne casse pas la validation au sens de la section 7, mais
     // rendrait un <img> sans source — ou, pire, une requête sortante vers
     // un hôte arbitraire (constat n°8, audit C1-T3) si le chemin n'est pas
-    // contraint. Signalé séparément, pas comme une « règle 15 » — la liste
-    // de la section 7 est fermée.
+    // contraint. Signalé séparément, sous « sécurité du moteur », et non
+    // comme une règle de plus : la liste de la section 7 est fermée.
     if (champ.type === "image-annotable") {
         if (typeof champ.fichier !== "string" || champ.fichier === "") {
             erreurs.push("sécurité du moteur : « fichier » est requis pour l'image-annotable du " + position + ".");
@@ -543,7 +533,7 @@ function estObjetSimple(valeur) {
  * structure a passé les contrôles qui les rendent calculables : sinon on
  * empilerait des collisions fantômes sur un schéma déjà refusé.
  */
-function validerGrille(champ, position, clesChampVues, erreurs, cellulesDeGrille) {
+function validerGrille(champ, position, ids, erreurs) {
     let structureSaine = true;
     function refuser(message) {
         structureSaine = false;
@@ -563,7 +553,7 @@ function validerGrille(champ, position, clesChampVues, erreurs, cellulesDeGrille
     } else {
         // Unicité globale et clés réservées : la clé de la grille n'est l'id de
         // rien, mais reste unique dans le document (D4).
-        verifierCleUnique(champ.cle, position, clesChampVues, erreurs);
+        verifierCleUnique(champ.cle, position, ids, erreurs, 8, "de grille");
     }
 
     if (typeof champ.libelle !== "string") {
@@ -696,8 +686,7 @@ function validerGrille(champ, position, clesChampVues, erreurs, cellulesDeGrille
                 if (neutres.indexOf(colonne.cle) !== -1) return;
                 const cle = cleCellule(champ, ligne, colonne);
                 const positionCellule = position + ", ligne " + ligne.cle + ", colonne " + colonne.cle;
-                verifierCleUnique(cle, positionCellule, clesChampVues, erreurs, 18, "de cellule");
-                cellulesDeGrille.push({ cle: cle, position: positionCellule });
+                verifierCleUnique(cle, positionCellule, ids, erreurs, 18, "de cellule");
             });
         });
     }
@@ -730,7 +719,47 @@ function cheminImageAutorise(chemin) {
     return /^images\/[A-Za-z0-9._-]+\.(?:png|jpe?g|svg)$/i.test(chemin);
 }
 
-function verifierCleUnique(cle, position, clesChampVues, erreurs, regle, genre) {
+/**
+ * Inscrit `cle` au registre unique des `id` (`ids` : clé → emplacement du
+ * premier déclarant). Une collision, entre deux genres comme dans un même
+ * genre, se refuse en nommant les DEUX emplacements et la clé (règle 8 de la
+ * spécification, étendue à tous les genres par C1-T7). `regle` et `genre`
+ * disent qui est le second déclarant ; le premier est cité tel qu'inscrit.
+ */
+function declarerId(ids, cle, position, erreurs, regle, genre) {
+    if (ids.has(cle)) {
+        erreurs.push("règle " + regle + " : « cle » " + genre + " dupliquée (" + position + ") : " + cle
+            + " — déjà déclarée au " + ids.get(cle) + ".");
+    } else {
+        ids.set(cle, position);
+    }
+}
+
+/**
+ * Premier passage : les `id` des blocs (`cle`, et `titre_cle` quand le rendu
+ * l'émet). Le rendu n'écrit `titre_cle` que sur un bloc qui a un `titre` et
+ * qui n'est pas une table (`rendreBloc()` : tableau et grille sont le bloc,
+ * sans titre) : on ne refuse pas une clé que le DOM ne contiendra jamais. Une
+ * clé manquante, vide ou réservée à la coquille garde son refus propre, dans
+ * la boucle des blocs ; elle n'entre pas au registre.
+ */
+function declarerIdsDesBlocs(blocs, ids, erreurs) {
+    blocs.forEach(function (bloc, indexBloc) {
+        if (!estObjetSimple(bloc)) return;
+        const position = "bloc d'index " + indexBloc;
+        if (typeof bloc.cle === "string" && bloc.cle !== "" && !IDS_RESERVES_COQUILLE.has(bloc.cle)) {
+            declarerId(ids, bloc.cle, position, erreurs, 4, "de bloc");
+        }
+        const estTable = Array.isArray(bloc.champs) && bloc.champs.length === 1 && estObjetSimple(bloc.champs[0])
+            && (bloc.champs[0].type === "tableau" || bloc.champs[0].type === "grille");
+        if (bloc.titre && !estTable && typeof bloc.titre_cle === "string" && bloc.titre_cle !== ""
+            && !IDS_RESERVES_COQUILLE.has(bloc.titre_cle)) {
+            declarerId(ids, bloc.titre_cle, "titre du " + position, erreurs, 14, "de titre de bloc");
+        }
+    });
+}
+
+function verifierCleUnique(cle, position, ids, erreurs, regle, genre) {
     // Par défaut la règle 8 et une clé « de champ » ; les cellules de grille
     // passent par la même vérification sous la règle 18 (D5, C1-T6).
     regle = regle || 8;
@@ -743,11 +772,7 @@ function verifierCleUnique(cle, position, clesChampVues, erreurs, regle, genre) 
         erreurs.push("sécurité du moteur : « cle » réservée à la coquille au " + position + " : " + cle);
         return;
     }
-    if (clesChampVues.has(cle)) {
-        erreurs.push("règle " + regle + " : « cle » " + genre + " dupliquée (" + position + ") : " + cle);
-    } else {
-        clesChampVues.add(cle);
-    }
+    declarerId(ids, cle, position, erreurs, regle, genre);
 }
 
 /**
