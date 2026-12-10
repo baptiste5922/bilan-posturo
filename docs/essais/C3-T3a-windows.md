@@ -83,6 +83,14 @@ documentation d'installation devra alors cesser de le conseiller (C3-T3).
 | Phrase affichée | |
 | Adresse proposée pour la tablette (VM seulement) | |
 
+> **Note C3-T3b (10 décembre 2026).** Depuis C3-T3b, `installer-demarrage.ps1` pose
+> lui-même ces droits et **refuse** de s'achever tant qu'un compte ordinaire peut
+> modifier ce que SYSTEM exécute. Cette étape se mesure donc désormais **contre
+> l'installateur de C3-T3b** : l'installation réelle (b) réussit, ou refuse avec un
+> message qui nomme le geste (Python « pour tous les utilisateurs », ou `-Python`).
+> Les commandes ci-dessous restent le constat à relever après coup. La fiche
+> complète de l'essai sur VM de C3-T3b (critère 8.11) est à ajouter ici par Baptiste.
+
 **(b bis) Qui peut modifier ce que SYSTEM exécute ?** Constat moyen n°2 de
 `docs/audits/C3-T3a.md` : la tâche tourne sous SYSTEM ; si un compte
 standard peut modifier `serveur\` ou le `pythonw.exe` lancé, c'est une

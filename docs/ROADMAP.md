@@ -856,6 +856,19 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 
 ### C3-T3 — Installateur en un geste
 
+> **Découpage du 9 décembre 2026** (contrat `docs/contrats/C3-T3.md`) : C3-T3 se
+> livre en cinq tranches, chacune avec son contrat.
+> - **C3-T3b — Ce que SYSTEM exécute : livrée au dépôt le 10 décembre 2026, sur la
+>   branche `c3-t3b-systeme`.** Exigence n°1 ci-dessous (droits) et n°2 (plus de clic
+>   droit), plus les vérifications « port libre », « `dossier_pdf` inscriptible
+>   par SYSTEM » (tâche jetable `BilanPosturo-Sonde`) et « `/sante` répond avec le
+>   certificat de l'autorité du cabinet ». Module `serveur/installation.py`. **Restent à
+>   faire par Baptiste :** l'essai sur une VM Windows propre (critère 8.11, fiche
+>   `docs/essais/C3-T3a-windows.md`) ; **le paquet ne part pas au prospect avant lui.**
+>   Audits : `docs/audits/C3-T3b.md`, `docs/audits/C3-T3b-mises-en-echec.md`.
+> - C3-T3c (réserves du certificat R1 à R5), C3-T3d (poste nu), C3-T3e (le geste
+>   unique), C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrats à écrire.
+
 > **Deux exigences ajoutées le 3 novembre 2026 par l'audit et la revue de
 > C3-T3a :**
 > 1. **Droits de ce que SYSTEM exécute.** La tâche planifiée exécute sous

@@ -57,6 +57,12 @@ from test_integration import (  # noqa: E402
 # nouveau relevé.
 # ---------------------------------------------------------------------------
 
+def lire_texte(chemin):
+    """Le texte d'un fichier, fermé aussitôt (CI : ResourceWarning en erreur)."""
+    with open(chemin, encoding="utf-8") as f:
+        return f.read()
+
+
 # Exécution 48545186712 : `icacls C:\ /save` (le nom du volume est vide).
 VECTEUR_RACINE_C = (
     "\r\nD:AI(A;;0x1000a1;;;S-1-15-3-65536-1888954469-739942743-1668119174-"
@@ -300,7 +306,7 @@ class AnalyseDesDroits(unittest.TestCase):
 
     def test_les_vecteurs_viennent_d_un_releve_ci(self):
         # 8.2 : chaque vecteur nomme son exécution, et il y en a au moins cinq.
-        source = open(__file__, encoding="utf-8").read()
+        source = lire_texte(__file__)
         self.assertGreaterEqual(source.count("icacls"), 5)
         vecteurs = re.findall(r"^(VECTEUR_[A-Z_]+) = \(", source, re.MULTILINE)
         self.assertGreaterEqual(len(vecteurs), 5)
@@ -449,13 +455,13 @@ class ResolutionDuDossierPdf(unittest.TestCase):
     def test_demarrer_et_l_installateur_utilisent_la_meme_fonction(self):
         # Une résolution recopiée finirait par diverger : l'installateur doit juger
         # le dossier que le serveur ouvrira.
-        arbre = ast.parse(open(serveur.__file__, encoding="utf-8").read())
+        arbre = ast.parse(lire_texte(serveur.__file__))
         demarrer = next(n for n in ast.walk(arbre)
                         if isinstance(n, ast.FunctionDef) and n.name == "demarrer")
         appels = {n.func.id for n in ast.walk(demarrer)
                   if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
         self.assertIn("resoudre_dossier_pdf", appels)
-        source = open(installation.__file__, encoding="utf-8").read()
+        source = lire_texte(installation.__file__)
         self.assertIn("serveur.resoudre_dossier_pdf", source)
 
 
@@ -1034,7 +1040,7 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
     def test_chaque_commande_a_effet_appelle_la_garde(self):
         # Dérivé du code : une commande ajoutée à COMMANDES_A_EFFET dont la fonction
         # ne passerait pas par la garde ferait rougir ce test.
-        arbre = ast.parse(open(installation.__file__, encoding="utf-8").read())
+        arbre = ast.parse(lire_texte(installation.__file__))
         fonctions = {n.name: n for n in arbre.body if isinstance(n, ast.FunctionDef)}
         for commande in installation.COMMANDES_A_EFFET:
             nom = commande.replace("-", "_")
@@ -1241,7 +1247,7 @@ class GardesDuModule(unittest.TestCase):
 
     def test_le_serveur_n_importe_jamais_l_installateur(self):
         for nom in ("serveur.py", "maj.py", "certificat.py", "licence.py"):
-            texte = open(os.path.join(PROJET, "serveur", nom), encoding="utf-8").read()
+            texte = lire_texte(os.path.join(PROJET, "serveur", nom))
             self.assertNotRegex(texte, r"(?m)^\s*(import|from)\s+installation\b", nom)
 
     def test_pas_d_assert_qui_s_evaporerait_sous_O(self):
