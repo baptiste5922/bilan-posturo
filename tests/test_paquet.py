@@ -120,6 +120,13 @@ class FabricationDuPaquet(unittest.TestCase):
         self.assertTrue(any(n.endswith("/serveur/certificat.py") for n in noms),
                         "serveur/certificat.py manque dans le paquet : " + ", ".join(noms))
 
+    def test_le_module_d_installation_part_dans_le_paquet(self):
+        # C3-T3b : installer-demarrage.ps1 le lance avant tout et refuse d'installer
+        # sans lui ; il ne vit pas dans le dépôt de l'atelier seul.
+        noms = self._noms_dans_le_paquet()
+        self.assertTrue(any(n.endswith("/serveur/installation.py") for n in noms),
+                        "serveur/installation.py manque dans le paquet : " + ", ".join(noms))
+
     def test_le_script_ne_signe_pas_et_n_exige_aucune_cle(self):
         # D11 : la CI fabrique l'archive sans détenir la clé de publication, et
         # l'archive reste seule : manifeste et signature viennent après.
@@ -195,6 +202,9 @@ class ClientDuPaquet(unittest.TestCase):
 
     def test_bibliotheque_de_reemission_absente_efface_l_archive(self):
         self._piece_de_serveur_absente_efface_l_archive("certificat.py")
+
+    def test_module_d_installation_absent_efface_l_archive(self):
+        self._piece_de_serveur_absente_efface_l_archive("installation.py")
 
     def test_client_inexistant_refuse(self):
         resultat = self._lancer("cabinet-99")

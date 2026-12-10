@@ -4013,6 +4013,16 @@ def signaler_refus_racine_web(motif, dossier_pdf):
         print("Vérifiez les droits sur le dossier d'installation.")
 
 
+def resoudre_dossier_pdf(config, racine=RACINE):
+    """Le dossier des bilans de `config` : un chemin relatif se lit depuis la racine
+    du cabinet. Pure ; aussi appelée par l'installateur (installation.py), qui doit
+    juger le même dossier que le serveur."""
+    dossier_pdf = config["dossier_pdf"]
+    if not os.path.isabs(dossier_pdf):
+        dossier_pdf = os.path.join(racine, dossier_pdf)
+    return dossier_pdf
+
+
 def demarrer():
     config = charger_config()
     if config is None or not config.get("mot_de_passe"):
@@ -4033,9 +4043,7 @@ def demarrer():
     # (D7) tant que l'identité manque. L'avertissement nomme le geste.
     identite_absente = not identite_renseignee(config)
 
-    dossier_pdf = config["dossier_pdf"]
-    if not os.path.isabs(dossier_pdf):
-        dossier_pdf = os.path.join(RACINE, dossier_pdf)
+    dossier_pdf = resoudre_dossier_pdf(config, RACINE)
     # Avant makedirs : un refus ne crée rien sous la racine web (C6-T7), et
     # avant toute ouverture de socket.
     motif = motif_refus_racine_web(FORMULAIRE, RACINE, dossier_pdf)

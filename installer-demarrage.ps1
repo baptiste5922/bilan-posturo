@@ -7,15 +7,25 @@
     premier patient de la journee. La tache planifiee ci-dessous demarre le
     serveur avec le PC, sans session ouverte, et le relance s'il s'arrete.
 
-    A lancer UNE FOIS, en tant qu'administrateur :
-        clic droit sur ce fichier > Executer avec PowerShell
-    ou, depuis une console PowerShell ouverte en administrateur :
+    A lancer UNE FOIS, depuis une console PowerShell ouverte en administrateur
+    (menu Demarrer > taper PowerShell > "Executer en tant qu'administrateur") :
         .\installer-demarrage.ps1
 
+    Droits (C3-T3b) : la tache s'execute sous SYSTEM. Le script refuse donc
+    d'installer tant qu'un compte ordinaire peut modifier le Python qu'elle
+    lance, le dossier de l'application, serveur\ ou formulaire\ ; il pose
+    lui-meme des droits restreints sur le dossier de l'application et les
+    relit. Python doit etre installe "pour tous les utilisateurs" ; sinon,
+    -Python <chemin de pythonw.exe> designe une installation qui l'est. Aucune
+    derogation : il n'y a pas de motif d'executer sous SYSTEM un code que
+    l'utilisateur peut modifier.
+
     Option -Verifier : controle seul. Toutes les verifications prealables sont
-    faites (serveur, config.json, pythonw.exe), le resultat est affiche, puis
-    le script s'arrete avant la tache planifiee et le pare-feu. A utiliser
-    avant une installation a distance : il ne modifie rien.
+    faites (serveur, config.json, pythonw.exe, droits du Python, dossier des
+    bilans, port), le resultat est affiche, puis le script s'arrete avant les
+    droits, la tache planifiee et le pare-feu. A utiliser avant une installation
+    a distance : il ne modifie rien. La sonde du dossier des bilans sous
+    SYSTEM (une tache jetable) n'a lieu qu'a l'installation.
 
     Chiffrement (C4-T6) : le volume qui porte le dossier des bilans doit etre
     protege par BitLocker (ou le chiffrement de l'appareil de Windows). Sinon
@@ -28,7 +38,7 @@
     par exemple pour lire les messages du serveur dans une fenetre.
 #>
 
-param([switch]$Verifier, [string]$DerogationChiffrement)
+param([switch]$Verifier, [string]$DerogationChiffrement, [string]$Python)
 
 #Requires -RunAsAdministrator
 
@@ -37,6 +47,10 @@ $ErrorActionPreference = "Stop"
 $NOM_TACHE = "BilanPosturo"
 # Egal a NOM_TACHE_MAJ de serveur\maj.py (un test les compare).
 $NOM_TACHE_MAJ = "BilanPosturo-MiseAJour"
+# Tache jetable qui sonde le dossier des bilans SOUS SYSTEM, seul a savoir ce que
+# voit SYSTEM (un lecteur reseau de la session n'existe pas pour lui). Retiree par
+# l'installateur dans un finally, et par desinstaller-demarrage.ps1.
+$NOM_TACHE_SONDE = "BilanPosturo-Sonde"
 $NOM_REGLE = "Bilan posturologique"
 
 # La racine est le dossier qui contient ce script : le paquet le depose a cote
@@ -45,11 +59,12 @@ $NOM_REGLE = "Bilan posturologique"
 # SYSTEM le serveur d'une autre installation.
 $racine = $PSScriptRoot
 if (-not $racine) {
-    throw "Emplacement du script inconnu. Lancer le fichier lui-meme (clic droit > Executer avec PowerShell), ne pas copier son contenu dans une console."
+    throw "Emplacement du script inconnu. Lancer le fichier lui-meme depuis une console administrateur (.\installer-demarrage.ps1), ne pas copier son contenu dans la console."
 }
 $serveur = Join-Path $racine "serveur\serveur.py"
 $config  = Join-Path $racine "config.json"
 $maj     = Join-Path $racine "serveur\maj.py"
+$installation = Join-Path $racine "serveur\installation.py"
 
 if (-not (Test-Path $serveur)) {
     throw "serveur\serveur.py introuvable dans $racine. Lancer ce script depuis le dossier de l'application, celui qui contient serveur\ et formulaire\."
@@ -64,11 +79,19 @@ if (-not $port) { $port = 8000 }
 
 # pythonw.exe plutot que python.exe : aucune fenetre de console n'est ouverte,
 # ce qui est indispensable pour une tache qui tourne sans session. Le serveur
-# ecrit de toute facon tout ce qu'il a a dire dans journal.log.
-$python = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
-if (-not $python) {
-    throw "pythonw.exe introuvable. Installer Python en cochant « Add python.exe to PATH »."
+# ecrit de toute facon tout ce qu'il a a dire dans journal.log. -Python designe
+# un pythonw.exe precis ; sinon, le premier du PATH.
+if ($Python) {
+    $python = $Python
+} else {
+    $python = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
 }
+if (-not $python) {
+    throw "pythonw.exe introuvable. Installer Python pour tous les utilisateurs (cocher « Add python.exe to PATH »), ou passer -Python <chemin de pythonw.exe>."
+}
+# python.exe, a cote : celui qui lit les droits et execute les sondes, avec sa
+# console et ses codes de sortie.
+$pythonConsole = Join-Path (Split-Path -Parent $python) "python.exe"
 
 Write-Host "Application : $racine"
 Write-Host "Python      : $python"
@@ -79,6 +102,24 @@ Write-Host "Port        : $port"
 $presenceMaj = "absent"
 if (Test-Path $maj) { $presenceMaj = "present" }
 Write-Host "Client de mise a jour : $presenceMaj"
+Write-Host ""
+
+# --- Les controles prealables --------------------------------------------
+
+# Lecture seule, AVANT la sortie de -Verifier : un refus arrete le script dans les
+# deux modes, et la tache existante continue de tourner (rien n'est encore touche).
+# Les regles (droits du Python et de ses parents, dossier des bilans, lecteur, port)
+# vivent dans serveur\installation.py, jamais recopiees ici. Aucune derogation.
+if (-not (Test-Path $installation)) {
+    throw "serveur\installation.py introuvable dans $racine. Le paquet est incomplet."
+}
+if (-not (Test-Path $pythonConsole)) {
+    throw "python.exe introuvable a cote de pythonw.exe ($pythonConsole)."
+}
+& $pythonConsole -B $installation controler --python $python
+if ($LASTEXITCODE -ne 0) {
+    throw "Controles prealables refuses (motif ci-dessus). Rien n'a ete installe, la tache existante n'a pas ete touchee."
+}
 
 # --- Le chiffrement du volume des bilans ---------------------------------
 
@@ -166,17 +207,86 @@ if ($etatChiffrement -ne "chiffre") {
     Write-Warning "Derogation de chiffrement consignee : $ligne"
 }
 
+# --- Les droits de ce que SYSTEM execute ----------------------------------
+
+# Premiere section a effet. Pose les droits restreints du dossier de l'application
+# (SYSTEM et administrateurs : controle total ; utilisateurs : lecture ; secrets :
+# SYSTEM et administrateurs seulement), sans jamais toucher mise-a-jour\, puis
+# RELIT ce que Windows en a retenu : un refus arrete tout avant la moindre tache.
+& $pythonConsole -B $installation proteger-racine
+if ($LASTEXITCODE -ne 0) {
+    throw "Les droits du dossier de l'application n'ont pas pu etre poses ou relus (motif ci-dessus). Aucune tache n'a ete enregistree."
+}
+
+# SYSTEM : les taches demarrent avec le PC, avant et independamment de toute
+# ouverture de session. Personne n'a besoin d'etre connecte au cabinet.
+$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" `
+    -LogonType ServiceAccount -RunLevel Highest
+
+# --- La sonde du dossier des bilans ---------------------------------------
+
+# Seul SYSTEM sait ce que voit SYSTEM : une tache jetable, sans declencheur, lance
+# la sonde sous ce compte et son code de sortie est lu ici. Elle n'execute que
+# serveur\installation.py, DEJA protege ci-dessus. Retiree dans un finally, et au
+# debut de chaque installation (une interruption brutale a pu en laisser une).
+Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false -ErrorAction SilentlyContinue
+$resultatSonde = $null
+try {
+    $actionSonde = New-ScheduledTaskAction -Execute $pythonConsole `
+        -Argument ('-B "' + $installation + '" sonder-depot') -WorkingDirectory $racine
+    $reglagesSonde = New-ScheduledTaskSettingsSet `
+        -MultipleInstances IgnoreNew `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName $NOM_TACHE_SONDE -Action $actionSonde `
+        -Principal $principal -Settings $reglagesSonde `
+        -Description "Sonde jetable du dossier des bilans. Retiree par l'installateur." `
+        -Force | Out-Null
+    Start-ScheduledTask -TaskName $NOM_TACHE_SONDE
+
+    # 267011 : jamais lancee ; 267009 : en cours. Tout autre code est son verdict.
+    $limiteSonde = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $limiteSonde -and $null -eq $resultatSonde) {
+        Start-Sleep -Milliseconds 250
+        $etatSonde = (Get-ScheduledTask -TaskName $NOM_TACHE_SONDE).State
+        $infoSonde = Get-ScheduledTaskInfo -TaskName $NOM_TACHE_SONDE
+        if ($etatSonde -ne 'Running' -and $infoSonde.LastTaskResult -ne 267011 -and
+            $infoSonde.LastTaskResult -ne 267009) {
+            $resultatSonde = $infoSonde.LastTaskResult
+        }
+    }
+} finally {
+    Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false -ErrorAction SilentlyContinue
+}
+if ($null -eq $resultatSonde) {
+    throw "La sonde du dossier des bilans n'a pas rendu de verdict en 30 secondes. Aucune tache du serveur n'a ete enregistree."
+}
+if ($resultatSonde -ne 0) {
+    throw ("Le compte SYSTEM ne peut pas ecrire dans le dossier des bilans (code $resultatSonde). " +
+           "Un lecteur reseau de la session est invisible de la tache : choisir un chemin local " +
+           "ou UNC dans config.json (cle dossier_pdf). Aucune tache du serveur n'a ete enregistree.")
+}
+Write-Host "Dossier des bilans : inscriptible par SYSTEM."
+
 # --- La tache ------------------------------------------------------------
+
+# Seulement ici, tout etant accepte : une tache du serveur deja en marche est
+# arretee, sans quoi la nouvelle (MultipleInstances IgnoreNew) ne partirait pas et
+# l'ancien serveur, d'avant les droits, continuerait de repondre.
+$existante = Get-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue
+if ($existante -and $existante.State -eq 'Running') {
+    Stop-ScheduledTask -TaskName $NOM_TACHE
+    $limiteArret = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $limiteArret -and
+           (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
+        Start-Sleep -Milliseconds 250
+    }
+}
 
 $action = New-ScheduledTaskAction -Execute $python `
     -Argument ('"' + $serveur + '"') -WorkingDirectory $racine
 
 $declencheur = New-ScheduledTaskTrigger -AtStartup
-
-# SYSTEM : la tache demarre avec le PC, avant et independamment de toute
-# ouverture de session. Personne n'a besoin d'etre connecte au cabinet.
-$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" `
-    -LogonType ServiceAccount -RunLevel Highest
 
 $reglages = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew `
@@ -266,16 +376,13 @@ Start-ScheduledTask -TaskName $NOM_TACHE
 Write-Host ""
 Write-Host "Demarrage du serveur..."
 
-$limite = (Get-Date).AddSeconds(30)
-$ecoute = $false
-while ((Get-Date) -lt $limite -and -not $ecoute) {
-    Start-Sleep -Milliseconds 500
-    $ecoute = [bool](Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
-}
-
-if (-not $ecoute) {
-    Write-Warning "Le serveur n'ecoute pas encore sur le port $port."
-    Write-Warning "Voir journal.log, ou lancer demarrer-serveur.bat pour afficher l'erreur."
+# Un GET /sante juge avec la seule autorite du cabinet, nom d'hote verifie : il
+# prouve a la fois que le serveur repond et que son certificat est signe par elle.
+# Attend jusqu'a 30 secondes.
+& $pythonConsole -B $installation sonder-sante --port $port
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Le serveur ne repond pas correctement a /sante sur le port $port (motif ci-dessus)."
+    Write-Warning "Voir journal.log et technique.log, ou lancer demarrer-serveur.bat (console administrateur) pour afficher l'erreur."
     exit 1
 }
 

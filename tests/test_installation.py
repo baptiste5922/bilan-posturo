@@ -1,0 +1,1240 @@
+"""Contrôles et droits de l'installateur du démarrage automatique (C3-T3b).
+
+`serveur/installation.py` juge si un compte ordinaire peut modifier ce que la
+tâche SYSTEM exécute, pose des droits restreints sur le dossier de l'application
+et relit ce que Windows en a retenu. Tout ce qui se juge sans Windows se juge
+ici, sur les trois systèmes ; ce que seul Windows fait (icacls, tâche SYSTEM,
+propriétaires) est joué par `InstallationSousWindows`, dans
+tests/test_scripts_installation.py.
+
+  AnalyseDesDroits                  — l'analyseur pur, sur des descripteurs RÉELS
+                                      relevés en CI (aucun test sauté) ;
+  DecoupageDeLaSortieIcacls         — le format de `icacls /save`, échoue fermé ;
+  DefautsDeDroits                   — propriétaire, lecture impossible, parents ;
+  ResolutionDuDossierPdf            — la fonction extraite de serveur.py ;
+  ControlesEnLectureSeule           — python, lecteur, port, racine web ;
+  PlanDeProtection / ProtegerRacine — les appels à icacls, jamais posés ici ;
+  CommandesAEffetRefuseesHorsCabinet— hors Windows, et jamais depuis un dépôt ;
+  SondeDeSante                      — un vrai serveur en bac à sable, deux autorités ;
+  GardesDuModule                    — bibliothèque standard, pas d'`assert`, cp1252.
+
+    python3 -m unittest tests.test_installation
+    python3 -O -m unittest tests.test_installation
+
+Les tests de la sonde fabriquent un certificat : ils ont besoin de `cryptography`,
+sans quoi ils sont sautés (la CI juge). Pas d'`assert` nu : il s'évaporerait sous
+-O. Aucun test ne lit un fichier réel du cabinet.
+"""
+
+import ast
+import contextlib
+import io
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+
+DOSSIER_TESTS = os.path.dirname(os.path.abspath(__file__))
+PROJET = os.path.dirname(DOSSIER_TESTS)
+sys.path.insert(0, os.path.join(PROJET, "serveur"))
+sys.path.insert(0, DOSSIER_TESTS)
+
+import installation  # noqa: E402
+import serveur  # noqa: E402
+from test_integration import (  # noqa: E402
+    cryptography_absente, demarrer_sandbox_court, port_libre, preparer_sandbox)
+
+# ---------------------------------------------------------------------------
+# Vecteurs : des descripteurs réels, relevés par `icacls /save` sur un exécuteur
+# GitHub `windows-latest` (Windows Server 2025, 10.0.26100). Chacun porte le numéro
+# de l'exécution CI d'où il vient : https://github.com/baptiste5922/bilan-posturo/
+# actions/runs/<numéro>. On ne les réécrit pas à la main : s'ils changent, c'est un
+# nouveau relevé.
+# ---------------------------------------------------------------------------
+
+# Exécution 48545186712 : `icacls C:\ /save` (le nom du volume est vide).
+VECTEUR_RACINE_C = (
+    "\r\nD:AI(A;;0x1000a1;;;S-1-15-3-65536-1888954469-739942743-1668119174-"
+    "2468466756-4239452838-1296943325-355587736-700089176)(A;;LC;;;AU)"
+    "(A;OICIIO;SDGXGWGR;;;AU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    "(A;OICI;0x1200a9;;;BU)S:PAI(ML;OINPIO;NW;;;HI)\r\n")
+# Exécution 48545186712 : `icacls "C:\Program Files" /save`. Propriétaire
+# TrustedInstaller ; une partie `S:` à ignorer.
+VECTEUR_PROGRAM_FILES = (
+    "Program Files\r\nD:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-"
+    "1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-"
+    "1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)"
+    "(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)"
+    "(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)"
+    "(A;OICIIO;GXGR;;;S-1-15-2-2)S:AINO_ACCESS_CONTROL\r\n")
+# Exécution 48545186712 : `icacls <sys.base_prefix> /save` du Python du lanceur
+# (setup-python, sous C:\hostedtoolcache). Il hérite de C:\ : les utilisateurs
+# authentifiés (AU) modifient. C'est lui que le contrôle refusera.
+VECTEUR_PYTHON_DU_LANCEUR = (
+    "x64\r\nD:AI(A;ID;0x1301bf;;;AU)(A;OICIIOID;SDGXGWGR;;;AU)(A;OICIID;FA;;;SY)"
+    "(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU)\r\n")
+# Exécution 48545186712 : `icacls C:\bilan-releve-neuf /save`, dossier créé à la
+# main sous C:\ : même héritage, donc inscriptible par AU.
+VECTEUR_DOSSIER_NEUF_SOUS_C = (
+    "bilan-releve-neuf\r\nD:AI(A;ID;0x1301bf;;;AU)(A;OICIIOID;SDGXGWGR;;;AU)"
+    "(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU)\r\n")
+# Exécution 48545186712 : `icacls` d'un dossier neuf sous %TEMP% (mkdtemp de Python
+# 3.13, qui le protège et le donne à OW, « droits du propriétaire »).
+VECTEUR_DOSSIER_NEUF_SOUS_TEMP = (
+    "bilan-releve-oit9ddzx\r\nD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)\r\n")
+# Exécution 48546125494 : `icacls <profil>\AppData\Local\Temp /save` : le compte
+# d'ouverture de session (LA) y a le contrôle total.
+VECTEUR_TEMP_DU_PROFIL = (
+    "Temp\r\nD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;LA)\r\n")
+# Exécution 48546125494 : `icacls C:\Users /save`.
+VECTEUR_USERS = (
+    "Users\r\nD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)"
+    "(A;OICIIO;GXGR;;;BU)(A;;0x1200a9;;;WD)(A;OICIIO;GXGR;;;WD)(A;;0x100021;;;"
+    "S-1-15-3-65536-4045685566-1323397456-4055816110-285687253-194181-4019357623-"
+    "1925838800-191844675)S:AINO_ACCESS_CONTROL\r\n")
+# Exécution 48546125494 : une copie de Python posée sous C:\ puis protégée par la
+# commande même de l'installateur (`/inheritance:r /grant:r` : SY et BA contrôle
+# total, BU lecture et exécution, héritables).
+VECTEUR_COPIE_PROTEGEE = (
+    "bilan-py-1a462ffd\r\nD:PAI(A;OICI;0x1200a9;;;BU)(A;OICI;FA;;;BA)"
+    "(A;OICI;FA;;;SY)\r\n")
+# Exécution 48546125494 : `icacls /save /T` de cette copie, début de la sortie
+# (le format : nom puis droits, sans ligne vide entre les éléments).
+SORTIE_ARBRE = (
+    "bilan-py-1a462ffd\r\nD:PAI(A;OICI;0x1200a9;;;BU)(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)\r\n"
+    "bilan-py-1a462ffd\\DLLs\r\nD:AI(A;OICIID;0x1200a9;;;BU)(A;OICIID;FA;;;BA)"
+    "(A;OICIID;FA;;;SY)\r\n"
+    "bilan-py-1a462ffd\\LICENSE.txt\r\nD:AI(A;ID;0x1200a9;;;BU)(A;ID;FA;;;BA)"
+    "(A;ID;FA;;;SY)\r\n")
+
+BA = serveur.SID_ADMINISTRATEURS
+SY = serveur.SID_SYSTEME
+UN_UTILISATEUR = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+
+
+def sddl_de(vecteur):
+    """Le descripteur seul d'un vecteur : la ligne `D:...` de la sortie d'icacls."""
+    return installation.decouper_sortie_icacls(vecteur)[0][1]
+
+
+def comptes(liste):
+    return sorted({compte for compte, _ in liste})
+
+
+class AnalyseDesDroits(unittest.TestCase):
+    """8.1 et 8.2 : aucun test sauté, sur des descripteurs réels."""
+
+    def test_dossier_neuf_sous_c_est_inscriptible_par_au(self):
+        trouves = installation.droits_en_trop(sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_C), "arbre")
+        self.assertEqual(comptes(trouves), ["AU"])
+        # L'entrée de modification (hexadécimal) ET l'entrée « héritage seulement »
+        # écrite en lettres (SD GX GW GR) : l'une n'est pas l'autre.
+        self.assertEqual(trouves, [("AU", "0x1301bf"), ("AU", "0xe0010000")])
+
+    def test_le_python_du_lanceur_est_refuse(self):
+        self.assertEqual(
+            comptes(installation.droits_en_trop(sddl_de(VECTEUR_PYTHON_DU_LANCEUR), "arbre")),
+            ["AU"])
+
+    def test_program_files_n_est_inscriptible_par_personne(self):
+        sddl = sddl_de(VECTEUR_PROGRAM_FILES)
+        self.assertEqual(installation.droits_en_trop(sddl, "arbre"), [])
+        self.assertEqual(installation.droits_en_trop(sddl, "parent"), [])
+
+    def test_racine_du_volume_en_portee_parent(self):
+        # AU y crée des sous-dossiers (LC = FILE_APPEND_DATA) et reçoit des droits
+        # « héritage seulement » : créer un dossier sous C:\ ne permet pas d'en
+        # déplacer un autre.
+        sddl = sddl_de(VECTEUR_RACINE_C)
+        self.assertEqual(installation.droits_en_trop(sddl, "parent"), [])
+        # En portée « arbre », le même descripteur dit que AU y écrit.
+        self.assertIn("AU", comptes(installation.droits_en_trop(sddl, "arbre")))
+
+    def test_les_parents_du_python_du_lanceur_ne_sont_pas_deplacables(self):
+        # AU modifie, mais n'a ni FILE_DELETE_CHILD ni WRITE_DAC : « parent » ne dit rien.
+        self.assertEqual(
+            installation.droits_en_trop(sddl_de(VECTEUR_PYTHON_DU_LANCEUR), "parent"), [])
+
+    def test_le_compte_de_session_peut_reprendre_un_parent(self):
+        trouves = installation.droits_en_trop(sddl_de(VECTEUR_TEMP_DU_PROFIL), "parent")
+        self.assertEqual(trouves, [("LA", "0x1f01ff")])
+
+    def test_users_est_sans_ecriture(self):
+        sddl = sddl_de(VECTEUR_USERS)
+        self.assertEqual(installation.droits_en_trop(sddl, "arbre"), [])
+        self.assertEqual(installation.droits_en_trop(sddl, "parent"), [])
+
+    def test_la_copie_protegee_est_acceptee(self):
+        sddl = sddl_de(VECTEUR_COPIE_PROTEGEE)
+        self.assertEqual(installation.droits_en_trop(sddl, "arbre"), [])
+        self.assertEqual(installation.droits_en_trop(sddl, "parent"), [])
+
+    def test_ow_n_est_pas_un_compte_sur(self):
+        # Liste fermée : SY, BA, TrustedInstaller, CO. « Droits du propriétaire » n'en
+        # fait pas partie ; le refus est un faux positif assumé (échoue fermé).
+        self.assertEqual(
+            comptes(installation.droits_en_trop(sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_TEMP), "arbre")),
+            ["OW"])
+
+    def test_masques_en_hexadecimal_et_en_lettres_sont_la_meme_chose(self):
+        # M3 : un analyseur qui ne lirait que les lettres laisserait passer 0x1301bf.
+        en_hexa = "D:(A;;0x1301bf;;;BU)"
+        self.assertEqual(installation.droits_en_trop(en_hexa, "arbre"), [("BU", "0x1301bf")])
+        self.assertEqual(installation.droits_en_trop("D:(A;;0x1200a9;;;BU)", "arbre"), [])
+        self.assertEqual(installation.droits_en_trop("D:(A;;FA;;;BU)", "arbre"),
+                         installation.droits_en_trop("D:(A;;0x1f01ff;;;BU)", "arbre"))
+        self.assertEqual(installation.droits_en_trop("D:(A;;0x1f01ff;;;BU)", "arbre"),
+                         [("BU", "0x1f01ff")])
+        # Décimal : accepté aussi, 2 = FILE_WRITE_DATA.
+        self.assertEqual(installation.droits_en_trop("D:(A;;2;;;BU)", "arbre"), [("BU", "0x2")])
+
+    def test_chaque_droit_d_ecriture_compte_seul(self):
+        # Les lettres sont lues comme des valeurs de FICHIER : DC = FILE_WRITE_DATA,
+        # LC = FILE_APPEND_DATA, DT = FILE_DELETE_CHILD, RP = FILE_WRITE_EA.
+        for lettres in ("DC", "LC", "RP", "DT", "CR", "SD", "WD", "WO", "GW", "GA", "FW", "FA"):
+            with self.subTest(lettres):
+                self.assertEqual(
+                    comptes(installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "arbre")),
+                    ["BU"])
+        # Lire et exécuter ne suffit pas.
+        for lettres in ("GR", "GX", "GXGR", "FR", "FX", "RC", "CC", "SW", "WP", "LO"):
+            with self.subTest(lettres):
+                self.assertEqual(
+                    installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "arbre"), [])
+
+    def test_portee_parent_ne_compte_que_quatre_droits(self):
+        for lettres in ("DT", "WD", "WO", "GA", "FA"):
+            with self.subTest(lettres):
+                self.assertEqual(
+                    comptes(installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "parent")),
+                    ["BU"])
+        for lettres in ("DC", "LC", "FW", "SD", "GW"):
+            with self.subTest(lettres):
+                self.assertEqual(
+                    installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "parent"), [])
+
+    def test_heritage_seulement_compte_en_arbre_pas_en_parent(self):
+        # M4 : « héritage seulement » (IO) s'appliquera à tout ce qui sera créé.
+        sddl = "D:(A;OICIIO;GW;;;BU)"
+        self.assertEqual(installation.droits_en_trop(sddl, "arbre"), [("BU", "0x40000000")])
+        self.assertEqual(installation.droits_en_trop(sddl, "parent"), [])
+        self.assertEqual(
+            installation.droits_en_trop("D:(A;OICIIO;GA;;;BU)", "parent"), [])
+        self.assertEqual(
+            comptes(installation.droits_en_trop("D:(A;OICI;GA;;;BU)", "parent")), ["BU"])
+
+    def test_les_comptes_surs_sont_une_liste_fermee(self):
+        for compte in ("SY", "BA", "CO", "S-1-5-18", "S-1-5-32-544", "S-1-3-0",
+                       installation.SID_TRUSTED_INSTALLER):
+            with self.subTest(compte):
+                self.assertEqual(
+                    installation.droits_en_trop("D:(A;;FA;;;%s)" % compte, "arbre"), [])
+        for compte in ("BU", "AU", "WD", "IU", "OW", "LA", "S-1-5-32-545", "DA",
+                       UN_UTILISATEUR, "S-1-5-18-1"):
+            with self.subTest(compte):
+                self.assertEqual(
+                    comptes(installation.droits_en_trop("D:(A;;FA;;;%s)" % compte, "arbre")),
+                    [compte])
+
+    def test_les_entrees_de_refus_ne_sauvent_rien_et_ne_bloquent_rien(self):
+        # Un refus n'est pas une autorisation ; il ne rend pas sûre l'autorisation
+        # d'à côté non plus.
+        self.assertEqual(installation.droits_en_trop("D:(D;;FA;;;BU)", "arbre"), [])
+        self.assertEqual(
+            comptes(installation.droits_en_trop("D:(D;;FA;;;BU)(A;;FA;;;BU)", "arbre")), ["BU"])
+        self.assertEqual(
+            comptes(installation.droits_en_trop("D:(A;;FA;;;BU)(D;;FA;;;BU)", "arbre")), ["BU"])
+
+    def test_la_partie_sacl_est_ignoree(self):
+        sddl = "D:(A;;FA;;;SY)S:(AU;SA;FA;;;WD)(ML;;NW;;;HI)"
+        self.assertEqual(installation.droits_en_trop(sddl, "arbre"), [])
+
+    def test_resultat_trie_et_sans_doublon(self):
+        sddl = "D:(A;;FA;;;WD)(A;;GW;;;BU)(A;;FA;;;WD)(A;;DC;;;AU)"
+        trouves = installation.droits_en_trop(sddl, "arbre")
+        self.assertEqual(trouves, sorted(set(trouves)))
+        self.assertEqual(len(trouves), 3)
+
+    def test_une_liste_vide_ne_donne_rien_a_personne(self):
+        self.assertEqual(installation.droits_en_trop("D:P", "arbre"), [])
+
+    def test_echoue_ferme(self):
+        for sddl in (
+                "",                                       # rien
+                "pas un descripteur",
+                "(A;;FA;;;SY)",                           # pas de D:
+                "O:BAG:SYD:(A;;FA;;;SY)",                 # une forme que icacls n'écrit pas
+                "D:NO_ACCESS_CONTROL",                    # DACL nulle : tout le monde
+                "D:(OA;;FA;bf967aba-0de6-11d0-a285-00aa003049e9;;WD)",   # entrée d'objet
+                "D:(XA;;FA;;;WD;(@User.x==1))",           # entrée conditionnelle
+                "D:(A;;FA;;;WD)(Z;;FA;;;SY)",             # type inconnu
+                "D:(A;;ZZ;;;SY)",                         # droits inconnus
+                "D:(A;;FAF;;;SY)",                        # nombre impair de lettres
+                "D:(A;;0xZZ;;;SY)",
+                "D:(A;QQ;FA;;;SY)",                       # drapeau inconnu
+                "D:(A;O;FA;;;SY)",                        # drapeau tronqué
+                "D:(A;;FA;;;)",                           # sans compte
+                "D:(A;;FA;;SY)",                          # champs manquants
+                "D:(A;;FA;;;SY;en-trop)",
+                "D:(A;;FA;;;SY)n'importe quoi",           # reste inexpliqué
+        ):
+            for portee in ("arbre", "parent"):
+                with self.subTest(sddl=sddl, portee=portee):
+                    with self.assertRaises(installation.DroitsIllisibles):
+                        installation.droits_en_trop(sddl, portee)
+
+    def test_portee_inconnue(self):
+        with self.assertRaises(ValueError):
+            installation.droits_en_trop("D:(A;;FA;;;SY)", "tout")
+
+    def test_proprietaires_surs(self):
+        for sid in (SY, BA, installation.SID_TRUSTED_INSTALLER):
+            self.assertTrue(installation.proprietaire_est_sur(sid), sid)
+        for sid in (UN_UTILISATEUR, "S-1-5-32-545", "S-1-1-0", "S-1-3-0", "S-1-5-20"):
+            self.assertFalse(installation.proprietaire_est_sur(sid), sid)
+
+    def test_les_vecteurs_viennent_d_un_releve_ci(self):
+        # 8.2 : chaque vecteur nomme son exécution, et il y en a au moins cinq.
+        source = open(__file__, encoding="utf-8").read()
+        self.assertGreaterEqual(source.count("icacls"), 5)
+        vecteurs = re.findall(r"^(VECTEUR_[A-Z_]+) = \(", source, re.MULTILINE)
+        self.assertGreaterEqual(len(vecteurs), 5)
+        for nom in vecteurs:
+            avant = source[:source.index(nom + " = (")].rstrip().splitlines()
+            commentaire = []
+            for ligne in reversed(avant):
+                if not ligne.startswith("#"):
+                    break
+                commentaire.append(ligne)
+            self.assertRegex(" ".join(commentaire), r"Exécution 485\d{8}", nom)
+
+
+class DecoupageDeLaSortieIcacls(unittest.TestCase):
+
+    def test_format_reel_d_un_arbre(self):
+        entrees = installation.decouper_sortie_icacls(SORTIE_ARBRE)
+        self.assertEqual([nom for nom, _ in entrees],
+                         ["bilan-py-1a462ffd", "bilan-py-1a462ffd\\DLLs",
+                          "bilan-py-1a462ffd\\LICENSE.txt"])
+        self.assertTrue(all(sddl.startswith("D:") for _, sddl in entrees))
+
+    def test_racine_de_volume_a_un_nom_vide(self):
+        self.assertEqual(installation.decouper_sortie_icacls(VECTEUR_RACINE_C)[0][0], "")
+
+    def test_fins_de_ligne_unix_et_derniere_ligne_vide(self):
+        entrees = installation.decouper_sortie_icacls("a\nD:(A;;FA;;;SY)\nb\nD:(A;;FA;;;BA)\n\n")
+        self.assertEqual([nom for nom, _ in entrees], ["a", "b"])
+
+    def test_un_element_sans_droits_est_refuse(self):
+        for texte in ("a\nb\nD:(A;;FA;;;SY)\n",       # « a » sans droits
+                      "a\nD:(A;;FA;;;SY)\nb\n",       # « b » sans droits
+                      "D:(A;;FA;;;SY)\n",             # des droits sans nom
+                      "a\nD:(A;;FA;;;SY)\nD:(A;;FA;;;WD)\n",   # une ligne de droits forgée
+                      "",
+                      "\n"):
+            with self.subTest(texte=texte):
+                with self.assertRaises(installation.DroitsIllisibles):
+                    installation.decouper_sortie_icacls(texte)
+
+
+class DefautsDeDroits(unittest.TestCase):
+    """`defauts_de_droits` : droits ET propriétaire, avec des doubles écrits à la main."""
+
+    @staticmethod
+    def lire_surs(chemin, recursif):
+        return [("x", "D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)")]
+
+    def test_rien_a_dire(self):
+        self.assertEqual(installation.defauts_de_droits(
+            "/a/x", "arbre", False, self.lire_surs, lambda chemin: BA), [])
+
+    def test_proprietaire_non_sur(self):
+        # M5 : un propriétaire réécrit les droits à sa guise, même sur un descripteur sain.
+        defauts = installation.defauts_de_droits(
+            "/a/x", "arbre", False, self.lire_surs, lambda chemin: UN_UTILISATEUR)
+        self.assertEqual(len(defauts), 1)
+        self.assertIn("propriétaire", defauts[0])
+        self.assertIn(UN_UTILISATEUR, defauts[0])
+
+    def test_proprietaire_illisible(self):
+        def illisible(chemin):
+            raise OSError("refusé")
+        defauts = installation.defauts_de_droits(
+            "/a/x", "arbre", False, self.lire_surs, illisible)
+        self.assertEqual(len(defauts), 1)
+        self.assertIn("illisible", defauts[0])
+
+    def test_droits_en_trop_cites(self):
+        def lire(chemin, recursif):
+            return [("x", sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_C))]
+        defauts = installation.defauts_de_droits("/a/x", "arbre", False, lire, lambda c: BA)
+        self.assertEqual(len(defauts), 2)
+        self.assertTrue(all("AU" in d for d in defauts))
+
+    def test_lecture_impossible_est_un_defaut(self):
+        for erreur in (OSError("icacls a échoué"), installation.DroitsIllisibles("démesurée"),
+                       subprocess.TimeoutExpired("icacls", 1)):
+            def lire(chemin, recursif, erreur=erreur):
+                raise erreur
+            with self.subTest(erreur=type(erreur).__name__):
+                defauts = installation.defauts_de_droits(
+                    "/a/x", "arbre", False, lire, lambda c: BA)
+                self.assertEqual(len(defauts), 1)
+                self.assertIn("illisibles", defauts[0])
+
+    def test_un_descripteur_illisible_est_un_defaut(self):
+        def lire(chemin, recursif):
+            return [("x", "D:(OA;;FA;;;WD)")]
+        defauts = installation.defauts_de_droits("/a/x", "arbre", False, lire, lambda c: BA)
+        self.assertEqual(len(defauts), 1)
+
+    def test_chaque_element_d_un_arbre_est_juge_avec_son_chemin(self):
+        vus = []
+
+        def lire(chemin, recursif):
+            return [("py", "D:(A;;FA;;;SY)"), ("py\\Lib", "D:(A;;FA;;;SY)"),
+                    ("py\\Lib\\os.py", "D:(A;;FA;;;SY)")]
+
+        def proprietaire(chemin):
+            vus.append(chemin)
+            return BA
+        installation.defauts_de_droits("/x/py", "arbre", True, lire, proprietaire)
+        self.assertEqual(len(vus), 3)
+        self.assertEqual(os.path.basename(vus[0]), "py")
+        self.assertEqual(os.path.dirname(vus[1]), os.path.dirname(vus[0]))
+
+    def test_parents_jusqu_au_volume(self):
+        volume = os.path.abspath(os.sep)
+        chemin = os.path.join(volume, "a", "b", "c")
+        self.assertEqual(
+            installation.parents_jusqu_au_volume(chemin),
+            [os.path.join(volume, "a", "b"), os.path.join(volume, "a"), volume])
+        self.assertEqual(installation.parents_jusqu_au_volume(volume), [])
+
+
+class ResolutionDuDossierPdf(unittest.TestCase):
+
+    def test_relatif_se_lit_depuis_la_racine(self):
+        racine = os.path.join(os.sep, "cabinet")
+        self.assertEqual(serveur.resoudre_dossier_pdf({"dossier_pdf": "bilans"}, racine),
+                         os.path.join(racine, "bilans"))
+        self.assertEqual(serveur.resoudre_dossier_pdf({"dossier_pdf": "a/b"}, racine),
+                         os.path.join(racine, "a/b"))
+
+    def test_absolu_reste_tel_quel(self):
+        absolu = os.path.abspath(os.path.join(os.sep, "ailleurs", "pdf"))
+        self.assertEqual(
+            serveur.resoudre_dossier_pdf({"dossier_pdf": absolu}, os.path.join(os.sep, "c")),
+            absolu)
+
+    def test_le_defaut_est_celui_de_config_defaut(self):
+        racine = os.path.join(os.sep, "cabinet")
+        self.assertEqual(
+            serveur.resoudre_dossier_pdf(dict(serveur.CONFIG_DEFAUT), racine),
+            os.path.join(racine, serveur.CONFIG_DEFAUT["dossier_pdf"]))
+
+    def test_la_racine_par_defaut_est_celle_du_serveur(self):
+        self.assertEqual(
+            serveur.resoudre_dossier_pdf({"dossier_pdf": "bilans"}),
+            os.path.join(serveur.RACINE, "bilans"))
+
+    def test_demarrer_et_l_installateur_utilisent_la_meme_fonction(self):
+        # Une résolution recopiée finirait par diverger : l'installateur doit juger
+        # le dossier que le serveur ouvrira.
+        arbre = ast.parse(open(serveur.__file__, encoding="utf-8").read())
+        demarrer = next(n for n in ast.walk(arbre)
+                        if isinstance(n, ast.FunctionDef) and n.name == "demarrer")
+        appels = {n.func.id for n in ast.walk(demarrer)
+                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        self.assertIn("resoudre_dossier_pdf", appels)
+        source = open(installation.__file__, encoding="utf-8").read()
+        self.assertIn("serveur.resoudre_dossier_pdf", source)
+
+
+def faire_racine():
+    """Un faux dossier d'application, jetable : serveur\\, formulaire\\, mise-a-jour\\ et
+    les fichiers que l'installateur doit connaître. Chemin résolu (macOS passe par un lien)."""
+    racine = os.path.realpath(tempfile.mkdtemp(prefix="bilan-installation-"))
+    for sous in ("serveur", "formulaire", "mise-a-jour"):
+        os.makedirs(os.path.join(racine, sous))
+    for nom in ("serveur/serveur.py", "formulaire/index.html", "mise-a-jour/etat.json",
+                "config.json", "cle.pem", "certificat.pem", "autorite-cle.pem",
+                "autorite.crt", "journal.log", "installer-demarrage.ps1"):
+        with open(os.path.join(racine, nom), "w") as f:
+            f.write("x")
+    return racine
+
+
+def ecrire_config(racine, **valeurs):
+    import json
+    with open(os.path.join(racine, "config.json"), "w", encoding="utf-8") as f:
+        json.dump(valeurs, f)
+
+
+class ControlesEnLectureSeule(unittest.TestCase):
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+
+    # --- config ---------------------------------------------------------------
+
+    def test_config_absente_ou_mal_formee(self):
+        os.remove(os.path.join(self.racine, "config.json"))
+        with self.assertRaises(installation.Refus):
+            installation.lire_config(self.racine)
+        for contenu in ("pas du json", "[1]", '{"port": "8000"}', '{"port": 0}',
+                        '{"port": 70000}', '{"port": true}', '{"dossier_pdf": ""}',
+                        '{"dossier_pdf": 3}', '{"cle_privee": null}'):
+            with self.subTest(contenu=contenu):
+                with open(os.path.join(self.racine, "config.json"), "w") as f:
+                    f.write(contenu)
+                with self.assertRaises(installation.Refus):
+                    installation.lire_config(self.racine)
+
+    def test_config_completee_des_defauts_du_serveur(self):
+        ecrire_config(self.racine, port=8123)
+        config = installation.lire_config(self.racine)
+        self.assertEqual(config["port"], 8123)
+        self.assertEqual(config["dossier_pdf"], serveur.CONFIG_DEFAUT["dossier_pdf"])
+        self.assertEqual(config["cle_privee"], serveur.CONFIG_DEFAUT["cle_privee"])
+
+    # --- racine web -----------------------------------------------------------
+
+    def test_dossier_pdf_sous_formulaire_refuse(self):
+        config = {"dossier_pdf": "formulaire/bilans"}
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.refuser_racine_web(self.racine, config)
+        self.assertIn("formulaire", str(ctx.exception))
+
+    def test_dossier_pdf_ordinaire_accepte_et_rien_n_est_cree(self):
+        dossier = installation.refuser_racine_web(self.racine, {"dossier_pdf": "bilans"})
+        self.assertEqual(dossier, os.path.join(self.racine, "bilans"))
+        self.assertFalse(os.path.exists(dossier))
+
+    # --- lecteur --------------------------------------------------------------
+
+    def test_lecteur_inexistant_ou_reseau_refuse(self):
+        for genre in (installation.DRIVE_NO_ROOT_DIR, installation.DRIVE_REMOTE):
+            with self.subTest(genre=genre):
+                vu = []
+
+                def lecteur(racine, genre=genre):
+                    vu.append(racine)
+                    return genre
+                with unittest.mock.patch.object(os.path, "splitdrive",
+                                                lambda p: ("Z:", "\\bilans")):
+                    with self.assertRaises(installation.Refus) as ctx:
+                        installation.controler_lecteur("Z:\\bilans", lecteur)
+                self.assertEqual(vu, ["Z:\\"])
+                self.assertIn("chemin local ou UNC", str(ctx.exception))
+
+    def test_lecteur_fixe_accepte_et_unc_non_juge(self):
+        with unittest.mock.patch.object(os.path, "splitdrive", lambda p: ("C:", "\\bilans")):
+            installation.controler_lecteur("C:\\bilans", lambda racine: 3)   # DRIVE_FIXED
+
+        def interdit(racine):
+            raise AssertionError("un chemin UNC n'est pas jugé par GetDriveTypeW")
+        installation.controler_lecteur("\\\\serveur\\partage\\bilans", interdit)
+        # Sans lettre de lecteur (chemin POSIX, essai sur Mac) : rien à juger.
+        installation.controler_lecteur("/tmp/bilans", interdit)
+
+    # --- port -----------------------------------------------------------------
+
+    def test_port_libre_accepte(self):
+        installation.controler_port(
+            8000, self.racine, libre=lambda p: True,
+            sonde=lambda p, r: self.fail("un port libre n'est pas sondé"))
+
+    def test_port_tenu_par_un_autre_programme_refuse(self):
+        # M9 : sans ce contrôle, l'installateur annoncerait un serveur qui ne démarre pas.
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_port(8000, self.racine, libre=lambda p: False,
+                                        sonde=lambda p, r: (False, "silence"))
+        self.assertIn("8000", str(ctx.exception))
+        self.assertIn("autre programme", str(ctx.exception))
+
+    def test_port_tenu_par_le_serveur_de_cette_installation_accepte(self):
+        installation.controler_port(8000, self.racine, libre=lambda p: False,
+                                    sonde=lambda p, r: (True, ""))
+
+    def test_un_vrai_port_occupe_n_est_pas_libre(self):
+        with socket.create_server(("", 0), family=socket.AF_INET6, dualstack_ipv6=True) as ecoute:
+            port = ecoute.getsockname()[1]
+            self.assertFalse(installation.port_est_libre(port))
+            with self.assertRaises(installation.Refus):
+                installation.controler_port(port, self.racine)
+        self.assertTrue(installation.port_est_libre(port))
+
+    # --- python ---------------------------------------------------------------
+
+    def faire_python(self, dossier="py"):
+        chemin = os.path.join(self.racine, dossier)
+        os.makedirs(chemin, exist_ok=True)
+        python = os.path.join(chemin, "pythonw.exe")
+        with open(python, "w") as f:
+            f.write("x")
+        return python
+
+    def lire_selon(self, par_chemin):
+        """Un `lire` à la main : le descripteur dépend du chemin demandé."""
+        def lire(chemin, recursif):
+            sddl = par_chemin(os.path.normpath(chemin), recursif)
+            return [(os.path.basename(chemin), sddl)]
+        return lire
+
+    def test_python_sain_accepte(self):
+        python = self.faire_python()
+        installation.controler_python(
+            python, self.lire_selon(lambda c, r: sddl_de(VECTEUR_COPIE_PROTEGEE)),
+            lambda chemin: BA)
+
+    def test_python_inscriptible_refuse_avec_le_geste_attendu(self):
+        # M2 : un contrôle qui accepte tout ferait exécuter à SYSTEM un Python que
+        # n'importe qui modifie.
+        python = self.faire_python()
+        dossier = os.path.dirname(python)
+        lire = self.lire_selon(
+            lambda c, r: sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_C) if c == dossier
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(python, lire, lambda chemin: BA)
+        message = str(ctx.exception)
+        self.assertIn("pour tous les utilisateurs", message)
+        self.assertIn("-Python", message)
+        self.assertIn("AU", message)
+        self.assertNotIn("\n", message)
+
+    def test_parent_reprenable_refuse(self):
+        python = self.faire_python()
+        parent = os.path.dirname(os.path.dirname(python))
+        lire = self.lire_selon(
+            lambda c, r: sddl_de(VECTEUR_TEMP_DU_PROFIL) if c == parent
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(python, lire, lambda chemin: BA)
+        self.assertIn("LA", str(ctx.exception))
+
+    def test_parents_juges_en_portee_parent_seulement(self):
+        # Le parent a des droits d'écriture ordinaires (AU modifie) mais ne peut pas être
+        # déplacé : accepté. En portée « arbre », il serait refusé.
+        python = self.faire_python()
+        parent = os.path.dirname(os.path.dirname(python))
+        lire = self.lire_selon(
+            lambda c, r: sddl_de(VECTEUR_PYTHON_DU_LANCEUR) if c == parent
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        installation.controler_python(python, lire, lambda chemin: BA)
+
+    def test_proprietaire_du_python_non_sur_refuse(self):
+        python = self.faire_python()
+        with self.assertRaises(installation.Refus):
+            installation.controler_python(
+                python, self.lire_selon(lambda c, r: sddl_de(VECTEUR_COPIE_PROTEGEE)),
+                lambda chemin: UN_UTILISATEUR)
+
+    def test_droits_illisibles_refuses(self):
+        python = self.faire_python()
+
+        def lire(chemin, recursif):
+            raise OSError("icacls introuvable")
+        with self.assertRaises(installation.Refus):
+            installation.controler_python(python, lire, lambda chemin: BA)
+
+    def test_alias_du_store_refuse_avec_un_message_propre(self):
+        alias = os.path.join(os.sep, "Users", "x", "AppData", "Local", "Microsoft",
+                             "WindowsApps", "pythonw.exe")
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(alias, lambda c, r: self.fail("rien n'est lu"),
+                                          lambda c: self.fail("rien n'est lu"))
+        self.assertIn("Microsoft Store", str(ctx.exception))
+
+    def test_ce_qui_n_est_pas_pythonw_refuse(self):
+        python = self.faire_python()
+        autre = os.path.join(os.path.dirname(python), "python.exe")
+        shutil.copy(python, autre)
+        with self.assertRaises(installation.Refus):
+            installation.controler_python(autre)
+        os.remove(python)
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(python)
+        self.assertIn("introuvable", str(ctx.exception))
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_chemin_qui_passe_par_un_lien_refuse(self):
+        python = self.faire_python()
+        lien = os.path.join(self.racine, "lien")
+        os.symlink(os.path.dirname(python), lien)
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(os.path.join(lien, "pythonw.exe"),
+                                          lambda c, r: self.fail("rien n'est lu"),
+                                          lambda c: self.fail("rien n'est lu"))
+        self.assertIn("lien", str(ctx.exception))
+
+
+class PlanDeProtection(unittest.TestCase):
+    """Les appels à icacls, jamais lancés ici : le plan est une fonction pure."""
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        ecrire_config(self.racine, port=8000, dossier_pdf="bilans")
+        self.config = installation.lire_config(self.racine)
+
+    def plan(self, bilans=None):
+        fichiers = [os.path.join(self.racine, n) for n in sorted(os.listdir(self.racine))
+                    if os.path.isfile(os.path.join(self.racine, n))]
+        secrets_ = installation.fichiers_secrets(self.racine, self.config)
+        ordinaires = [f for f in fichiers if f not in secrets_]
+        return installation.plan_de_protection(self.racine, ordinaires, secrets_, bilans)
+
+    def test_la_racine_d_abord_jamais_en_recursif(self):
+        plan = self.plan()
+        self.assertEqual(plan[0][0], self.racine)
+        for arguments in plan:
+            if arguments[0] == self.racine:
+                self.assertNotIn("/T", arguments)
+                self.assertNotIn("/reset", arguments)
+        self.assertIn("/inheritance:r", plan[0])
+
+    def test_aucune_commande_ne_touche_mise_a_jour(self):
+        # M8 : « reset » sur la racine rendrait mise-a-jour\ « non de confiance » :
+        # maj.py le viderait, sauvegarde de retour arrière comprise.
+        for arguments in self.plan(os.path.join(self.racine, "bilans")):
+            self.assertNotIn("mise-a-jour", " ".join(arguments))
+
+    def test_remise_a_zero_recursive_sur_serveur_et_formulaire_seulement(self):
+        recursives = [a[0] for a in self.plan() if "/reset" in a and "/T" in a]
+        self.assertEqual(recursives, [os.path.join(self.racine, "serveur"),
+                                      os.path.join(self.racine, "formulaire")])
+
+    def test_des_sid_et_jamais_de_noms(self):
+        for arguments in self.plan(os.path.join(self.racine, "bilans")):
+            for argument in arguments[1:]:
+                if ":" in argument and not argument.startswith("/"):
+                    self.assertTrue(argument.startswith("*S-1-5-"), argument)
+        texte = " ".join(" ".join(a) for a in self.plan())
+        for nom in ("Administrators", "Administrateurs", "SYSTEM", "Users", "Utilisateurs"):
+            self.assertNotIn(nom, texte)
+
+    def test_les_secrets_sont_pour_sy_et_ba_seulement(self):
+        plan = self.plan()
+        secrets_ = {os.path.join(self.racine, n)
+                    for n in ("config.json", "cle.pem", "autorite-cle.pem")}
+        vus = set()
+        for arguments in plan:
+            if arguments[0] in secrets_ and "/grant:r" in arguments:
+                vus.add(arguments[0])
+                self.assertIn("/inheritance:r", arguments)
+                droits = [a for a in arguments if a.startswith("*S-")]
+                self.assertEqual(sorted(droits), sorted(["*S-1-5-18:F", "*S-1-5-32-544:F"]))
+        self.assertEqual(vus, secrets_)
+        # Le certificat public, lui, n'a rien de secret.
+        self.assertNotIn(os.path.join(self.racine, "certificat.pem"), vus)
+
+    def test_les_noms_des_secrets_viennent_du_serveur(self):
+        # Une liste recopiée ici finirait par diverger : on change les noms du serveur,
+        # le plan suit.
+        with unittest.mock.patch.object(serveur, "NOM_AUTORITE_CLE", "ca-privee.pem"):
+            with open(os.path.join(self.racine, "ca-privee.pem"), "w") as f:
+                f.write("x")
+            self.config["cle_privee"] = "sous-cle.pem"
+            with open(os.path.join(self.racine, "sous-cle.pem"), "w") as f:
+                f.write("x")
+            secrets_ = installation.fichiers_secrets(self.racine, self.config)
+        noms = sorted(os.path.basename(s) for s in secrets_)
+        self.assertEqual(noms, ["ca-privee.pem", "config.json", "sous-cle.pem"])
+
+    def test_une_cle_hors_de_la_racine_n_est_pas_notre_affaire(self):
+        dehors = os.path.realpath(tempfile.mkdtemp(prefix="bilan-dehors-"))
+        self.addCleanup(shutil.rmtree, dehors, ignore_errors=True)
+        cle = os.path.join(dehors, "cle-ailleurs.pem")
+        with open(cle, "w") as f:
+            f.write("x")
+        self.config["cle_privee"] = cle
+        self.assertNotIn(cle, installation.fichiers_secrets(self.racine, self.config))
+
+    def test_les_bilans_gardent_la_modification_pour_les_utilisateurs(self):
+        bilans = os.path.join(self.racine, "bilans")
+        derniere = self.plan(bilans)[-1]
+        self.assertEqual(derniere[0], bilans)
+        self.assertIn("*S-1-5-32-545:(OI)(CI)M", derniere)
+        self.assertFalse(any(a[0] == bilans for a in self.plan()))
+
+    def test_les_fichiers_de_la_racine_sont_remis_a_zero_un_par_un(self):
+        plan = self.plan()
+        for nom in ("journal.log", "certificat.pem", "installer-demarrage.ps1"):
+            self.assertIn([os.path.join(self.racine, nom), "/reset"], plan)
+
+    def test_dossier_des_bilans_sous_la_racine(self):
+        sous = os.path.join(self.racine, "bilans")
+        self.assertEqual(installation.dossier_des_bilans_sous_la_racine(self.racine, sous), sous)
+        self.assertIsNone(installation.dossier_des_bilans_sous_la_racine(
+            self.racine, os.path.join(tempfile.gettempdir(), "ailleurs")))
+        # La racine elle-même : donner « modifier » aux utilisateurs ouvrirait tout.
+        self.assertIsNone(installation.dossier_des_bilans_sous_la_racine(self.racine, self.racine))
+        for interdit in ("serveur", "serveur/bilans", "mise-a-jour", "mise-a-jour/x"):
+            with self.subTest(interdit):
+                with self.assertRaises(installation.Refus):
+                    installation.dossier_des_bilans_sous_la_racine(
+                        self.racine, os.path.join(self.racine, interdit))
+
+
+class ProtegerRacine(unittest.TestCase):
+    """`proteger_racine` avec un faux icacls : l'ordre, les refus et la relecture."""
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        ecrire_config(self.racine, port=8000, dossier_pdf="bilans")
+        self.appels = []
+        patch = unittest.mock.patch.object(installation, "est_windows", lambda: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def lancer_bon(self, arguments):
+        self.appels.append(list(arguments))
+        return 0
+
+    @staticmethod
+    def lire_sain(chemin, recursif):
+        return [(os.path.basename(chemin), "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")]
+
+    def proteger(self, **options):
+        options.setdefault("lancer", self.lancer_bon)
+        options.setdefault("lire", self.lire_sain)
+        options.setdefault("proprietaire", lambda chemin: BA)
+        return installation.proteger_racine(self.racine, **options)
+
+    def test_accepte_quand_la_relecture_est_saine(self):
+        nombre = self.proteger()
+        self.assertEqual(nombre, len(self.appels))
+        self.assertTrue(os.path.isdir(os.path.join(self.racine, "bilans")))
+
+    def test_la_relecture_refuse_un_compte_qui_peut_encore_ecrire(self):
+        # M1 : sans pose, ou avec une pose sans effet, le contrôle final ne se contente pas
+        # de ce qu'on a demandé.
+        def lire(chemin, recursif):
+            if os.path.basename(chemin) == "serveur":
+                return [("serveur", sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_C))]
+            return self.lire_sain(chemin, recursif)
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(lire=lire)
+        self.assertIn("AU", str(ctx.exception))
+        self.assertNotIn("\n", str(ctx.exception))
+
+    def test_la_relecture_refuse_un_proprietaire_non_sur(self):
+        with self.assertRaises(installation.Refus):
+            self.proteger(proprietaire=lambda chemin: UN_UTILISATEUR)
+
+    def test_un_secret_lisible_par_les_utilisateurs_est_refuse(self):
+        def lire(chemin, recursif):
+            if os.path.basename(chemin) == "config.json":
+                return [("config.json", "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)")]
+            return self.lire_sain(chemin, recursif)
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(lire=lire)
+        self.assertIn("config.json", str(ctx.exception))
+
+    def test_un_secret_qui_herite_encore_est_refuse(self):
+        def lire(chemin, recursif):
+            if os.path.basename(chemin) == "cle.pem":
+                return [("cle.pem", "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)")]
+            return self.lire_sain(chemin, recursif)
+        with self.assertRaises(installation.Refus):
+            self.proteger(lire=lire)
+
+    def test_un_echec_d_icacls_arrete_tout(self):
+        def lancer(arguments):
+            self.appels.append(list(arguments))
+            return 5 if len(self.appels) == 3 else 0
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(lancer=lancer)
+        self.assertIn("code 5", str(ctx.exception))
+        self.assertEqual(len(self.appels), 3)
+
+    def test_jamais_de_commande_sur_mise_a_jour(self):
+        self.proteger()
+        for arguments in self.appels:
+            self.assertNotIn("mise-a-jour", " ".join(arguments))
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_un_lien_dans_l_arbre_est_refuse_avant_tout_effet(self):
+        os.symlink(tempfile.gettempdir(), os.path.join(self.racine, "serveur", "lien"))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger()
+        self.assertIn("lien", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_un_fichier_lien_dans_la_racine_est_refuse(self):
+        os.symlink(os.path.join(self.racine, "config.json"), os.path.join(self.racine, "alias.json"))
+        with self.assertRaises(installation.Refus):
+            self.proteger()
+        self.assertEqual(self.appels, [])
+
+    def test_dossier_pdf_sous_formulaire_refuse_avant_tout_effet(self):
+        ecrire_config(self.racine, port=8000, dossier_pdf="formulaire/bilans")
+        with self.assertRaises(installation.Refus):
+            self.proteger()
+        self.assertEqual(self.appels, [])
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "formulaire", "bilans")))
+
+    def test_dossier_pdf_hors_de_la_racine_n_est_pas_touche(self):
+        dehors = os.path.realpath(tempfile.mkdtemp(prefix="bilan-dehors-"))
+        self.addCleanup(shutil.rmtree, dehors, ignore_errors=True)
+        ecrire_config(self.racine, port=8000, dossier_pdf=os.path.join(dehors, "bilans"))
+        self.proteger()
+        self.assertFalse(any(a[0].startswith(dehors) for a in self.appels))
+        self.assertFalse(os.path.exists(os.path.join(dehors, "bilans")))
+
+    def test_serveur_ou_formulaire_absent(self):
+        shutil.rmtree(os.path.join(self.racine, "formulaire"))
+        with self.assertRaises(installation.Refus):
+            self.proteger()
+        self.assertEqual(self.appels, [])
+
+
+class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
+    """8.4 de la feuille de route et §4 : hors Windows, et jamais depuis un dépôt."""
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        ecrire_config(self.racine, port=8000)
+
+    def lancer(self, argv, racine=None):
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+            code = installation.main(argv, racine or self.racine)
+        return code, sortie.getvalue(), erreur.getvalue()
+
+    def interdire_les_effets(self):
+        # Tout appel au système échoue bruyamment : un refus ne lance rien.
+        for nom in ("lancer_icacls", "lire_droits_windows"):
+            patch = unittest.mock.patch.object(
+                installation, nom, side_effect=AssertionError(nom + " appelé"))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_la_liste_des_commandes_a_effet(self):
+        self.assertEqual(set(installation.COMMANDES_A_EFFET), {"proteger-racine", "sonder-depot"})
+        self.assertFalse(set(installation.COMMANDES_A_EFFET)
+                         & set(installation.COMMANDES_EN_LECTURE))
+
+    def test_hors_windows_chaque_commande_a_effet_refuse(self):
+        self.interdire_les_effets()
+        with unittest.mock.patch.object(installation, "est_windows", lambda: False):
+            for commande in installation.COMMANDES_A_EFFET:
+                with self.subTest(commande):
+                    code, sortie, _ = self.lancer([commande])
+                    self.assertEqual(code, 1)
+                    self.assertIn("Windows", sortie)
+                    self.assertEqual(sortie.count("\n"), 1)
+
+    def test_un_depot_git_refuse_meme_sous_windows(self):
+        self.interdire_les_effets()
+        os.mkdir(os.path.join(self.racine, ".git"))
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True):
+            for commande in installation.COMMANDES_A_EFFET:
+                with self.subTest(commande):
+                    code, sortie, _ = self.lancer([commande])
+                    self.assertEqual(code, 1)
+                    self.assertIn("dépôt Git", sortie)
+
+    def test_un_depot_git_en_fichier_refuse_aussi(self):
+        # Un « worktree » ou un sous-module : .git est alors un fichier.
+        with open(os.path.join(self.racine, ".git"), "w") as f:
+            f.write("gitdir: ailleurs")
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True):
+            with self.assertRaises(installation.Refus):
+                installation.refuser_hors_cabinet(self.racine)
+
+    def test_une_racine_sans_git_sous_windows_est_admise(self):
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True):
+            installation.refuser_hors_cabinet(self.racine)
+
+    def test_le_depot_lui_meme_est_refuse(self):
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True):
+            with self.assertRaises(installation.Refus):
+                installation.refuser_hors_cabinet(PROJET)
+
+    def test_chaque_commande_a_effet_appelle_la_garde(self):
+        # Dérivé du code : une commande ajoutée à COMMANDES_A_EFFET dont la fonction
+        # ne passerait pas par la garde ferait rougir ce test.
+        arbre = ast.parse(open(installation.__file__, encoding="utf-8").read())
+        fonctions = {n.name: n for n in arbre.body if isinstance(n, ast.FunctionDef)}
+        for commande in installation.COMMANDES_A_EFFET:
+            nom = commande.replace("-", "_")
+            with self.subTest(commande):
+                self.assertIn(nom, fonctions)
+                appels = {n.func.id for n in ast.walk(fonctions[nom])
+                          if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+                self.assertIn("refuser_hors_cabinet", appels)
+
+    def test_controler_ne_s_execute_que_sous_windows(self):
+        self.interdire_les_effets()
+        with unittest.mock.patch.object(installation, "est_windows", lambda: False):
+            code, sortie, _ = self.lancer(["controler", "--python", "pythonw.exe"])
+        self.assertEqual(code, 1)
+        self.assertIn("Windows", sortie)
+
+    def test_usage(self):
+        for argv in ([], ["inconnue"], ["controler"], ["controler", "--python"],
+                     ["controler", "--autre", "x"], ["proteger-racine", "en-trop"],
+                     ["sonder-depot", "x"], ["sonder-sante"], ["sonder-sante", "--port", "x"],
+                     ["sonder-sante", "--port", "-1"]):
+            with self.subTest(argv=argv):
+                code, sortie, erreur = self.lancer(argv)
+                self.assertEqual(code, 2)
+                self.assertIn("usage", erreur)
+                self.assertEqual(sortie, "")
+
+
+class ProgrammeDeSonde(unittest.TestCase):
+    """`sonder_depot`, rejouée en sandbox : ce que SYSTEM fera, à la place de SYSTEM."""
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        patch = unittest.mock.patch.object(installation, "est_windows", lambda: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_cree_le_dossier_ecrit_puis_efface(self):
+        ecrire_config(self.racine, dossier_pdf="bilans")
+        installation.sonder_depot(self.racine)
+        dossier = os.path.join(self.racine, "bilans")
+        self.assertTrue(os.path.isdir(dossier))
+        self.assertEqual(os.listdir(dossier), [])
+
+    def test_ne_touche_pas_a_un_bilan_existant(self):
+        ecrire_config(self.racine, dossier_pdf="bilans")
+        os.makedirs(os.path.join(self.racine, "bilans"))
+        pdf = os.path.join(self.racine, "bilans", "Bilan_2026-01-01_X.pdf")
+        with open(pdf, "wb") as f:
+            f.write(b"%PDF-1.4\n")
+        installation.sonder_depot(self.racine)
+        self.assertEqual(os.listdir(os.path.join(self.racine, "bilans")),
+                         ["Bilan_2026-01-01_X.pdf"])
+        with open(pdf, "rb") as f:
+            self.assertEqual(f.read(), b"%PDF-1.4\n")
+
+    def test_le_nom_de_la_sonde_est_imprevisible_et_sans_patient(self):
+        ecrire_config(self.racine, dossier_pdf="bilans")
+        noms = []
+        vrai_open = os.open
+
+        def espion(chemin, *a, **k):
+            noms.append(os.path.basename(chemin))
+            return vrai_open(chemin, *a, **k)
+        with unittest.mock.patch.object(os, "open", espion):
+            installation.sonder_depot(self.racine)
+            installation.sonder_depot(self.racine)
+        self.assertEqual(len(noms), 2)
+        self.assertNotEqual(noms[0], noms[1])
+        for nom in noms:
+            self.assertRegex(nom, r"^\.sonde-[0-9a-f]{16}$")
+
+    def test_dossier_impossible_a_ecrire_est_refuse(self):
+        ecrire_config(self.racine, dossier_pdf="bilans")
+        with unittest.mock.patch.object(os, "open", side_effect=PermissionError(13, "Accès refusé")):
+            with self.assertRaises(installation.Refus) as ctx:
+                installation.sonder_depot(self.racine)
+        self.assertIn("SYSTEM", str(ctx.exception))
+
+    def test_dossier_sous_formulaire_refuse_sans_rien_creer(self):
+        ecrire_config(self.racine, dossier_pdf="formulaire/bilans")
+        with self.assertRaises(installation.Refus):
+            installation.sonder_depot(self.racine)
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "formulaire", "bilans")))
+
+
+@unittest.skipIf(cryptography_absente(), "cryptography requis pour fabriquer les certificats")
+class SondeDeSante(unittest.TestCase):
+    """`/sante` jugé avec l'autorité du cabinet seule : un vrai serveur, deux autorités."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dossier, cls.port, cls.processus = demarrer_sandbox_court()
+        # Une AUTRE autorité : un autre bac à sable, qui ne sert à rien d'autre.
+        cls.etranger, _ = preparer_sandbox()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.processus.terminate()
+        try:
+            cls.processus.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            cls.processus.kill()
+            cls.processus.wait()
+        if cls.processus.stdout:
+            cls.processus.stdout.close()
+        shutil.rmtree(cls.dossier, ignore_errors=True)
+        shutil.rmtree(cls.etranger, ignore_errors=True)
+
+    def test_l_autorite_du_cabinet_est_acceptee(self):
+        self.assertEqual(installation.une_sonde_de_sante(self.port, self.dossier), (True, ""))
+        installation.sonder_sante(self.port, self.dossier, delai=5)
+
+    def test_une_autorite_etrangere_est_refusee_en_nommant_la_chaine(self):
+        # M10 : une sonde sans `cafile` (CERT_NONE) accepterait ce serveur.
+        self.assertEqual(installation.une_sonde_de_sante(self.port, self.etranger),
+                         (False, "chaine"))
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.sonder_sante(self.port, self.etranger, delai=5)
+        self.assertIn("autorité", str(ctx.exception))
+        self.assertIn("certificat", str(ctx.exception))
+
+    def test_la_chaine_refusee_ne_fait_pas_attendre(self):
+        pauses = []
+        with self.assertRaises(installation.Refus):
+            installation.sonder_sante(self.port, self.etranger, delai=30, pause=pauses.append)
+        self.assertEqual(pauses, [])
+
+    def test_autorite_absente(self):
+        chemin = os.path.join(self.etranger, "autorite.crt")
+        with open(chemin, "rb") as f:
+            sauvegarde = f.read()
+        os.remove(chemin)
+        try:
+            self.assertEqual(installation.une_sonde_de_sante(self.port, self.etranger),
+                             (False, "autorite"))
+            with self.assertRaises(installation.Refus):
+                installation.sonder_sante(self.port, self.etranger, delai=2)
+        finally:
+            with open(chemin, "wb") as f:
+                f.write(sauvegarde)
+
+    def test_rien_n_ecoute_attend_puis_refuse(self):
+        libre = port_libre()
+        horloge = iter([0, 0.1, 0.7, 1.3, 1.9, 2.5])
+        pauses = []
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.sonder_sante(libre, self.dossier, delai=2, pause=pauses.append,
+                                      horloge=lambda: next(horloge))
+        self.assertIn("ne répond pas", str(ctx.exception))
+        self.assertGreaterEqual(len(pauses), 2)
+
+    def test_un_serveur_qui_demarre_apres_quelques_essais_est_accepte(self):
+        reponses = iter([(False, "silence"), (False, "silence"), (True, "")])
+        installation.sonder_sante(
+            1, self.dossier, delai=30, sonde=lambda p, r: next(reponses),
+            pause=lambda s: None, horloge=lambda: 0)
+
+    def test_un_programme_qui_n_est_pas_un_serveur_tls_n_est_pas_le_notre(self):
+        with socket.create_server(("127.0.0.1", 0)) as muet:
+            port = muet.getsockname()[1]
+            ok, motif = installation.une_sonde_de_sante(port, self.dossier, delai=1)
+        self.assertFalse(ok)
+        self.assertEqual(motif, "silence")
+
+    def test_le_port_du_serveur_de_cette_installation_est_accepte_au_controle(self):
+        # La réinstallation, serveur en marche : le port est tenu, mais par NOUS.
+        self.assertFalse(installation.port_est_libre(self.port))
+        installation.controler_port(self.port, self.dossier)
+
+    def test_le_port_du_serveur_d_un_autre_cabinet_est_refuse_au_controle(self):
+        with self.assertRaises(installation.Refus):
+            installation.controler_port(self.port, self.etranger)
+
+    def test_la_commande(self):
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            self.assertEqual(
+                installation.main(["sonder-sante", "--port", str(self.port)], self.dossier), 0)
+            self.assertEqual(
+                installation.main(["sonder-sante", "--port", str(self.port)], self.etranger), 1)
+        self.assertIn("REFUS", sortie.getvalue())
+
+
+class GardesDuModule(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        with open(installation.__file__, encoding="utf-8") as f:
+            cls.source = f.read()
+        cls.arbre = ast.parse(cls.source)
+
+    def test_bibliotheque_standard_seule(self):
+        autorises = {"http", "json", "os", "re", "secrets", "shutil", "ssl", "stat",
+                     "subprocess", "sys", "tempfile", "time", "ctypes", "serveur"}
+        importes = set()
+        for noeud in ast.walk(self.arbre):
+            if isinstance(noeud, ast.Import):
+                importes |= {a.name.split(".")[0] for a in noeud.names}
+            elif isinstance(noeud, ast.ImportFrom):
+                importes.add((noeud.module or "").split(".")[0])
+        self.assertEqual(importes - autorises, set())
+
+    def test_le_serveur_n_importe_jamais_l_installateur(self):
+        for nom in ("serveur.py", "maj.py", "certificat.py", "licence.py"):
+            texte = open(os.path.join(PROJET, "serveur", nom), encoding="utf-8").read()
+            self.assertNotRegex(texte, r"(?m)^\s*(import|from)\s+installation\b", nom)
+
+    def test_pas_d_assert_qui_s_evaporerait_sous_O(self):
+        self.assertEqual(
+            [n.lineno for n in ast.walk(self.arbre) if isinstance(n, ast.Assert)], [])
+
+    def test_rien_n_est_ecrit_dans_un_journal(self):
+        # Aucune ligne nouvelle dans journal.log ni technique.log : l'installateur
+        # parle à l'écran seulement, et n'emprunte aucune fonction de journal.
+        for noeud in ast.walk(self.arbre):
+            if isinstance(noeud, ast.Attribute) and isinstance(noeud.value, ast.Name) \
+                    and noeud.value.id == "serveur":
+                self.assertFalse(noeud.attr.startswith("journaliser"), noeud.attr)
+                self.assertNotIn(noeud.attr, ("JOURNAL", "TECHNIQUE", "ecrire_journal"))
+
+    def test_aucun_caractere_hors_cp1252(self):
+        # La console Windows écrit en cp1252 : un caractère absent de ce jeu fait
+        # planter l'installateur au moment de dire pourquoi il refuse.
+        for numero, ligne in enumerate(self.source.splitlines(), 1):
+            for caractere in ligne:
+                if caractere.isascii():
+                    continue
+                try:
+                    caractere.encode("cp1252")
+                except UnicodeEncodeError:
+                    self.fail("installation.py:%d contient %r" % (numero, caractere))
+
+    def test_les_refus_tiennent_sur_une_ligne_sans_adresse(self):
+        motifs = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
+        textes = [n.value for n in ast.walk(self.arbre)
+                  if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        for texte in textes:
+            self.assertIsNone(motifs.search(texte), texte)
+        for noeud in ast.walk(self.arbre):
+            if (isinstance(noeud, ast.Raise) and isinstance(noeud.exc, ast.Call)
+                    and getattr(noeud.exc.func, "id", "") == "Refus"):
+                for sous in ast.walk(noeud.exc):
+                    if isinstance(sous, ast.Constant) and isinstance(sous.value, str):
+                        self.assertNotIn("\n", sous.value)
+
+    def test_la_sonde_ne_desactive_jamais_la_verification(self):
+        # Jugé sur l'arbre syntaxique : un commentaire peut nommer ce que le code ne fait pas.
+        noms = {n.attr for n in ast.walk(self.arbre) if isinstance(n, ast.Attribute)}
+        noms |= {n.id for n in ast.walk(self.arbre) if isinstance(n, ast.Name)}
+        for interdit in ("CERT_NONE", "_create_unverified_context", "HTTPConnection",
+                         "_create_stdlib_context"):
+            self.assertNotIn(interdit, noms)
+        for n in ast.walk(self.arbre):
+            if isinstance(n, ast.Assign) and any(
+                    isinstance(c, ast.Attribute) and c.attr == "check_hostname"
+                    for c in n.targets):
+                self.assertTrue(isinstance(n.value, ast.Constant) and n.value.value is True)
+        appels = [n for n in ast.walk(self.arbre) if isinstance(n, ast.Call)
+                  and getattr(n.func, "attr", "") == "create_default_context"]
+        self.assertEqual(len(appels), 1)
+        self.assertEqual([k.arg for k in appels[0].keywords], ["cafile"])
+
+    def test_les_comptes_se_donnent_en_sid(self):
+        for nom in ("Administrators", "Administrateurs", "SYSTEM", "Utilisateurs"):
+            self.assertNotIn('"%s' % nom, self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()

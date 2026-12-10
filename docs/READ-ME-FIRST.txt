@@ -7,6 +7,14 @@ to the practice and the reference for installation.
 This folder contains everything needed. Nothing to install but
 Python 3 (python.org), plus one library for the certificates only.
 
+Python must be installed FOR ALL USERS: in the installer, choose
+"Customize installation", then tick "Install Python for all
+users" (it then lives under C:\Program Files). The server runs as
+the Windows SYSTEM account: a Python installed for the current
+user only lives in that user's profile, where any program in
+their session can modify it. The automatic-start installer
+(step 9) refuses it, with a message saying what to do.
+
 
 FIRST INSTALLATION — in this order
 ----------------------------------
@@ -52,15 +60,30 @@ FIRST INSTALLATION — in this order
    The displayed address must begin with https.
 
 9. Install the automatic start, so the server never has to be
-   launched by hand. Right-click the file, "Run with
-   PowerShell", as administrator:
+   launched by hand. Open a PowerShell console AS ADMINISTRATOR
+   (Start menu, type PowerShell, then "Run as administrator"),
+   go to the folder and run:
 
-       installer-demarrage.ps1
+       cd C:\BilanPosturo
+       .\installer-demarrage.ps1
+
+   The script first checks the permissions on what the server
+   will run, then sets them itself on the application folder. If
+   Python is not installed for all users it refuses: reinstall
+   Python as described above, or give the path of an installation
+   that is:
+
+       .\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"
 
    The server then starts with the PC, even with nobody logged
    in, and restarts itself if it stops. The script also opens
    the firewall port and prints the address to use on the
    tablet.
+
+   After this step, the commands that write into the application
+   folder (demarrer-serveur.bat, python serveur/serveur.py
+   --config) are run in an administrator console: the folder is
+   no longer writable by an ordinary account.
 
 
 EVERY MORNING

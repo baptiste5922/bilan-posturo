@@ -17,13 +17,22 @@ Deux classes :
 - `ExecutionReelleSousWindows` lance un vrai `powershell.exe`, à sec
   (`-Verifier`), dans un dossier factice. Elle ne tourne que sous Windows.
 
+Depuis C3-T3b, `InstallationSousWindows` installe pour de bon (tâches SYSTEM, règle
+de pare-feu) dans un bac à sable : seulement sur un lanceur jetable, signalé par la
+variable `BILAN_CI_WINDOWS_JETABLE=1`. Toutes les exécutions réelles passent
+`-Python` vers une copie de Python aux droits posés par le test : le Python du
+lanceur (sous `C:\\hostedtoolcache`) hérite de `C:\\`, où les utilisateurs
+authentifiés modifient, et l'installateur le refuse à raison.
+
     python3 -m unittest tests.test_scripts_installation
 """
 
 import io
 import os
 import re
+import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -34,6 +43,14 @@ import zipfile
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "serveur"))
+sys.path.insert(0, str(RACINE / "tests"))
+
+import installation  # noqa: E402
+import serveur  # noqa: E402
+from test_integration import (  # noqa: E402
+    MODULES_VOISINS, cryptography_absente, port_libre, preparer_sandbox)
+
 SCRIPT_INSTALLATION = RACINE / "installer-demarrage.ps1"
 
 OUTILS_DISPONIBLES = all(
@@ -103,6 +120,12 @@ def affectations_racine(texte):
     il n'est pas précédé de `$`. Les formes à portée ou à accolades en ont une
     autre devant (`:`, `{`) ; les lectures `$racine` restent libres.
     """
+    # Les noms de commande d'installation.py, LUS dans le module, peuvent porter le mot
+    # « racine » (`proteger-racine`) : ce jeton exact, isolé par des blancs, n'est pas
+    # une affectation. Rien d'autre n'est toléré.
+    for commande in installation.COMMANDES_A_EFFET + installation.COMMANDES_EN_LECTURE:
+        if "racine" in commande:
+            texte = re.sub(r"(?<=\s)" + re.escape(commande) + r"(?=\s|$)", "", texte)
     for m in re.finditer(r"(?<!\$)racine", texte, re.IGNORECASE):
         ligne = texte[texte.rfind("\n", 0, m.start()) + 1:].split("\n")[0]
         raise FormeNonReconnue(
@@ -148,9 +171,15 @@ def evaluer_racine(expression, dossier_script, chemin_script):
 # `New-NetFirewall*` (et `New-Item`) crée quelque chose. La liste est un motif
 # sur les verbes, pas une énumération de commandes : une commande ajoutée un
 # jour au script est couverte sans toucher au test.
+# Depuis C3-T3b, la pose des droits et la sonde en sont aussi : un appel à icacls, ou à
+# installation.py avec une commande à effet. Les commandes sont LUES dans le module
+# (COMMANDES_A_EFFET), jamais recopiées : une commande ajoutée un jour y est couverte.
 EFFETS_DE_BORD = re.compile(
     r"\b(?:(?:Register|Unregister|Set|Start|Stop|Restart|Remove|Add|Enable"
-    r"|Disable|Invoke|Clear|Copy|Move|Rename)-\w+|New-NetFirewall\w*|New-Item)\b",
+    r"|Disable|Invoke|Clear|Copy|Move|Rename)-\w+|New-NetFirewall\w*|New-Item"
+    r"|icacls(?:\.exe)?|"
+    + "|".join(re.escape(c) for c in installation.COMMANDES_A_EFFET)
+    + r")(?![\w-])",
     re.IGNORECASE)
 
 
@@ -557,6 +586,11 @@ def _bloc_accolades(texte, debut):
     raise ValueError("accolade non refermée")
 
 
+# L'appel du contrôle préalable, seul processus admis avant la sortie de -Verifier.
+APPEL_DU_CONTROLE = (r"^[ \t]*&\s+\$pythonConsole\s+-B\s+\$installation\s+controler"
+                     r"\s+--python\s+\$python[ \t]*$")
+
+
 def defauts_de_l_installateur(texte):
     """Les défauts de la seconde tâche dans `installer-demarrage.ps1` ; liste vide
     si tout va bien. Fonction de module : un test la met en échec sur des textes
@@ -572,7 +606,10 @@ def defauts_de_l_installateur(texte):
     fin_verifier = sortie.start() + len(_bloc_accolades(texte, sortie.start())) + 2
     avant, apres = texte[:fin_verifier], texte[fin_verifier:]
 
-    # Avant la sortie de -Verifier : de simples tests de présence, aucun processus.
+    # Avant la sortie de -Verifier : de simples tests de présence, aucun processus,
+    # à UNE exception depuis C3-T3b : le contrôle des droits, en lecture seule, que
+    # `defauts_des_droits` juge de près (sa forme exacte, son refus, son rang).
+    avant = re.sub(APPEL_DU_CONTROLE, "", avant, flags=re.MULTILINE)
     for motif in (r"Start-Process", r"Start-Job", r"Invoke-\w+", r"&\s*[\$\"']",
                   r"\bpython(?:w)?\.exe\s+[\"'$]", r"ConvertFrom-Json\s*.*mise_a_jour"):
         if re.search(motif, avant, re.IGNORECASE):
@@ -585,8 +622,9 @@ def defauts_de_l_installateur(texte):
     if not re.search(r'^\$maj\s*=\s*Join-Path \$racine "serveur\\maj\.py"\s*$', texte,
                      re.MULTILINE):
         defauts.append("$maj n'est pas joint à $racine")
-    if len(re.findall(r"Register-ScheduledTask", apres)) != 2:
-        defauts.append("deux Register-ScheduledTask attendus après -Verifier")
+    if len(re.findall(r"Register-ScheduledTask", apres)) != 3:
+        defauts.append("trois Register-ScheduledTask attendus après -Verifier "
+                       "(sonde, serveur, mise à jour)")
     if len(re.findall(r"Register-ScheduledTask", avant)) != 0:
         defauts.append("un enregistrement de tâche avant la sortie de -Verifier")
     if len(re.findall(r"Start-Process", apres)) != 1:
@@ -676,6 +714,15 @@ def defauts_du_desinstallateur(texte):
             defauts.append("le refus doit précéder le retrait")
     if "Stop-ScheduledTask -TaskName $NOM_TACHE_MAJ" in texte:
         defauts.append("la tâche de mise à jour ne s'arrête jamais de force")
+    # C3-T3b : la sonde jetable de l'installateur, si une interruption en a laissé une.
+    sonde = texte.find("Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE")
+    repos = texte.find("Aucun demarrage automatique installe")
+    if sonde < 0:
+        defauts.append("la sonde orpheline n'est pas retirée")
+    elif repos >= 0 and sonde > repos:
+        defauts.append("la sonde orpheline doit être retirée avant la sortie « aucun démarrage »")
+    if not re.search(r'^\$NOM_TACHE_SONDE\s*=\s*"BilanPosturo-Sonde"\s*$', texte, re.MULTILINE):
+        defauts.append("$NOM_TACHE_SONDE absent ou différent")
     if not re.search(r'^\$NOM_TACHE_MAJ\s*=\s*"%s"\s*$' % NOM_TACHE_MAJ, texte, re.MULTILINE):
         defauts.append("$NOM_TACHE_MAJ absent ou différent")
     return defauts
@@ -695,7 +742,7 @@ class SecondeTache(unittest.TestCase):
     def test_la_garde_d_ordre_passe_et_voit_les_effets_apres_la_sortie(self):
         self.assertEqual(verifier_ordre_des_effets(self.installateur), [])
         apres = self.installateur[self.installateur.index("exit 0"):]
-        self.assertEqual(len(re.findall(r"Register-ScheduledTask", apres)), 2)
+        self.assertEqual(len(re.findall(r"Register-ScheduledTask", apres)), 3)
         self.assertIsNotNone(re.search(r"Start-Process", apres))
         self.assertNotIn("Start-Process", self.installateur[:self.installateur.index("exit 0")])
 
@@ -785,10 +832,11 @@ class SecondeTache(unittest.TestCase):
 
 SCRIPT_SERVEUR = RACINE / "serveur" / "serveur.py"
 FICHIER_DEROGATION = "derogation-chiffrement.txt"
-# Le script d'exécution réelle s'arrête ici : tout ce qui suit pose la tâche
-# planifiée, le pare-feu, démarre le serveur — des effets qu'un test ne doit pas
-# produire sur la machine qui le joue.
-BORNE_DES_EFFETS = "# --- La tache"
+# Le script d'exécution réelle s'arrête ici : tout ce qui suit pose les droits, les
+# tâches planifiées, le pare-feu, démarre le serveur — des effets qu'un test ne doit
+# pas produire sur la machine qui le joue. Depuis C3-T3b la première section à effet
+# est celle des droits, qui précède « La tache ».
+BORNE_DES_EFFETS = "# --- Les droits de ce que SYSTEM execute"
 
 
 def defaut_dossier_pdf_du_serveur():
@@ -821,7 +869,8 @@ def defauts_du_chiffrement(texte):
     avant = code[:debut.start()]
 
     if not re.search(r"param\(\s*\[switch\]\$Verifier\s*,\s*"
-                     r"\[string\]\$DerogationChiffrement\s*\)", code):
+                     r"\[string\]\$DerogationChiffrement\s*,\s*\[string\]\$Python\s*\)",
+                     code):
         defauts.append("le paramètre -DerogationChiffrement n'est pas déclaré")
     # Le défaut est celui du serveur ; il vit AVANT -Verifier, qui l'affiche.
     defaut = re.search(r'^\$dossierPdf\s*=\s*"([^"]+)"\s*$', avant, re.MULTILINE)
@@ -964,8 +1013,8 @@ class ChiffrementDuVolume(unittest.TestCase):
         t = self.installateur
         cas = {
             "paramètre retiré": self.muter(
-                t, "param([switch]$Verifier, [string]$DerogationChiffrement)",
-                "param([switch]$Verifier)"),
+                t, "param([switch]$Verifier, [string]$DerogationChiffrement, [string]$Python)",
+                "param([switch]$Verifier, [string]$Python)"),
             "défaut du dossier faux": self.muter(
                 t, '$dossierPdf = "bilans"', '$dossierPdf = "pdf"'),
             "config non lue": self.muter(
@@ -1030,6 +1079,309 @@ class ChiffrementDuVolume(unittest.TestCase):
             self.assertIn(mot, recette)
         readme = (RACINE / "README.md").read_text(encoding="utf-8")
         self.assertIn("docs/recette-installation.md", readme)
+
+
+# ---------------------------------------------------------------------------
+# C3-T3b : les droits de ce que SYSTEM exécute, jugés par lecture du script.
+# ---------------------------------------------------------------------------
+
+def defauts_des_droits(texte):
+    """Les défauts, dans `installer-demarrage.ps1`, de l'enchaînement
+    contrôle → droits → sonde → tâche → `/sante` ; liste vide si tout va bien.
+    Fonction de module : un test la met en échec sur des textes fabriqués (une garde
+    jamais mise en échec ne garde rien). Les noms des commandes sont LUS dans
+    `serveur/installation.py`, jamais recopiés."""
+    defauts = []
+    code = _retirer_commentaires(texte)
+    debut = re.search(r"^[ \t]*if\s*\(\s*\$Verifier\s*\)\s*\{", code,
+                      re.IGNORECASE | re.MULTILINE)
+    if debut is None:
+        return ["bloc -Verifier introuvable"]
+    fin_verifier = debut.start() + len(_bloc_accolades(code, debut.start())) + 2
+    avant, apres = code[:debut.start()], code[fin_verifier:]
+
+    for commande in ("controler", "sonder-sante"):
+        if commande not in installation.COMMANDES_EN_LECTURE:
+            defauts.append("« %s » n'est plus une commande en lecture seule du module" % commande)
+    if "sonder-depot" not in installation.COMMANDES_A_EFFET \
+            or "proteger-racine" not in installation.COMMANDES_A_EFFET:
+        defauts.append("les commandes à effet du module ont changé de nom")
+
+    if not re.search(r"param\(\s*\[switch\]\$Verifier\s*,\s*\[string\]\$DerogationChiffrement"
+                     r"\s*,\s*\[string\]\$Python\s*\)", code):
+        defauts.append("le paramètre -Python n'est pas déclaré")
+    if not re.search(r"if\s*\(\s*\$Python\s*\)\s*\{\s*\$python\s*=\s*\$Python\s*\}\s*else\s*\{"
+                     r"\s*\$python\s*=\s*\(Get-Command pythonw\.exe", code):
+        defauts.append("-Python ne remplace pas la recherche de pythonw.exe dans le PATH")
+    if "icacls" in code.lower():
+        defauts.append("le script ne pose aucun droit lui-même : icacls vit dans installation.py")
+
+    # Le contrôle : AVANT -Verifier, lecture seule, son refus arrête le script.
+    controle = re.search(APPEL_DU_CONTROLE, avant, re.MULTILINE)
+    if controle is None:
+        defauts.append("le contrôle préalable (controler --python) n'est pas lancé avant -Verifier")
+    else:
+        suite = avant[controle.end():controle.end() + 400]
+        if not re.match(r"\s*if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{[^}]*\bthrow\b", suite):
+            defauts.append("un refus du contrôle préalable n'arrête pas le script (throw)")
+    for commande in installation.COMMANDES_A_EFFET:
+        if commande in avant:
+            defauts.append("« %s » est appelée avant la sortie de -Verifier" % commande)
+
+    # Les droits : après la décision sur le chiffrement et sa consignation, avant
+    # TOUTE tâche (la première, celle de la sonde, comprise).
+    droits = re.search(r"^[ \t]*&\s+\$pythonConsole\s+-B\s+\$installation\s+proteger-racine"
+                       r"[ \t]*$", apres, re.MULTILINE)
+    premiere_tache = apres.find("Register-ScheduledTask")
+    decision = re.search(r"^if\s*\(\s*\$refus\s*\)\s*\{", apres, re.MULTILINE)
+    consigne = apres.find("Add-Content")
+    if droits is None:
+        defauts.append("la pose des droits (proteger-racine) n'est pas lancée après -Verifier")
+    else:
+        if premiere_tache < 0 or droits.start() > premiere_tache:
+            defauts.append("les droits doivent être posés avant toute tâche planifiée")
+        if decision is None or droits.start() < decision.start() or droits.start() < consigne:
+            defauts.append("les droits doivent venir après la décision sur le chiffrement")
+        if not re.match(r"\s*if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{[^}]*\bthrow\b",
+                        apres[droits.end():droits.end() + 400]):
+            defauts.append("un refus de la pose des droits n'arrête pas le script (throw)")
+
+    # La sonde : tâche jetable, retirée dans un `finally`, verdict lu et obéi.
+    enregistrement = apres.find("Register-ScheduledTask -TaskName $NOM_TACHE_SONDE")
+    essai = re.search(r"\btry\s*\{", apres)
+    if enregistrement < 0 or essai is None:
+        defauts.append("la tâche de sonde n'est pas enregistrée dans un try")
+    else:
+        corps_try = _bloc_accolades(apres, essai.start())
+        reste = apres[apres.index("{", essai.start()) + len(corps_try) + 2:]
+        final = re.match(r"\s*finally\s*\{", reste)
+        if "Register-ScheduledTask -TaskName $NOM_TACHE_SONDE" not in corps_try \
+                or "Start-ScheduledTask -TaskName $NOM_TACHE_SONDE" not in corps_try:
+            defauts.append("la sonde n'est ni enregistrée ni démarrée dans le try")
+        if final is None:
+            defauts.append("la sonde n'est pas retirée dans un finally")
+        elif "Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE" not in _bloc_accolades(
+                reste, 0):
+            defauts.append("le finally ne retire pas la sonde")
+        if droits is not None and essai.start() < droits.start():
+            defauts.append("la sonde ne doit s'exécuter qu'une fois les droits posés")
+        # Une sonde orpheline d'une interruption brutale est retirée avant d'enregistrer
+        # la nouvelle.
+        if "Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE" not in apres[:essai.start()]:
+            defauts.append("une sonde orpheline n'est pas retirée au début de l'installation")
+        if not re.search(r"-Execute\s+\$pythonConsole", corps_try) \
+                or "sonder-depot" not in corps_try or "$installation" not in corps_try:
+            defauts.append("la sonde n'exécute pas « installation.py sonder-depot » par python.exe")
+        if "-Principal $principal" not in corps_try:
+            defauts.append("la sonde ne s'exécute pas sous SYSTEM ($principal)")
+        if "-Trigger" in corps_try:
+            defauts.append("la sonde n'a aucune raison d'avoir un déclencheur")
+        apres_final = reste[reste.find("{", final.end() - 1) if final else 0:]
+        verdict_absent = re.search(r"if\s*\(\s*\$null\s+-eq\s+\$resultatSonde\s*\)\s*\{[^}]*\bthrow\b",
+                                   apres_final)
+        verdict_refus = re.search(r"if\s*\(\s*\$resultatSonde\s+-ne\s+0\s*\)\s*\{[^}]*\bthrow\b",
+                                  apres_final)
+        if verdict_absent is None:
+            defauts.append("l'absence de verdict de la sonde n'arrête pas le script")
+        if verdict_refus is None:
+            defauts.append("le verdict de la sonde (code ≠ 0) n'arrête pas le script")
+        for verdict in (verdict_absent, verdict_refus):
+            if verdict is not None:
+                tache = apres.find("Register-ScheduledTask -TaskName $NOM_TACHE ")
+                position = apres.find(verdict.group(0))
+                if tache < 0 or position > tache:
+                    defauts.append("le verdict de la sonde doit précéder la tâche du serveur")
+
+    # La tâche du serveur déjà en marche n'est arrêtée qu'une fois tout accepté.
+    arret = apres.find("Stop-ScheduledTask -TaskName $NOM_TACHE")
+    tache = apres.find("Register-ScheduledTask -TaskName $NOM_TACHE ")
+    if arret < 0:
+        defauts.append("une tâche du serveur en marche n'est pas arrêtée avant la réinstallation")
+    elif enregistrement >= 0 and arret < apres.find("$resultatSonde -ne 0"):
+        defauts.append("la tâche existante est arrêtée avant l'acceptation de la sonde")
+    elif tache >= 0 and arret > tache:
+        defauts.append("la tâche existante doit être arrêtée avant d'être remplacée")
+
+    # La fin : /sante, jugé avec la chaîne du cabinet, remplace « le port écoute ».
+    dernier_demarrage = apres.rfind("Start-ScheduledTask -TaskName $NOM_TACHE\n")
+    fin = apres[dernier_demarrage:] if dernier_demarrage >= 0 else ""
+    sante = re.search(r"^[ \t]*&\s+\$pythonConsole\s+-B\s+\$installation\s+sonder-sante\s+"
+                      r"--port\s+\$port[ \t]*$", fin, re.MULTILINE)
+    if dernier_demarrage < 0 or sante is None:
+        defauts.append("le script ne finit pas par installation.py sonder-sante --port $port")
+    else:
+        refus = re.match(r"\s*if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{(.*?)\n\}", fin[sante.end():],
+                         re.DOTALL)
+        if refus is None or "exit 1" not in refus.group(1):
+            defauts.append("un /sante refusé ne fait pas sortir en code 1")
+        elif "journal.log" not in refus.group(1) or "technique.log" not in refus.group(1):
+            defauts.append("le message d'un /sante refusé ne dit pas où lire")
+    if re.search(r"Get-NetTCPConnection[^\n]*Listen", fin):
+        defauts.append("le verdict « le port écoute » n'a pas été remplacé par /sante")
+
+    if not re.search(r'^\$NOM_TACHE_SONDE\s*=\s*"BilanPosturo-Sonde"\s*$', code, re.MULTILINE):
+        defauts.append("$NOM_TACHE_SONDE absent ou différent")
+    return defauts
+
+
+class DroitsDeLInstallateur(unittest.TestCase):
+    """C3-T3b, sans PowerShell : l'enchaînement, et la garde qui le juge mise en échec."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.installateur = _lire_script(SCRIPT_INSTALLATION).replace("\r\n", "\n")
+
+    def muter(self, texte, ancien, nouveau, fois=1):
+        self.assertEqual(texte.count(ancien), fois, ancien)
+        return texte.replace(ancien, nouveau)
+
+    def test_le_script_est_conforme(self):
+        self.assertEqual(defauts_des_droits(self.installateur), [])
+        self.assertEqual(verifier_ordre_des_effets(self.installateur), [])
+        self.assertEqual(defauts_de_l_installateur(self.installateur), [])
+        self.assertEqual(defauts_du_chiffrement(self.installateur), [])
+
+    def test_le_motif_des_effets_reconnait_les_droits_et_la_sonde(self):
+        for texte in ("icacls x /reset", "& $p -B $i proteger-racine", "icacls.exe y",
+                      "& $p -B $i sonder-depot"):
+            with self.subTest(texte):
+                self.assertTrue(EFFETS_DE_BORD.search(texte), texte)
+        # Les commandes en lecture seule ne sont pas des effets.
+        for texte in ("& $p -B $i controler --python $x", "& $p -B $i sonder-sante --port 1"):
+            with self.subTest(texte):
+                self.assertIsNone(EFFETS_DE_BORD.search(texte), texte)
+
+    def test_une_commande_a_effet_ajoutee_au_module_est_couverte(self):
+        with unittest.mock.patch.object(installation, "COMMANDES_A_EFFET",
+                                        installation.COMMANDES_A_EFFET + ("nettoyer-tout",)):
+            motif = re.compile(
+                r"\b(?:" + "|".join(re.escape(c) for c in installation.COMMANDES_A_EFFET)
+                + r")(?![\w-])")
+            self.assertTrue(motif.search("& $p -B $i nettoyer-tout"))
+        # Et le motif du test, construit à l'import, lit bien la liste du module.
+        for commande in installation.COMMANDES_A_EFFET:
+            self.assertTrue(EFFETS_DE_BORD.search(commande), commande)
+
+    def test_la_pose_des_droits_avant_la_sortie_de_verifier_rougit_la_garde_d_ordre(self):
+        # M11 : l'appel déplacé avant le bloc -Verifier.
+        t = self.installateur
+        appel = "& $pythonConsole -B $installation proteger-racine\n"
+        texte = self.muter(t, appel, "").replace(
+            "if ($Verifier) {", appel + "if ($Verifier) {", 1)
+        self.assertTrue(verifier_ordre_des_effets(texte))
+        self.assertTrue(defauts_des_droits(texte))
+        self.assertTrue(defauts_de_l_installateur(texte))
+
+    def test_la_garde_des_droits_mord(self):
+        t = self.installateur
+        controle = "& $pythonConsole -B $installation controler --python $python\n"
+        droits = "& $pythonConsole -B $installation proteger-racine\n"
+        cas = {
+            "contrôle retiré": self.muter(t, controle, ""),
+            "contrôle après -Verifier": self.muter(t, controle, "").replace(
+                "# --- Decision sur le chiffrement", controle + "# --- Decision sur le chiffrement", 1),
+            "contrôle sans arrêt": self.muter(
+                t, "Controles prealables refuses (motif ci-dessus). Rien n'a ete installe, la tache existante n'a pas ete touchee.",
+                "x").replace('throw "x"', 'Write-Host "x"'),
+            "droits non posés": self.muter(t, droits, ""),
+            "droits sans arrêt": self.muter(
+                t, 'throw "Les droits du dossier de l\'application n\'ont pas pu etre poses',
+                'Write-Host "Les droits du dossier de l\'application n\'ont pas pu etre poses'),
+            "droits après la tâche": self.muter(t, droits, "").replace(
+                "$action = New-ScheduledTaskAction -Execute $python", droits +
+                "$action = New-ScheduledTaskAction -Execute $python", 1),
+            "droits avant la décision": self.muter(t, droits, "").replace(
+                "if ($refus) {\n    throw", droits + "if ($refus) {\n    throw", 1),
+            "sonde non retirée dans un finally": self.muter(
+                t, "} finally {\n    Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false -ErrorAction SilentlyContinue\n}",
+                "} finally {\n    Write-Host 'fin'\n}"),
+            "sonde sans finally": self.muter(t, "} finally {", "}\nif ($true) {"),
+            "sonde orpheline non retirée": self.muter(
+                t, "Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false -ErrorAction SilentlyContinue\n$resultatSonde = $null",
+                "$resultatSonde = $null"),
+            "verdict de la sonde ignoré": self.muter(
+                t, "if ($resultatSonde -ne 0) {\n    throw", "if ($resultatSonde -ne 0) {\n    Write-Warning"),
+            "code de la sonde non testé": self.muter(
+                t, "if ($resultatSonde -ne 0) {", "if ($false) {"),
+            "absence de verdict acceptée": self.muter(
+                t, "if ($null -eq $resultatSonde) {\n    throw", "if ($null -eq $resultatSonde) {\n    Write-Warning"),
+            "sonde avec déclencheur": self.muter(
+                t, "-Principal $principal -Settings $reglagesSonde", "-Trigger $declencheur -Principal $principal -Settings $reglagesSonde"),
+            "sonde sans SYSTEM": self.muter(
+                t, "-Principal $principal -Settings $reglagesSonde", "-Settings $reglagesSonde"),
+            "sonde par pythonw": self.muter(
+                t, "New-ScheduledTaskAction -Execute $pythonConsole `\n        -Argument ('-B \"' + $installation + '\" sonder-depot')",
+                "New-ScheduledTaskAction -Execute $python `\n        -Argument ('-B \"' + $installation + '\" sonder-depot')"),
+            "tâche existante non arrêtée": self.muter(
+                t, "    Stop-ScheduledTask -TaskName $NOM_TACHE\n", "    Write-Host 'arret'\n"),
+            "/sante remplacé par l'écoute du port": self.muter(
+                t, "& $pythonConsole -B $installation sonder-sante --port $port\nif ($LASTEXITCODE -ne 0) {",
+                "$ecoute = Get-NetTCPConnection -State Listen -LocalPort $port\nif (-not $ecoute) {"),
+            "/sante refusé sans code de sortie": self.muter(
+                t, "journal.log et technique.log, ou lancer demarrer-serveur.bat (console administrateur) pour afficher l'erreur.\"\n    exit 1",
+                "journal.log et technique.log, ou lancer demarrer-serveur.bat (console administrateur) pour afficher l'erreur.\"\n    exit 0"),
+            "/sante refusé sans dire où lire": self.muter(
+                t, "Voir journal.log et technique.log", "Voir la documentation"),
+            "paramètre -Python retiré": self.muter(
+                t, "param([switch]$Verifier, [string]$DerogationChiffrement, [string]$Python)",
+                "param([switch]$Verifier, [string]$DerogationChiffrement)"),
+            "-Python ignoré": self.muter(t, "    $python = $Python\n", "    $python = $null\n"),
+            "icacls appelé par le script": t + "\nicacls $racine /reset\n",
+            "nom de la sonde changé": self.muter(
+                t, '$NOM_TACHE_SONDE = "BilanPosturo-Sonde"', '$NOM_TACHE_SONDE = "BilanPosturo-Essai"'),
+        }
+        for nom, texte in cas.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_des_droits(texte), nom)
+
+    def test_le_desinstallateur_retire_la_sonde(self):
+        texte = _lire_script(SCRIPT_DESINSTALLATION).replace("\r\n", "\n")
+        self.assertEqual(defauts_du_desinstallateur(texte), [])
+        for nom, mutation in {
+            "sonde non retirée": texte.replace(
+                "Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE", "Write-Host x"),
+            "nom différent": texte.replace(
+                '$NOM_TACHE_SONDE = "BilanPosturo-Sonde"', '$NOM_TACHE_SONDE = "BilanPosturo-Essai"'),
+            "retrait après la sortie de repos": texte.replace(
+                "Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE", "Write-Host x", 1)
+            + "\nUnregister-ScheduledTask -TaskName $NOM_TACHE_SONDE\n",
+        }.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_du_desinstallateur(mutation), nom)
+
+    def test_le_nom_de_la_sonde_est_le_meme_aux_deux_endroits(self):
+        motif = r'^\$NOM_TACHE_SONDE\s*=\s*"([^"]+)"\s*$'
+        a = re.search(motif, self.installateur, re.MULTILINE)
+        b = re.search(motif, _lire_script(SCRIPT_DESINSTALLATION), re.MULTILINE)
+        self.assertTrue(a and b)
+        self.assertEqual(a.group(1), b.group(1))
+        # Et le motif du retrait d'une tâche du cabinet ne confond pas la sonde avec les autres.
+        self.assertTrue(a.group(1).startswith("BilanPosturo-"))
+
+    def test_l_en_tete_ne_conseille_plus_le_clic_droit(self):
+        for chemin in (SCRIPT_INSTALLATION, RACINE / "docs" / "LISEZMOI.txt"):
+            self.assertEqual(
+                len(re.findall("clic droit", _lire_script(chemin), re.IGNORECASE)), 0, chemin.name)
+        self.assertEqual(
+            len(re.findall("right-click", (RACINE / "docs" / "READ-ME-FIRST.txt").read_text(
+                encoding="utf-8"), re.IGNORECASE)), 0)
+        self.assertGreaterEqual(
+            (RACINE / "docs" / "LISEZMOI.txt").read_text(encoding="utf-8").count(
+                "pour tous les utilisateurs"), 1)
+        self.assertGreaterEqual(
+            len(re.findall("for all users", (RACINE / "docs" / "READ-ME-FIRST.txt").read_text(
+                encoding="utf-8"), re.IGNORECASE)), 1)
+
+    def test_le_cas_racine_n_est_pas_confondu_avec_la_commande(self):
+        # `proteger-racine` contient « racine » sans `$` devant : l'évaluateur de racine
+        # le refuserait comme une affectation déguisée. Il ne tolère que ce jeton exact.
+        texte = _retirer_commentaires(self.installateur)
+        self.assertEqual(affectations_racine(texte), _affectations(texte, "racine"))
+        for ligne in ("$script:racine = $PSScriptRoot", "Set-Variable -Name racine -Value 1",
+                      "$racine = $PSScriptRoot\n& $p proteger-racine\nGet-Item . -OutVariable racine"):
+            with self.subTest(ligne):
+                with self.assertRaises(FormeNonReconnue):
+                    affectations_racine("$racine = $PSScriptRoot\n" + ligne)
 
 
 # ---------------------------------------------------------------------------
@@ -1112,12 +1464,78 @@ class LanceurPowershell(unittest.TestCase):
         self.assertRegex(tampon.getvalue(), r"DUREE_POWERSHELL essai-duree : \d+\.\d s")
 
 
+# ---------------------------------------------------------------------------
+# Un Python aux droits posés pour les tests (C3-T3b, étape 7).
+#
+# Le Python du lanceur CI vit sous C:\hostedtoolcache, qui hérite de C:\ : les
+# utilisateurs authentifiés y MODIFIENT (relevé : exécution 48545186712). L'installateur
+# le refuse à raison, et les exécutions réelles échoueraient toutes. On en fabrique donc
+# une copie, une fois par module : sys.base_prefix sans site-packages, Scripts, Doc,
+# include, libs ni tcl, déposée SOUS C:\ (pas sous %TEMP% : le profil du lanceur donne
+# le contrôle total à son compte, qui pourrait déplacer le dossier), propriétaire
+# Administrateurs, héritage coupé, SY et BA contrôle total, BU lecture et exécution.
+# ---------------------------------------------------------------------------
+
+SID_BA, SID_SY, SID_BU = "*S-1-5-32-544", "*S-1-5-18", "*S-1-5-32-545"
+_PYTHON_PROTEGE = []
+
+
+def icacls_ou_echec(*arguments):
+    resultat = subprocess.run(
+        [serveur.chemin_systeme32("icacls.exe")] + list(arguments),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        timeout=300)
+    if resultat.returncode != 0:
+        raise AssertionError("icacls %s : code %d\n%s" % (
+            " ".join(arguments), resultat.returncode,
+            resultat.stdout.decode("utf-8", "replace")))
+
+
+def proteger_comme_l_installateur(dossier):
+    """Les droits que l'installateur exige d'un Python (et pose sur sa racine)."""
+    icacls_ou_echec(dossier, "/inheritance:r", "/grant:r", SID_SY + ":(OI)(CI)F",
+                    SID_BA + ":(OI)(CI)F", SID_BU + ":(OI)(CI)RX")
+    icacls_ou_echec(dossier, "/setowner", SID_BA, "/T", "/C", "/Q")
+
+
+def python_protege():
+    """Le chemin du `pythonw.exe` de la copie protégée (créée au premier appel,
+    effacée à la fin du module)."""
+    if _PYTHON_PROTEGE:
+        return _PYTHON_PROTEGE[0]
+    lecteur = os.environ.get("SystemDrive", "C:") + "\\"
+    dossier = os.path.join(lecteur, "bilan-python-test-" + secrets.token_hex(4))
+    unittest.addModuleCleanup(shutil.rmtree, dossier, ignore_errors=True)
+    shutil.copytree(sys.base_prefix, dossier, ignore=shutil.ignore_patterns(
+        "site-packages", "Scripts", "Doc", "include", "libs", "tcl", "Tools",
+        "__pycache__", "test", "tests", "idlelib", "turtledemo", "ensurepip"))
+    proteger_comme_l_installateur(dossier)
+    _PYTHON_PROTEGE.append(os.path.join(dossier, "pythonw.exe"))
+    return _PYTHON_PROTEGE[0]
+
+
+def poser_le_serveur_reel(dossier, port):
+    """Un faux dossier d'application dont `serveur\\` porte le VRAI serveur.py,
+    installation.py et leurs modules voisins : depuis C3-T3b le contrôle préalable les
+    importe, et un serveur.py vide ne suffit plus. Rien n'est lancé."""
+    cible = os.path.join(dossier, "serveur")
+    os.makedirs(cible, exist_ok=True)
+    for nom in ("serveur.py", "installation.py") + tuple(
+            os.path.basename(m) for m in MODULES_VOISINS):
+        shutil.copy(str(RACINE / "serveur" / nom), os.path.join(cible, nom))
+    import json
+    with open(os.path.join(dossier, "config.json"), "w") as f:
+        json.dump({"port": port}, f)
+
+
 @unittest.skipUnless(os.name == "nt", "exécution de powershell.exe : Windows seulement")
 class ExecutionReelleSousWindows(unittest.TestCase):
     """`installer-demarrage.ps1 -Verifier`, exécuté pour de bon.
 
     Ni tâche planifiée ni règle de pare-feu : le commutateur sort avant. Le vrai
-    `serveur.py` n'est ni copié ni lancé, le dossier factice n'en a qu'un vide.
+    `serveur.py` et `installation.py` sont COPIÉS dans le dossier factice (le
+    contrôle préalable de C3-T3b les importe), jamais lancés ; `-Python` désigne
+    la copie protégée.
 
     Le script exige `#Requires -RunAsAdministrator`. Si le lanceur ne l'est pas,
     le test ÉCHOUE avec un message explicite : le sauter donnerait une
@@ -1127,11 +1545,7 @@ class ExecutionReelleSousWindows(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp(prefix="bilan-ps1-")
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
-        os.makedirs(os.path.join(self.dossier, "serveur"))
-        with open(os.path.join(self.dossier, "serveur", "serveur.py"), "w"):
-            pass
-        with open(os.path.join(self.dossier, "config.json"), "w") as f:
-            f.write('{"port": 8000}')
+        poser_le_serveur_reel(self.dossier, port_libre())
 
     def _lancer(self, script):
         powershell = shutil.which("powershell") or shutil.which("powershell.exe")
@@ -1150,7 +1564,8 @@ class ExecutionReelleSousWindows(unittest.TestCase):
                       "effet de bord : " + " ; ".join(defauts))
         code, sortie = lancer_powershell(
             [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(script), "-Verifier"], nom="-Verifier")
+             "-File", str(script), "-Verifier", "-Python", python_protege()],
+            nom="-Verifier")
         brut = sortie.lower()
         if "requires" in brut and "administrat" in brut:
             self.fail(
@@ -1211,10 +1626,9 @@ class ChiffrementSousWindows(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.mkdtemp(prefix="bilan-chiffrement-")
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
-        os.makedirs(os.path.join(self.dossier, "serveur"))
-        with open(os.path.join(self.dossier, "serveur", "serveur.py"), "w"):
-            pass
-        self.ecrire_config({"port": 8000})
+        # Un port libre, jugé par le contrôle préalable (C3-T3b) : 8000 n'est pas à nous.
+        self.port = port_libre()
+        poser_le_serveur_reel(self.dossier, self.port)
         self.derogation = Path(self.dossier) / FICHIER_DEROGATION
 
     def _faire_jonction(self):
@@ -1249,6 +1663,10 @@ class ChiffrementSousWindows(unittest.TestCase):
         coupe = complet[:complet.index(BORNE_DES_EFFETS)]
         self.assertNotIn("Register-ScheduledTask", coupe)
         self.assertNotIn("New-NetFirewallRule", coupe)
+        # Ni la pose des droits ni la sonde : le script coupé ne modifie rien.
+        for commande in installation.COMMANDES_A_EFFET:
+            self.assertNotIn(commande, coupe)
+        self.assertNotIn("icacls", coupe.lower())
         if remplacer is not None:
             self.assertIn(remplacer[0], coupe)
             coupe = coupe.replace(*remplacer)
@@ -1256,7 +1674,7 @@ class ChiffrementSousWindows(unittest.TestCase):
         script = Path(self.dossier) / "installer-demarrage.ps1"
         with open(str(script), "w", encoding="utf-8-sig", newline="") as f:
             f.write(coupe)
-        appel = " ".join(arguments)
+        appel = " ".join(list(arguments) + ["-Python", "'%s'" % python_protege()])
         lanceur = Path(self.dossier) / "lanceur.ps1"
         with open(str(lanceur), "w", encoding="ascii", newline="") as f:
             f.write("$ErrorActionPreference = 'Stop'\r\n")
@@ -1327,7 +1745,7 @@ class ChiffrementSousWindows(unittest.TestCase):
     def test_chemin_unc_non_verifiable_refuse(self):
         # La simulation répondrait « chiffré » : seul un refus prouve que le
         # chemin réseau n'a pas été interrogé.
-        self.ecrire_config({"port": 8000, "dossier_pdf": "\\\\serveur\\partage\\bilans"})
+        self.ecrire_config({"port": self.port, "dossier_pdf": "\\\\serveur\\partage\\bilans"})
         plat, sortie = self._lancer("chiffre")
         self._exiger_refus(plat, sortie)
         self.assertIn("nonverifiable", plat, sortie)
@@ -1352,7 +1770,7 @@ class ChiffrementSousWindows(unittest.TestCase):
 
     # Jonction, lien ou point de montage : la lettre du chemin ment.
     def test_jonction_non_verifiable_refuse(self):
-        self.ecrire_config({"port": 8000, "dossier_pdf": self._faire_jonction()})
+        self.ecrire_config({"port": self.port, "dossier_pdf": self._faire_jonction()})
         # La simulation répondrait « chiffré » : seul un refus prouve que la
         # jonction a été vue avant la lecture BitLocker.
         plat, sortie = self._lancer("chiffre")
@@ -1362,13 +1780,13 @@ class ChiffrementSousWindows(unittest.TestCase):
 
     def test_dossier_sous_une_jonction_refuse(self):
         self._faire_jonction()
-        self.ecrire_config({"port": 8000, "dossier_pdf": "lien\\bilans"})
+        self.ecrire_config({"port": self.port, "dossier_pdf": "lien\\bilans"})
         plat, sortie = self._lancer("chiffre")
         self._exiger_refus(plat, sortie)
         self.assertIn("jonction", plat, sortie)
 
     def test_jonction_sous_derogation_ne_consigne_que_la_lettre(self):
-        self.ecrire_config({"port": 8000, "dossier_pdf": self._faire_jonction()})
+        self.ecrire_config({"port": self.port, "dossier_pdf": self._faire_jonction()})
         plat, sortie = self._lancer(
             "chiffre", ["-DerogationChiffrement", "'cible sur un autre disque'"])
         self.assertIn("FIN-DU-CONTROLE", plat, sortie)
@@ -1378,7 +1796,7 @@ class ChiffrementSousWindows(unittest.TestCase):
         self.assertNotIn("lien", contenu)
 
     def test_unc_sous_derogation_consigne_unc(self):
-        self.ecrire_config({"port": 8000, "dossier_pdf": "\\\\serveur\\partage\\bilans"})
+        self.ecrire_config({"port": self.port, "dossier_pdf": "\\\\serveur\\partage\\bilans"})
         plat, sortie = self._lancer(
             "chiffre", ["-DerogationChiffrement", "'volume reseau'"])
         self.assertIn("FIN-DU-CONTROLE", plat, sortie)
@@ -1408,6 +1826,299 @@ class ChiffrementSousWindows(unittest.TestCase):
                 self.assertNotIn("ERREUR", plat, sortie)
                 self.assertFalse(self.derogation.exists())
                 self.assertEqual("REFUSEE" in plat, simulation != "chiffre", sortie)
+
+
+# ---------------------------------------------------------------------------
+# C3-T3b : l'installation réelle, tâches SYSTEM comprises.
+# ---------------------------------------------------------------------------
+
+VARIABLE_LANCEUR_JETABLE = "BILAN_CI_WINDOWS_JETABLE"
+NOMS_DES_TACHES = ("BilanPosturo", "BilanPosturo-MiseAJour", "BilanPosturo-Sonde")
+NOM_DE_LA_REGLE = "Bilan posturologique"
+
+
+def raison_de_saut_de_l_installation():
+    """Pourquoi `InstallationSousWindows` est sautée, ou None. Elle enregistre de
+    VRAIES tâches SYSTEM et une règle de pare-feu : seul un lanceur jetable le permet.
+    Sous Windows sans la variable, le saut nomme la variable."""
+    if os.name != "nt":
+        return "exécution de powershell.exe : Windows seulement"
+    if os.environ.get(VARIABLE_LANCEUR_JETABLE) != "1":
+        return ("enregistre de vraies tâches SYSTEM et une règle de pare-feu : réservé à un "
+                "lanceur jetable (définir %s=1)" % VARIABLE_LANCEUR_JETABLE)
+    return None
+
+
+@unittest.skipIf(raison_de_saut_de_l_installation() is not None,
+                 raison_de_saut_de_l_installation() or "")
+@unittest.skipIf(cryptography_absente(), "cryptography requis pour fabriquer les certificats")
+class InstallationSousWindows(unittest.TestCase):
+    """C3-T3b, critères 8.3, 8.4 et 8.6 : l'installateur exécuté pour de bon dans un bac à
+    sable fabriqué par `preparer_sandbox` (aucune donnée réelle). Chaque test nettoie le
+    poste : tâches, règle de pare-feu, processus du Python protégé, puis le bac.
+
+    Un lanceur non administrateur fait ÉCHOUER le test (comme les autres classes)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.python = python_protege()
+        cls.powershell = shutil.which("powershell") or shutil.which("powershell.exe")
+        if cls.powershell is None:
+            raise AssertionError("powershell.exe est introuvable : sous Windows, c'est un "
+                                 "échec et non un saut")
+
+    def setUp(self):
+        def poser_installation(dossier):
+            shutil.copy(str(RACINE / "serveur" / "installation.py"),
+                        os.path.join(dossier, "serveur", "installation.py"))
+            shutil.copy(str(SCRIPT_INSTALLATION), dossier)
+            shutil.copy(str(SCRIPT_DESINSTALLATION), dossier)
+        self.dossier, self.port = preparer_sandbox(avant_demarrage=poser_installation)
+        # Dernier nettoyage (les cleanups s'exécutent en ordre inverse) : le bac.
+        self.addCleanup(self._effacer_le_bac)
+        self.addCleanup(self._nettoyer_le_poste)
+        self.assertEqual(self.etat_du_poste(), (set(), False),
+                         "le poste n'est pas vierge : un essai précédent a laissé des tâches")
+
+    # --- le poste ---------------------------------------------------------------
+
+    def powershell_court(self, commande, nom):
+        code, sortie = lancer_powershell(
+            [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", commande],
+            nom=nom)
+        return code, sortie
+
+    def etat_du_poste(self):
+        """(noms des tâches BilanPosturo*, règle de pare-feu présente ?)."""
+        code, sortie = self.powershell_court(
+            "$t = @(Get-ScheduledTask -TaskName 'BilanPosturo*' -ErrorAction SilentlyContinue | "
+            "ForEach-Object { $_.TaskName }); "
+            "$r = [bool](Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue); "
+            "Write-Output ('ETAT|' + ($t -join ',') + '|' + $r)" % NOM_DE_LA_REGLE, "etat-du-poste")
+        trouve = re.search(r"ETAT\\|([^|]*)\\|(True|False)", sortie)
+        if code != 0 or trouve is None:
+            self.fail("état du poste illisible (code %s) :\\n%s" % (code, sortie))
+        taches = {n for n in trouve.group(1).split(",") if n}
+        return taches, trouve.group(2) == "True"
+
+    def _nettoyer_le_poste(self):
+        noms = ",".join("'%s'" % n for n in NOMS_DES_TACHES)
+        prefixe = os.path.dirname(self.python).replace("'", "''")
+        self.powershell_court(
+            "$ErrorActionPreference = 'SilentlyContinue'; "
+            "foreach ($n in %s) { Stop-ScheduledTask -TaskName $n; "
+            "Unregister-ScheduledTask -TaskName $n -Confirm:$false }; "
+            "Remove-NetFirewallRule -DisplayName '%s'; "
+            "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
+            "$_.ExecutablePath.StartsWith('%s', [StringComparison]::OrdinalIgnoreCase) } | "
+            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" % (
+                noms, NOM_DE_LA_REGLE, prefixe), "nettoyage")
+
+    def _effacer_le_bac(self):
+        # Le serveur vient d'être arrêté : Windows peut garder un instant ses fichiers.
+        for _ in range(20):
+            shutil.rmtree(self.dossier, ignore_errors=True)
+            if not os.path.exists(self.dossier):
+                return
+            time.sleep(0.5)
+
+    # --- l'installateur ------------------------------------------------------------
+
+    def installer(self, *arguments, python=None, derogation=True, script="installer-demarrage.ps1"):
+        commande = [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    os.path.join(self.dossier, script)]
+        if script.startswith("installer"):
+            commande += ["-Python", python or self.python]
+            if derogation:
+                commande += ["-DerogationChiffrement", "essai CI"]
+        commande += list(arguments)
+        code, sortie = lancer_powershell(commande, nom=script + " " + " ".join(arguments))
+        brut = sortie.lower()
+        if "requires" in brut and "administrat" in brut:
+            self.fail("le lanceur n'est pas administrateur : #Requires -RunAsAdministrator "
+                      "refuse le script. Ce test ne se saute pas.\\n" + sortie)
+        return code, sortie
+
+    def exiger_une_installation_reussie(self, code, sortie):
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.etat_du_poste()[0], {"BilanPosturo"}, sortie)
+
+    def exiger_un_refus_sans_trace(self, code, sortie, fragment):
+        """Code ≠ 0, le message attendu, et AUCUNE tâche BilanPosturo* ni règle de pare-feu."""
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn(fragment, _normaliser(sortie), sortie)
+        self.assertEqual(self.etat_du_poste(), (set(), False), sortie)
+
+    def droits_de(self, chemin, recursif=False):
+        return installation.lire_droits_windows(chemin, recursif)
+
+    # --- 8.3 : l'installation acceptée --------------------------------------------------
+
+    def test_le_python_protege_est_accepte_et_celui_du_lanceur_ne_l_est_pas(self):
+        # Le préalable de tout le reste : la copie passe le contrôle, et les droits qu'on
+        # lui a posés sont ceux que l'analyseur juge sûrs.
+        installation.controler_python(self.python)
+        self.assertEqual(installation.defauts_de_droits(
+            os.path.dirname(self.python), "arbre", True), [])
+        # Le Python du lanceur GitHub hérite de C:\\ : refusé (relevé du 10 décembre 2026).
+        if os.environ.get("GITHUB_ACTIONS"):
+            du_lanceur = os.path.join(sys.base_prefix, "pythonw.exe")
+            with self.assertRaises(installation.Refus) as ctx:
+                installation.controler_python(du_lanceur)
+            self.assertIn("pour tous les utilisateurs", str(ctx.exception))
+
+    def test_installation_acceptee_puis_droits_poses(self):
+        # (b) précondition : le bac, fabriqué dans %TEMP%, est inscriptible par d'autres
+        # comptes que SY et BA — sans quoi le contrôle suivant ne prouverait rien.
+        avant = installation.defauts_de_droits(self.dossier, "arbre", False)
+        self.assertTrue(avant, "le bac devrait être inscriptible avant l'installation")
+
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)           # (a)
+        self.assertIn("inscriptible par SYSTEM", sortie)
+        installation.sonder_sante(self.port, self.dossier, delai=30)  # (a) /sante répond
+
+        # (b) après installation, aucun compte non sûr n'écrit, sur la racine comme sur ce
+        # que SYSTEM exécute ET sert.
+        for chemin in (self.dossier,
+                       os.path.join(self.dossier, "serveur", "serveur.py"),
+                       os.path.join(self.dossier, "serveur", "installation.py"),
+                       os.path.join(self.dossier, "formulaire", "index.html"),
+                       os.path.join(self.dossier, "formulaire", "script.js")):
+            with self.subTest(chemin=os.path.relpath(chemin, self.dossier)):
+                self.assertEqual(installation.defauts_de_droits(chemin, "arbre", False), [])
+        for dossier in ("serveur", "formulaire"):
+            self.assertEqual(installation.defauts_de_droits(
+                os.path.join(self.dossier, dossier), "arbre", True), [], dossier)
+        # Les secrets : SYSTEM et administrateurs seulement. La liste des noms vient du
+        # serveur, comme dans l'installateur.
+        for nom in ("config.json", serveur.NOM_AUTORITE_CLE, serveur.CONFIG_DEFAUT["cle_privee"]):
+            with self.subTest(secret=nom):
+                [(_, sddl)] = self.droits_de(os.path.join(self.dossier, nom))
+                comptes_presents = {compte for _, _, _, compte in installation.entrees_de_droits(sddl)}
+                self.assertEqual({c.upper() for c in comptes_presents}, {"SY", "BA"}, sddl)
+                self.assertTrue(serveur.sddl_est_protege(sddl)[0], sddl)
+        # Les utilisateurs lisent, sans plus, le reste du dossier ; ils modifient bilans\\.
+        [(_, sddl_certificat)] = self.droits_de(os.path.join(self.dossier, "certificat.pem"))
+        self.assertIn("BU", {c for _, _, _, c in installation.entrees_de_droits(sddl_certificat)})
+        [(_, sddl_bilans)] = self.droits_de(os.path.join(self.dossier, "bilans"))
+        self.assertTrue(
+            [e for e in installation.entrees_de_droits(sddl_bilans)
+             if e[3] == "BU" and e[2] & 0x2], sddl_bilans)
+
+    def test_un_dossier_mise_a_jour_protege_garde_ses_droits_et_son_temoin(self):
+        # (c) M8 : une remise à zéro récursive de la racine le rendrait « non de confiance »,
+        # et maj.py le viderait.
+        mise_a_jour = os.path.join(self.dossier, "mise-a-jour")
+        os.mkdir(mise_a_jour)
+        with open(os.path.join(mise_a_jour, "temoin.txt"), "w") as f:
+            f.write("sauvegarde du retour arriere")
+        icacls_ou_echec(mise_a_jour, "/inheritance:r", "/grant:r", SID_SY + ":(OI)(CI)F",
+                        SID_BA + ":(OI)(CI)F")
+        icacls_ou_echec(mise_a_jour, "/setowner", SID_BA, "/T", "/C", "/Q")
+        avant = self.droits_de(mise_a_jour, recursif=True)
+        self.assertTrue(serveur.sddl_est_protege(avant[0][1])[0], avant)
+
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)
+        self.assertEqual(self.droits_de(mise_a_jour, recursif=True), avant)
+        self.assertTrue(serveur.sddl_est_protege(self.droits_de(mise_a_jour)[0][1])[0])
+        with open(os.path.join(mise_a_jour, "temoin.txt")) as f:
+            self.assertEqual(f.read(), "sauvegarde du retour arriere")
+
+    def test_une_seconde_installation_sur_la_premiere_serveur_en_marche(self):
+        # (d) le port est tenu, mais par NOUS : accepté ; la tâche est arrêtée puis relancée.
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)
+        installation.sonder_sante(self.port, self.dossier, delai=30)
+        self.assertFalse(installation.port_est_libre(self.port))
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)
+        installation.sonder_sante(self.port, self.dossier, delai=30)
+        self.assertEqual(self.etat_du_poste()[0], {"BilanPosturo"})
+
+    def test_le_desinstallateur_retire_tout_et_une_sonde_orpheline(self):
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)
+        # Une sonde laissée par une interruption brutale de l'installateur.
+        code, _ = self.powershell_court(
+            "Register-ScheduledTask -TaskName 'BilanPosturo-Sonde' -Action "
+            "(New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0') -Force | Out-Null",
+            "sonde-orpheline")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.etat_du_poste()[0], {"BilanPosturo", "BilanPosturo-Sonde"})
+        code, sortie = self.installer(script="desinstaller-demarrage.ps1")
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.etat_du_poste()[0], set(), sortie)
+
+    # --- 8.6 : -Verifier ne modifie toujours rien --------------------------------------
+
+    def test_verifier_ne_modifie_rien(self):
+        avant = self.droits_de(self.dossier)
+        code, sortie = self.installer("-Verifier")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("Verificationseulement", _normaliser(sortie))
+        self.assertEqual(self.etat_du_poste(), (set(), False), sortie)
+        self.assertEqual(self.droits_de(self.dossier), avant,
+                         "-Verifier a modifié les droits de la racine du bac")
+        # Ni sonde ni dossier des bilans créé par elle.
+        self.assertFalse(os.path.exists(os.path.join(self.dossier, "bilans")))
+
+    # --- 8.4 : les refus ne laissent aucune trace ------------------------------------------
+
+    def test_un_python_modifiable_par_les_utilisateurs_est_refuse(self):
+        copie = os.path.join(os.environ.get("SystemDrive", "C:") + "\\\\",
+                             "bilan-python-refus-" + secrets.token_hex(4))
+        self.addCleanup(shutil.rmtree, copie, ignore_errors=True)
+        shutil.copytree(os.path.dirname(self.python), copie)
+        proteger_comme_l_installateur(copie)
+        icacls_ou_echec(copie, "/grant", SID_BU + ":(OI)(CI)M")
+        code, sortie = self.installer(python=os.path.join(copie, "pythonw.exe"))
+        self.exiger_un_refus_sans_trace(code, sortie, "pourtouslesutilisateurs")
+        self.assertIn("-Python", sortie)
+
+    def test_un_port_tenu_par_un_autre_programme_est_refuse(self):
+        with socket.create_server(("", self.port), family=socket.AF_INET6, dualstack_ipv6=True):
+            code, sortie = self.installer()
+        self.exiger_un_refus_sans_trace(code, sortie, "autreprogramme")
+
+    def test_un_dossier_des_bilans_ferme_a_system_est_refuse_et_la_sonde_retiree(self):
+        # M6 (sonde non retirée sur refus) et M7 (verdict ignoré) : la tâche de sonde s'exécute
+        # pour de bon, sous SYSTEM, et se heurte à l'entrée de refus.
+        bilans = os.path.join(self.dossier, "bilans")
+        os.mkdir(bilans)
+        icacls_ou_echec(bilans, "/deny", SID_SY + ":(OI)(CI)W")
+        code, sortie = self.installer()
+        self.exiger_un_refus_sans_trace(code, sortie, "nepeutpasecriredansledossierdesbilans")
+        self.assertNotIn("inscriptible par SYSTEM", sortie)
+
+    def test_un_dossier_des_bilans_sous_formulaire_est_refuse(self):
+        import json
+        chemin = os.path.join(self.dossier, "config.json")
+        with open(chemin) as f:
+            config = json.load(f)
+        config["dossier_pdf"] = "formulaire/bilans"
+        with open(chemin, "w") as f:
+            json.dump(config, f)
+        code, sortie = self.installer()
+        self.exiger_un_refus_sans_trace(code, sortie, "dansledossierformulaire")
+        self.assertFalse(os.path.exists(os.path.join(self.dossier, "formulaire", "bilans")))
+
+    def test_un_dossier_des_bilans_sur_une_lettre_de_lecteur_inexistante_est_refuse(self):
+        import json
+        import string
+        libres = [c for c in reversed(string.ascii_uppercase)
+                  if not os.path.exists(c + ":\\\\")]
+        self.assertTrue(libres, "aucune lettre de lecteur libre")
+        lettre = libres[0]
+        chemin = os.path.join(self.dossier, "config.json")
+        with open(chemin) as f:
+            config = json.load(f)
+        config["dossier_pdf"] = lettre + ":\\\\bilans"
+        with open(chemin, "w") as f:
+            json.dump(config, f)
+        code, sortie = self.installer()
+        self.exiger_un_refus_sans_trace(code, sortie, "lecteur" + lettre + ":")
 
 
 if __name__ == "__main__":

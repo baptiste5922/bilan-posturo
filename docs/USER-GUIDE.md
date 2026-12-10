@@ -184,12 +184,34 @@ hour at most). The second **does nothing until an update address is written** in
 the firewall rule. `.\desinstaller-demarrage.ps1` removes the update task first, **refuses**
 while it is running (retry in a few minutes), and reverts to manual start.
 
-Before a remote installation, run the check-only mode first: it verifies the
-script's location, `config.json` and `pythonw.exe`, then stops before the
-scheduled task and the firewall rule, changing nothing.
+**Permissions (C3-T3b).** The task runs `pythonw.exe` and `serveur\serveur.py` as SYSTEM, so
+the installer refuses to register it while an ordinary account can modify the Python it
+launches, that Python's parent folders, the application folder, `serveur\` or `formulaire\`.
+Python must be installed **for all users** (`C:\Program Files\Python3xx`); otherwise the
+installer refuses with a message naming the action, and `-Python <path to pythonw.exe>`
+points to an installation that is. **No waiver**: there is no reason to run code as SYSTEM that
+the user can modify. The installer then sets restricted permissions itself (SYSTEM and
+administrators: full control; users: read; `config.json`, `cle.pem` and `autorite-cle.pem`:
+SYSTEM and administrators only; `bilans\`: modify for users, so the practitioner keeps their
+PDFs), reads them back, checks that `dossier_pdf` is writable **by SYSTEM** (a throwaway task
+`BilanPosturo-Sonde`, removed immediately) and, last, that `/sante` answers with a certificate
+signed by the practice's authority. `mise-a-jour\` is never touched.
+
+**Day-to-day consequence:** the application folder is no longer writable by an ordinary
+account. `demarrer-serveur.bat` and `python serveur\serveur.py --config` must be run in an
+**administrator console**. **Rollback** if a permission gets in the practitioner's way:
+administrator console, `icacls C:\BilanPosturo /inheritance:e` (inheritance from `C:\` comes
+back; the protected `mise-a-jour\` is untouched; the server keeps running).
+
+Before a remote installation, run the check-only mode first: it verifies the script's
+location, `config.json`, `pythonw.exe` and its permissions, the bills folder (location, drive)
+and the port, then stops before the permissions, the scheduled tasks and the firewall rule,
+changing nothing. The SYSTEM probe is a task: it does not exist under `-Verifier`, only at
+installation.
 
 ```powershell
 .\installer-demarrage.ps1 -Verifier   # check only, changes nothing
+.\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"
 ```
 
 ```powershell

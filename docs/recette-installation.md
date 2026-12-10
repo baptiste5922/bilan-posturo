@@ -3,6 +3,37 @@
 Liste de contrôle de l'installation sur le PC du cabinet. Elle est amorcée par
 C4-T6 (chiffrement) ; C3-T4 l'étendra aux autres étapes.
 
+## Étape : droits de ce que SYSTEM exécute (bloquante, C3-T3b)
+
+La tâche du serveur s'exécute sous SYSTEM. Tant qu'un compte ordinaire peut modifier ce
+qu'elle exécute, un programme lancé dans la session du praticien devient SYSTEM au
+redémarrage suivant, et peut détourner chaque bilan saisi sur la tablette.
+
+1. **Python pour tous les utilisateurs** : installer Python (python.org) avec
+   « Customize installation » puis « Install Python for all users » ; il se place sous
+   `C:\Program Files`. Un Python installé pour l'utilisateur seul (le défaut de
+   l'installateur de python.org) est refusé.
+2. **Vérifier sans rien modifier** : `.\installer-demarrage.ps1 -Verifier`. Le contrôle
+   refuse, en une ligne, un Python modifiable par un compte ordinaire (lui, ou l'un de ses
+   dossiers parents), l'alias du Microsoft Store, un `dossier_pdf` sous `formulaire\` ou sur
+   un lecteur réseau, un port tenu par un autre programme. S'il refuse un Python, soit le
+   réinstaller « pour tous », soit donner le chemin d'une installation qui l'est :
+   `.\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"`.
+   **Aucune dérogation.**
+3. **Installer** : l'installateur pose les droits du dossier de l'application, les relit
+   (refus si un compte non sûr peut encore écrire), puis fait vérifier le dossier des bilans
+   par SYSTEM lui-même (tâche jetable `BilanPosturo-Sonde`, retirée aussitôt), et ne
+   déclare l'installation finie que quand `/sante` répond avec un certificat signé par
+   l'autorité du cabinet. Un refus a lieu **avant** l'arrêt de la tâche existante.
+4. **Constater** (console administrateur) : `icacls C:\BilanPosturo` ne montre ni
+   « Utilisateurs authentifiés » ni « Utilisateurs » avec autre chose que `(RX)` ;
+   `icacls C:\BilanPosturo\config.json` ne montre que SYSTEM et Administrateurs ;
+   `Get-ScheduledTask -TaskName "BilanPosturo*"` ne montre **pas** `BilanPosturo-Sonde`.
+5. **Au quotidien** : `demarrer-serveur.bat` et `python serveur\serveur.py --config` se
+   lancent en console administrateur.
+6. **Si un droit gêne** (le praticien ne peut plus ouvrir un fichier du dossier) : console
+   administrateur, `icacls C:\BilanPosturo /inheritance:e` ; `mise-a-jour\` n'est pas touché.
+
 ## Étape : chiffrement du disque (bloquante)
 
 Les bilans sont des données de santé. Un PC volé dont le disque est en clair,

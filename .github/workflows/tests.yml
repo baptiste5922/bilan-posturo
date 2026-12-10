@@ -41,7 +41,12 @@ jobs:
       - name: Install certificate tooling
         run: python -m pip install --upgrade pip cryptography
 
+      # BILAN_CI_WINDOWS_JETABLE (C3-T3b) : seul un lanceur jetable peut recevoir de
+      # vraies tâches SYSTEM et une règle de pare-feu. `windows-latest` l'est ; un poste
+      # de développement ne l'a jamais, et la classe InstallationSousWindows s'y saute.
       - name: Run tests
+        env:
+          BILAN_CI_WINDOWS_JETABLE: ${{ runner.os == 'Windows' && '1' || '' }}
         run: python -W error::ResourceWarning -m unittest discover -s tests -v
 
       # La file d'attente des dépôts vit dans le navigateur : les tests

@@ -5,6 +5,15 @@ Ce dossier contient tout le nécessaire. Rien d'autre à installer
 que Python 3 (python.org), plus une bibliothèque servant
 uniquement aux certificats.
 
+Python doit être installé pour tous les utilisateurs : à
+l'installation, choisir « Customize installation » puis cocher
+« Install Python for all users » (il se place alors dans
+C:\Program Files). Le serveur tourne sous le compte SYSTEM de
+Windows : un Python installé pour l'utilisateur seul se trouve
+dans son profil, où n'importe quel programme de sa session peut
+le modifier. L'installation du démarrage automatique (étape 9) le
+refuse, avec un message qui dit quoi faire.
+
 
 PREMIÈRE INSTALLATION — dans l'ordre
 ------------------------------------
@@ -50,15 +59,32 @@ PREMIÈRE INSTALLATION — dans l'ordre
    L'adresse affichée doit commencer par https.
 
 9. Installer le démarrage automatique, pour ne plus avoir à lancer
-   le serveur à la main. Clic droit sur le fichier, « Exécuter
-   avec PowerShell », en administrateur :
+   le serveur à la main. Ouvrir une console PowerShell EN
+   ADMINISTRATEUR (menu Démarrer, taper PowerShell, puis
+   « Exécuter en tant qu'administrateur »), se placer dans le
+   dossier et lancer :
 
-       installer-demarrage.ps1
+       cd C:\BilanPosturo
+       .\installer-demarrage.ps1
+
+   Le script contrôle d'abord les droits de ce que le serveur
+   exécutera, puis les pose lui-même sur le dossier de
+   l'application. Si Python n'est pas installé pour tous les
+   utilisateurs, il refuse : réinstaller Python comme indiqué plus
+   haut, ou donner le chemin d'une installation qui l'est :
+
+       .\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"
 
    Le serveur démarre alors avec le PC, même sans session ouverte,
    et se relance tout seul s'il s'arrête. Le script ouvre aussi le
    port dans le pare-feu et affiche l'adresse à utiliser sur la
    tablette.
+
+   Après cette étape, les commandes qui écrivent dans le dossier
+   de l'application (demarrer-serveur.bat, python
+   serveur/serveur.py --config) se lancent dans une console
+   administrateur : le dossier n'est plus modifiable par un compte
+   ordinaire.
 
 
 CHAQUE MATIN

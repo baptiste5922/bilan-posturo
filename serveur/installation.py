@@ -1,0 +1,806 @@
+#!/usr/bin/env python3
+"""
+Contrôles et pose des droits de l'installateur du démarrage automatique (C3-T3b).
+
+Ce module n'est lancé que par `installer-demarrage.ps1`, jamais par le serveur :
+
+    python serveur\\installation.py controler --python <pythonw.exe>
+    python serveur\\installation.py proteger-racine
+    python serveur\\installation.py sonder-depot
+    python serveur\\installation.py sonder-sante --port <N>
+
+Pourquoi il existe. La tâche planifiée exécute, sous SYSTEM, un `pythonw.exe` et
+`serveur\\serveur.py`. Tant qu'un compte ordinaire peut modifier l'un de ces
+fichiers, ou le Python lui-même, n'importe quel programme lancé dans la session
+du praticien devient SYSTEM au redémarrage suivant, et peut détourner le
+formulaire que le serveur sert. Le module juge les droits (analyseur pur), les
+pose sur le dossier de l'application, puis les relit.
+
+Quatre commandes, quatre codes de sortie : 0 accepté, 1 refusé (un motif en
+français, sur une ligne, jamais d'adresse IP), 2 usage.
+
+- `controler` : LECTURE SEULE. Droits du Python et de ses parents, dossier des
+  bilans, lecteur, port.
+- `proteger-racine` : EFFET. Pose les droits du dossier de l'application, relit.
+- `sonder-depot` : EFFET. Lancée par une tâche jetable, SOUS SYSTEM : seul
+  SYSTEM sait ce que voit SYSTEM (un lecteur réseau de la session n'existe pas
+  pour lui).
+- `sonder-sante` : LECTURE SEULE. `GET /sante` jugé avec l'autorité du cabinet
+  seule, nom d'hôte vérifié : prouve à la fois le service et le certificat.
+
+Les commandes à effet (COMMANDES_A_EFFET) refusent hors de Windows et dans un
+dépôt Git : on ne les lance jamais depuis le dépôt, dont la racine porte les
+données réelles d'un cabinet.
+
+Bibliothèque standard seule. Contrat : docs/contrats/C3-T3.md (tranche C3-T3b).
+"""
+
+import http.client
+import json
+import os
+import re
+import secrets
+import shutil
+import ssl
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+# Le dossier du script en tête de sys.path, explicitement (comme maj.py) : le
+# module voisin se charge d'ici, quel que soit le dossier courant.
+DOSSIER_SCRIPT = os.path.dirname(os.path.abspath(__file__))
+if not sys.path or sys.path[0] != DOSSIER_SCRIPT:
+    sys.path.insert(0, DOSSIER_SCRIPT)
+
+import serveur  # noqa: E402
+
+# Comme serveur.py : la racine est le parent du dossier du script.
+RACINE = os.path.dirname(DOSSIER_SCRIPT)
+
+COMMANDES_A_EFFET = ("proteger-racine", "sonder-depot")
+COMMANDES_EN_LECTURE = ("controler", "sonder-sante")
+
+# Bornes. 16 Mio : un Python complet pèse ~1,4 Mio de droits (relevé en CI, C3-T3b,
+# étape 1) ; au-delà on ne sait plus ce qu'on lit, et on refuse.
+LIMITE_SORTIE_ARBRE = 16 * 1024 * 1024
+DELAI_ICACLS = 300
+DELAI_SANTE = 30
+PAUSE_SANTE = 0.5
+DELAI_UNE_SONDE_SANTE = 5
+
+DRIVE_NO_ROOT_DIR = 1
+DRIVE_REMOTE = 4
+ATTRIBUT_POINT_DE_REPRISE = 0x400
+
+
+class Refus(Exception):
+    """Un refus motivé : le message tient sur une ligne et nomme le geste attendu."""
+
+
+class DroitsIllisibles(ValueError):
+    """Un descripteur de droits que l'analyseur ne sait pas juger : on refuse (échoue fermé)."""
+
+
+def est_windows():
+    return os.name == "nt"
+
+
+# --------------------------------------------------------------------------
+# Analyse des droits (pure : aucun appel au système)
+# --------------------------------------------------------------------------
+
+# Relevé en CI le 10 décembre 2026 : icacls /save écrit, pour chaque élément, une
+# ligne de nom puis une ligne `D:...` (la liste des droits, parfois suivie d'un
+# `S:...` qu'on ignore), et la racine d'un volume porte un nom vide.
+
+# Comptes sûrs : ceux qui peuvent déjà tout faire. `CO` (propriétaire créateur) ne
+# donne rien à qui ne peut pas déjà créer. TrustedInstaller propriétaire de
+# `C:\Program Files`.
+SID_TRUSTED_INSTALLER = (
+    "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
+COMPTES_SURS = frozenset({
+    "SY", serveur.SID_SYSTEME,
+    "BA", serveur.SID_ADMINISTRATEURS,
+    "CO", "S-1-3-0",
+    SID_TRUSTED_INSTALLER})
+# Un propriétaire réécrit les droits à sa guise : il doit être sûr lui-même. CO
+# n'est pas un propriétaire possible.
+PROPRIETAIRES_SURS = frozenset({
+    serveur.SID_SYSTEME, serveur.SID_ADMINISTRATEURS, SID_TRUSTED_INSTALLER})
+
+# Table du SDDL, lue comme des valeurs numériques de droits sur un FICHIER (DC vaut
+# FILE_WRITE_DATA, LC FILE_APPEND_DATA, DT FILE_DELETE_CHILD…) : on juge des droits,
+# pas des noms.
+DROITS_LETTRES = {
+    "GA": 0x10000000, "GR": 0x80000000, "GW": 0x40000000, "GX": 0x20000000,
+    "RC": 0x00020000, "SD": 0x00010000, "WD": 0x00040000, "WO": 0x00080000,
+    "CC": 0x1, "DC": 0x2, "LC": 0x4, "SW": 0x8, "RP": 0x10, "WP": 0x20,
+    "DT": 0x40, "LO": 0x80, "CR": 0x100,
+    "FA": 0x001F01FF, "FR": 0x00120089, "FW": 0x00120116, "FX": 0x001200A0,
+}
+DRAPEAUX_AUTORISES = frozenset({"OI", "CI", "NP", "IO", "ID", "SA", "FA"})
+
+_DELETE = 0x10000
+_WRITE_DAC = 0x40000
+_WRITE_OWNER = 0x80000
+_GENERIC_WRITE = 0x40000000
+_GENERIC_ALL = 0x10000000
+# Écrire dans un arbre : FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA,
+# FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES, DELETE, WRITE_DAC, WRITE_OWNER et les
+# deux droits génériques qui les contiennent.
+MASQUE_ECRITURE_ARBRE = (0x2 | 0x4 | 0x10 | 0x40 | 0x100 | _DELETE | _WRITE_DAC
+                         | _WRITE_OWNER | _GENERIC_WRITE | _GENERIC_ALL)
+# Déplacer ou reprendre un dossier dont on n'est pas le contenu : seuls ces droits,
+# posés sur son PARENT, le permettent. Créer un dossier sous `C:\` ne permet pas de
+# déplacer `C:\BilanPosturo`.
+MASQUE_ECRITURE_PARENT = (0x40 | _WRITE_DAC | _WRITE_OWNER | _GENERIC_ALL)
+
+_ACE = re.compile(r"\(([^()]*)\)")
+_DACL = re.compile(r"D:([A-Z_]*)((?:\([^()]*\))*)(S:.*)?\Z", re.DOTALL)
+
+
+def masque_de_droits(texte):
+    """La valeur numérique des droits d'une entrée : hexadécimal (`0x1301bf`),
+    décimal, ou lettres du SDDL (`FA`, `SDGXGWGR`). DroitsIllisibles sinon."""
+    texte = texte.strip()
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", texte):
+        return int(texte, 16)
+    if re.fullmatch(r"[0-9]+", texte):
+        return int(texte, 10)
+    if texte and len(texte) % 2 == 0 and re.fullmatch(r"[A-Z]+", texte):
+        masque = 0
+        for i in range(0, len(texte), 2):
+            lettres = texte[i:i + 2]
+            if lettres not in DROITS_LETTRES:
+                raise DroitsIllisibles("droits inconnus : " + lettres)
+            masque |= DROITS_LETTRES[lettres]
+        return masque
+    raise DroitsIllisibles("droits illisibles : " + texte)
+
+
+def entrees_de_droits(sddl):
+    """Les entrées autorisantes ou refusantes d'un SDDL : liste de
+    (type, drapeaux, masque, compte), dans l'ordre. DroitsIllisibles si la forme
+    sort de ce que l'analyseur connaît : un type d'entrée inconnu (objet,
+    conditionnel), un drapeau inconnu, une liste de droits absente."""
+    correspondance = _DACL.match(sddl.strip())
+    if correspondance is None:
+        raise DroitsIllisibles("pas de liste de droits (DACL) lisible")
+    if "NO_ACCESS_CONTROL" in correspondance.group(1):
+        raise DroitsIllisibles("liste de droits absente (accès sans contrôle)")
+    entrees = []
+    for ace in _ACE.findall(correspondance.group(2)):
+        champs = ace.split(";")
+        if len(champs) != 6:
+            raise DroitsIllisibles("entrée de droits inattendue : " + ace)
+        type_ace, drapeaux, droits, _, _, compte = champs
+        if type_ace not in ("A", "D"):
+            raise DroitsIllisibles("type d'entrée inconnu : " + type_ace)
+        if len(drapeaux) % 2:
+            raise DroitsIllisibles("drapeaux illisibles : " + drapeaux)
+        lus = frozenset(drapeaux[i:i + 2] for i in range(0, len(drapeaux), 2))
+        if not lus <= DRAPEAUX_AUTORISES:
+            raise DroitsIllisibles("drapeaux inconnus : " + drapeaux)
+        if not compte:
+            raise DroitsIllisibles("entrée sans compte : " + ace)
+        entrees.append((type_ace, lus, masque_de_droits(droits), compte))
+    return entrees
+
+
+def compte_est_sur(compte):
+    return compte.upper() in COMPTES_SURS
+
+
+def droits_en_trop(sddl, portee):
+    """La liste triée des (compte, droits) qui permettent à un compte NON sûr :
+    d'écrire dans l'arbre (`portee="arbre"`), ou de déplacer et reprendre
+    l'élément (`portee="parent"`, à appliquer aux parents). `droits` s'écrit en
+    hexadécimal, que le SDDL l'ait écrit en nombres ou en lettres.
+
+    Les entrées de refus (`D`) ne sauvent rien et ne bloquent rien : seules les
+    autorisations comptent. En portée « parent », les entrées « héritage
+    seulement » (`IO`) sont ignorées ; en portée « arbre », elles comptent, car
+    elles s'appliqueront à tout ce qui sera créé. Échoue fermé : DroitsIllisibles
+    sur tout ce qui n'est pas reconnu."""
+    if portee == "arbre":
+        masque_critique = MASQUE_ECRITURE_ARBRE
+    elif portee == "parent":
+        masque_critique = MASQUE_ECRITURE_PARENT
+    else:
+        raise ValueError("portée inconnue : " + repr(portee))
+    trouves = set()
+    for type_ace, drapeaux, masque, compte in entrees_de_droits(sddl):
+        if type_ace != "A" or compte_est_sur(compte):
+            continue
+        if portee == "parent" and "IO" in drapeaux:
+            continue
+        if masque & masque_critique:
+            trouves.add((compte, "0x%x" % masque))
+    return sorted(trouves)
+
+
+def proprietaire_est_sur(sid):
+    return sid.upper() in PROPRIETAIRES_SURS
+
+
+_NOM_ABSENT = object()
+
+
+def decouper_sortie_icacls(texte):
+    """Les couples (nom, SDDL) que `icacls /save` a écrits, dans l'ordre.
+
+    Chaque élément tient sur deux lignes : son nom (relatif au PARENT du dossier
+    demandé, vide pour la racine d'un volume), puis `D:...`. Un nom sans droits, ou
+    des droits sans nom, est refusé : un élément passé sous silence serait un
+    élément jugé sûr sans l'avoir été. DroitsIllisibles sinon."""
+    lignes = texte.replace("\r\n", "\n").split("\n")
+    while lignes and lignes[-1] == "":
+        lignes.pop()
+    entrees = []
+    nom = _NOM_ABSENT
+    for ligne in lignes:
+        if ligne.startswith("D:"):
+            if nom is _NOM_ABSENT:
+                raise DroitsIllisibles("des droits sans nom d'élément")
+            entrees.append((nom, ligne))
+            nom = _NOM_ABSENT
+        else:
+            if nom is not _NOM_ABSENT:
+                raise DroitsIllisibles("un élément sans droits : " + nom)
+            nom = ligne
+    if nom is not _NOM_ABSENT:
+        raise DroitsIllisibles("un élément sans droits : " + nom)
+    if not entrees:
+        raise DroitsIllisibles("aucun droit lu")
+    return entrees
+
+
+# --------------------------------------------------------------------------
+# Lecture des droits sous Windows
+# --------------------------------------------------------------------------
+
+def lancer_icacls(arguments, delai=DELAI_ICACLS):
+    """Lance icacls ; rend le code de sortie. Jamais de shell, jamais de nom de
+    compte (ils se traduisent) : des SID."""
+    resultat = subprocess.run(
+        [serveur.chemin_systeme32("icacls.exe")] + list(arguments),
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, timeout=delai,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return resultat.returncode
+
+
+def lire_droits_windows(chemin, recursif=False):
+    """Les couples (nom, SDDL) de `chemin` (et de tout son arbre si `recursif`).
+    OSError si icacls échoue ; DroitsIllisibles si sa sortie est démesurée ou
+    illisible.
+
+    Le fichier d'enregistrement naît dans un dossier temporaire PRIVÉ : le dossier
+    jugé n'est peut-être pas de confiance, rien n'y est écrit ni lu à la place
+    d'autre chose."""
+    prive = tempfile.mkdtemp(prefix="bilan-droits-")
+    try:
+        fichier = os.path.join(prive, "droits.txt")
+        arguments = [chemin, "/save", fichier]
+        if recursif:
+            arguments.append("/T")
+        code = lancer_icacls(arguments)
+        if code != 0:
+            raise OSError("icacls /save a échoué (code %d)" % code)
+        with open(fichier, "rb") as f:
+            brut = f.read(LIMITE_SORTIE_ARBRE + 1)
+        if len(brut) > LIMITE_SORTIE_ARBRE:
+            raise DroitsIllisibles("sortie d'icacls démesurée")
+        return decouper_sortie_icacls(serveur.decoder_sortie_icacls(brut))
+    finally:
+        shutil.rmtree(prive, ignore_errors=True)
+
+
+def _chemin_de_l_entree(demande, nom):
+    """Le chemin complet d'une entrée de `icacls /save` : son nom est relatif au
+    parent du dossier demandé ; la racine d'un volume a un nom vide."""
+    demande = os.path.normpath(demande)
+    if nom == "":
+        return demande
+    return os.path.join(os.path.dirname(demande), nom)
+
+
+def defauts_de_droits(chemin, portee, recursif=False,
+                      lire=None, proprietaire=None):
+    """Les défauts (liste de phrases courtes, vide si tout va bien) des droits de
+    `chemin` : un compte non sûr qui peut écrire ou déplacer, un propriétaire qui
+    n'est pas sûr, des droits illisibles. Tout échec de lecture est un défaut."""
+    lire = lire or lire_droits_windows
+    proprietaire = proprietaire or serveur.proprietaire_windows
+    defauts = []
+    try:
+        entrees = lire(chemin, recursif)
+    except (OSError, ValueError, subprocess.SubprocessError) as erreur:
+        return ["droits illisibles sous %s (%s)" % (os.path.basename(chemin) or chemin, erreur)]
+    for nom, sddl in entrees:
+        cible = _chemin_de_l_entree(chemin, nom)
+        etiquette = os.path.basename(cible) or cible
+        try:
+            for compte, droits in droits_en_trop(sddl, portee):
+                defauts.append("%s : %s peut écrire (droits %s)" % (etiquette, compte, droits))
+        except DroitsIllisibles as erreur:
+            defauts.append("%s : %s" % (etiquette, erreur))
+        try:
+            sid = proprietaire(cible)
+        except OSError as erreur:
+            defauts.append("%s : propriétaire illisible (%s)" % (etiquette, erreur))
+        else:
+            if not proprietaire_est_sur(sid):
+                defauts.append("%s : propriétaire non sûr (%s)" % (etiquette, sid))
+    return defauts
+
+
+def parents_jusqu_au_volume(chemin):
+    """Les parents de `chemin`, du plus proche à la racine du volume incluse."""
+    parents = []
+    courant = os.path.normpath(chemin)
+    while True:
+        parent = os.path.dirname(courant)
+        if parent == courant or not parent:
+            return parents
+        parents.append(parent)
+        courant = parent
+
+
+def liens_dans_le_chemin(chemin):
+    """Les éléments du chemin (lui-même compris) qui sont un lien symbolique, une
+    jonction ou un point de montage. Le chemin que SYSTEM suivra doit être celui
+    que l'on a jugé : un lien retargetable par un compte ordinaire le détournerait."""
+    trouves = []
+    courant = os.path.normpath(chemin)
+    while True:
+        try:
+            info = os.lstat(courant)
+        except OSError:
+            info = None
+        if info is not None and (
+                stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & ATTRIBUT_POINT_DE_REPRISE):
+            trouves.append(courant)
+        parent = os.path.dirname(courant)
+        if parent == courant:
+            return trouves
+        courant = parent
+
+
+# --------------------------------------------------------------------------
+# Dossier des bilans, lecteur, port
+# --------------------------------------------------------------------------
+
+def lire_config(racine):
+    """config.json de `racine`, complété des défauts du serveur. Refus si absent,
+    illisible, ou si une clé dont dépendent les contrôles n'a pas la bonne forme."""
+    chemin = os.path.join(racine, "config.json")
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            brut = json.load(f)
+    except (OSError, ValueError):
+        raise Refus("config.json est absent ou illisible : définir d'abord le mot de passe "
+                    "(python serveur\\serveur.py --config).")
+    if not isinstance(brut, dict):
+        raise Refus("config.json n'est pas un objet JSON.")
+    config = dict(serveur.CONFIG_DEFAUT)
+    config.update(brut)
+    port = config["port"]
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise Refus("Le port de config.json n'est pas un nombre entre 1 et 65535.")
+    for cle in ("dossier_pdf", "cle_privee"):
+        if not isinstance(config[cle], str) or not config[cle].strip():
+            raise Refus("%s de config.json n'est pas un chemin." % cle)
+    return config
+
+
+def refuser_racine_web(racine, config):
+    """Refus du serveur lui-même (C6-T7), jugé AVANT toute création : le dossier des
+    bilans ne se trouve ni dans le dossier servi à la tablette, ni autour du cabinet."""
+    dossier_pdf = serveur.resoudre_dossier_pdf(config, racine)
+    motif = serveur.motif_refus_racine_web(
+        os.path.join(racine, "formulaire"), racine, dossier_pdf)
+    if motif == "dossier-pdf":
+        raise Refus("Le dossier des bilans (dossier_pdf) se trouve dans le dossier "
+                    "formulaire, servi à la tablette : choisir un dossier_pdf hors de formulaire.")
+    if motif == "racine-cabinet":
+        raise Refus("Le dossier formulaire englobe le dossier de l'application "
+                    "(lien ou jonction) : vérifier l'installation.")
+    if motif:
+        raise Refus("Impossible de vérifier l'emplacement du dossier formulaire : "
+                    "vérifier les droits sur le dossier d'installation.")
+    return dossier_pdf
+
+
+def type_de_lecteur(racine_de_lecteur):
+    """Le résultat de GetDriveTypeW : 1 pour une lettre sans volume, 4 pour un lecteur
+    réseau. Isolé pour que les tests le simulent."""
+    import ctypes
+    noyau = ctypes.WinDLL("kernel32", use_last_error=True)
+    noyau.GetDriveTypeW.argtypes = [ctypes.c_wchar_p]
+    noyau.GetDriveTypeW.restype = ctypes.c_uint
+    return noyau.GetDriveTypeW(racine_de_lecteur)
+
+
+def controler_lecteur(dossier_pdf, lecteur=None):
+    """Refuse un dossier des bilans sur une lettre de lecteur inexistante ou
+    réseau : le lecteur réseau d'une session n'existe pas pour la tâche SYSTEM. Un
+    chemin UNC, lui, est accessible au compte machine : la sonde en juge."""
+    lecteur = lecteur or type_de_lecteur
+    chemin = os.path.normpath(dossier_pdf)
+    if chemin.startswith("\\\\"):
+        return
+    unite = os.path.splitdrive(chemin)[0]
+    if not unite:
+        return
+    genre = lecteur(unite + "\\")
+    if genre in (DRIVE_NO_ROOT_DIR, DRIVE_REMOTE):
+        raise Refus("Le dossier des bilans est sur le lecteur %s, qui n'existe pas ou est un "
+                    "lecteur réseau : la tâche (SYSTEM) ne le verrait pas. Choisir un chemin "
+                    "local ou UNC (\\\\serveur\\partage)." % unite)
+
+
+def port_est_libre(port):
+    """Le port peut-il être pris comme le serveur le prend ? Même classe, mêmes
+    options (double pile, pas de SO_REUSEADDR sous Windows) : le verdict est celui
+    qu'aurait le démarrage."""
+    import http.server
+    try:
+        essai = serveur.ServeurBilan(("", port), http.server.BaseHTTPRequestHandler)
+    except OSError:
+        return False
+    essai.server_close()
+    return True
+
+
+def une_sonde_de_sante(port, racine, delai=DELAI_UNE_SONDE_SANTE):
+    """Un `GET /sante` jugé avec la seule autorité du cabinet, nom d'hôte vérifié.
+    Rend (ok, motif) ; motif : "chaine" (le certificat n'est pas signé par l'autorité
+    du cabinet ou ne porte pas ce nom), "silence" (rien n'écoute, ou rien ne répond),
+    "reponse" (autre chose qu'un serveur du cabinet), "autorite" (autorite.crt
+    absente ou illisible). Jamais de CERT_NONE, jamais de repli en clair."""
+    cafile = os.path.join(racine, serveur.NOM_AUTORITE_CERT)
+    try:
+        contexte = ssl.create_default_context(cafile=cafile)
+    except (OSError, ssl.SSLError):
+        return False, "autorite"
+    contexte.check_hostname = True
+    contexte.verify_mode = ssl.CERT_REQUIRED
+    connexion = http.client.HTTPSConnection(
+        "localhost", port, timeout=delai, context=contexte)
+    try:
+        connexion.request("GET", "/sante")
+        reponse = connexion.getresponse()
+        corps = reponse.read(1024)
+        if reponse.status != 200:
+            return False, "reponse"
+        try:
+            etat = json.loads(corps.decode("utf-8")).get("etat")
+        except (ValueError, AttributeError):
+            return False, "reponse"
+        return (etat == "ok"), ("" if etat == "ok" else "reponse")
+    except ssl.SSLCertVerificationError:
+        return False, "chaine"
+    except (OSError, http.client.HTTPException):
+        return False, "silence"
+    finally:
+        connexion.close()
+
+
+def controler_port(port, racine, libre=None, sonde=None):
+    """Refuse un port tenu par un autre programme. Tenu par le serveur de cette
+    installation (une réinstallation, serveur en marche), il est accepté : preuve
+    par le certificat, signé par l'autorité de CE cabinet."""
+    libre = libre or port_est_libre
+    sonde = sonde or une_sonde_de_sante
+    if libre(port):
+        return
+    ok, _ = sonde(port, racine)
+    if not ok:
+        raise Refus("Le port %d est tenu par un autre programme : le libérer, ou choisir un "
+                    "autre port dans config.json (clé port) et dans le pare-feu." % port)
+
+
+# --------------------------------------------------------------------------
+# Commandes
+# --------------------------------------------------------------------------
+
+def controler_python(python, lire=None, proprietaire=None):
+    """Le Python que SYSTEM exécutera : le dossier de pythonw.exe en entier, puis ses
+    parents jusqu'à la racine du volume. Refus motivé, sinon rien."""
+    conseil = ("Réinstaller Python « pour tous les utilisateurs » (installation "
+               "personnalisée, case « Install Python for all users »), ou passer -Python "
+               "<chemin de pythonw.exe>.")
+    if os.path.basename(python).lower() != "pythonw.exe":
+        raise Refus("-Python doit désigner pythonw.exe (reçu : %s)." % os.path.basename(python))
+    # Avant toute lecture : l'alias du Store existe sur le disque comme un
+    # raccourci, que SYSTEM ne sait pas suivre.
+    if "\\windowsapps\\" in os.path.normpath(python).lower().replace("/", "\\") + "\\":
+        raise Refus("Ce pythonw.exe est l'alias du Microsoft Store : SYSTEM ne peut pas "
+                    "l'exécuter. " + conseil)
+    if not os.path.isfile(python):
+        raise Refus("pythonw.exe est introuvable à l'emplacement donné. " + conseil)
+    liens = liens_dans_le_chemin(python)
+    if liens:
+        raise Refus("Le chemin de Python passe par un lien ou une jonction (%s) : donner le "
+                    "chemin réel. %s" % (os.path.basename(liens[0]) or liens[0], conseil))
+    dossier = os.path.dirname(os.path.abspath(python))
+    defauts = defauts_de_droits(dossier, "arbre", recursif=True,
+                                lire=lire, proprietaire=proprietaire)
+    for parent in parents_jusqu_au_volume(dossier):
+        defauts += defauts_de_droits(parent, "parent", lire=lire, proprietaire=proprietaire)
+    if defauts:
+        raise Refus("Un compte ordinaire pourrait modifier ce que la tâche SYSTEM exécute (%s). %s"
+                    % (" ; ".join(defauts[:3]) + (" ; …" if len(defauts) > 3 else ""), conseil))
+
+
+def controler(python, racine=RACINE):
+    """Tous les contrôles préalables, en lecture seule. Lève Refus au premier échec."""
+    if not est_windows():
+        raise Refus("Ce contrôle ne s'exécute que sous Windows.")
+    config = lire_config(racine)
+    controler_python(python)
+    dossier_pdf = refuser_racine_web(racine, config)
+    controler_lecteur(dossier_pdf)
+    controler_port(config["port"], racine)
+    return config
+
+
+def refuser_hors_cabinet(racine=RACINE):
+    """Les commandes à effet ne se lancent ni hors de Windows, ni depuis un dépôt Git :
+    la racine d'un dépôt porte les données réelles d'un cabinet."""
+    if not est_windows():
+        raise Refus("Cette commande ne s'exécute que sous Windows, sur le PC du cabinet.")
+    if os.path.lexists(os.path.join(racine, ".git")):
+        raise Refus("Cette commande ne se lance jamais depuis un dépôt Git : "
+                    "elle modifie les droits du dossier.")
+
+
+def _a_un_lien(chemin):
+    info = os.lstat(chemin)
+    return bool(stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & ATTRIBUT_POINT_DE_REPRISE)
+
+
+def _sid(sid):
+    # `*` : icacls lit un SID plutôt qu'un nom, qui se traduit selon la langue.
+    return "*" + sid
+
+
+SID_UTILISATEURS = "S-1-5-32-545"
+
+
+def dossier_des_bilans_sous_la_racine(racine, dossier_pdf):
+    """Le dossier des bilans s'il est STRICTEMENT sous la racine, sinon None. Il ne
+    peut être ni la racine, ni sous serveur\\ ou mise-a-jour\\ : y donner la
+    modification aux utilisateurs ouvrirait ce que la tâche exécute."""
+    racine_n = serveur.forme_comparable(racine)
+    bilans_n = serveur.forme_comparable(dossier_pdf)
+    if bilans_n == racine_n or not serveur.chemin_contient(racine_n, bilans_n):
+        return None
+    for interdit in ("serveur", "mise-a-jour"):
+        if serveur.chemin_contient(serveur.forme_comparable(os.path.join(racine, interdit)),
+                                   bilans_n):
+            raise Refus("Le dossier des bilans ne peut pas se trouver dans %s : choisir un "
+                        "dossier_pdf ailleurs." % interdit)
+    return dossier_pdf
+
+
+def fichiers_secrets(racine, config):
+    """Les fichiers que SYSTEM et les administrateurs seuls peuvent lire : la
+    configuration (empreinte du mot de passe), la clé privée du serveur, la clé de
+    l'autorité. Les noms viennent du serveur, jamais recopiés ici. Un fichier absent
+    n'est pas listé ; une clé privée placée hors de la racine n'est pas de notre ressort."""
+    noms = ["config.json", config["cle_privee"], serveur.NOM_AUTORITE_CLE]
+    racine_n = serveur.forme_comparable(racine)
+    retenus = []
+    for nom in noms:
+        chemin = nom if os.path.isabs(nom) else os.path.join(racine, nom)
+        if serveur.chemin_contient(racine_n, serveur.forme_comparable(chemin)) \
+                and os.path.lexists(chemin) and chemin not in retenus:
+            retenus.append(chemin)
+    return retenus
+
+
+def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
+    """Les appels à icacls, dans l'ordre. Pure : rend des listes d'arguments.
+
+    La racine d'abord, SANS récursion et sans `/reset` : `mise-a-jour\\` est protégé
+    par maj.py et sa remise à zéro le rendrait « non de confiance » (maj.py le
+    viderait, sauvegarde de retour arrière comprise). Puis serveur\\ et formulaire\\,
+    remis à zéro (ils héritent alors de la racine), les fichiers de la racine un à
+    un, les secrets réservés à SY et BA, enfin le dossier des bilans."""
+    systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
+    utilisateurs = _sid(SID_UTILISATEURS)
+    plan = [
+        [racine, "/inheritance:r", "/grant:r",
+         systeme + ":(OI)(CI)F", admins + ":(OI)(CI)F", utilisateurs + ":(OI)(CI)RX"],
+        [racine, "/setowner", admins],
+    ]
+    for sous_dossier in ("serveur", "formulaire"):
+        chemin = os.path.join(racine, sous_dossier)
+        plan.append([chemin, "/reset", "/T", "/Q"])
+        plan.append([chemin, "/setowner", admins, "/T", "/Q"])
+    for fichier in fichiers_racine:
+        plan.append([fichier, "/reset"])
+        plan.append([fichier, "/setowner", admins])
+    for fichier in secrets_:
+        plan.append([fichier, "/inheritance:r", "/grant:r",
+                     systeme + ":F", admins + ":F"])
+    if bilans:
+        # Le praticien garde sur ses PDF le geste qu'il a aujourd'hui ; SYSTEM n'y
+        # exécute rien.
+        plan.append([bilans, "/grant", utilisateurs + ":(OI)(CI)M"])
+    return plan
+
+
+def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
+    """Pose les droits du dossier de l'application, puis relit tout : refuse si un
+    compte non sûr peut encore écrire. Rend le nombre d'opérations. Lève Refus."""
+    refuser_hors_cabinet(racine)
+    lancer = lancer or lancer_icacls
+    config = lire_config(racine)
+    dossier_pdf = refuser_racine_web(racine, config)
+    bilans = dossier_des_bilans_sous_la_racine(racine, dossier_pdf)
+
+    # Un lien posé avant nous ferait suivre icacls ailleurs : refus net.
+    parcourus = [racine]
+    for sous_dossier in ("serveur", "formulaire"):
+        base = os.path.join(racine, sous_dossier)
+        if not os.path.isdir(base):
+            raise Refus("Le dossier %s est introuvable dans le dossier de l'application."
+                        % sous_dossier)
+        for dossier, sous_dossiers, fichiers in os.walk(base):
+            parcourus.append(dossier)
+            parcourus.extend(os.path.join(dossier, nom) for nom in sous_dossiers + fichiers)
+    fichiers_racine = []
+    for entree in sorted(os.listdir(racine)):
+        chemin = os.path.join(racine, entree)
+        if os.path.isdir(chemin) and not _a_un_lien(chemin):
+            continue
+        fichiers_racine.append(chemin)
+    parcourus.extend(fichiers_racine)
+    for chemin in parcourus:
+        if _a_un_lien(chemin):
+            raise Refus("%s est un lien ou une jonction : le retirer avant l'installation."
+                        % os.path.relpath(chemin, racine))
+
+    if bilans:
+        os.makedirs(bilans, exist_ok=True)
+    secrets_ = fichiers_secrets(racine, config)
+    ordinaires = [f for f in fichiers_racine if f not in secrets_]
+    plan = plan_de_protection(racine, ordinaires, secrets_, bilans)
+    for arguments in plan:
+        code = lancer(arguments)
+        if code != 0:
+            cible = "la racine" if arguments[0] == racine else os.path.relpath(arguments[0], racine)
+            raise Refus("icacls a échoué (code %d) sur %s." % (code, cible))
+
+    # Relecture : ce que Windows a retenu, pas ce que nous avons demandé.
+    constats = defauts_de_droits(racine, "arbre", False, lire, proprietaire)
+    for fichier in ordinaires + secrets_:
+        constats += defauts_de_droits(fichier, "arbre", False, lire, proprietaire)
+    for sous_dossier in ("serveur", "formulaire"):
+        constats += defauts_de_droits(os.path.join(racine, sous_dossier), "arbre", True,
+                                      lire, proprietaire)
+    lire_droits = lire or lire_droits_windows
+    for fichier in secrets_:
+        try:
+            for _, sddl in lire_droits(fichier, False):
+                protege, motif = serveur.sddl_est_protege(sddl)
+                if not protege:
+                    constats.append("%s : n'est pas réservé à SYSTEM et aux administrateurs (%s)"
+                                    % (os.path.basename(fichier), motif))
+        except (OSError, ValueError) as erreur:
+            constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), erreur))
+    if constats:
+        raise Refus("Les droits posés ne sont pas ceux attendus (%s%s)."
+                    % (" ; ".join(constats[:3]), " ; …" if len(constats) > 3 else ""))
+    return len(plan)
+
+
+def sonder_depot(racine=RACINE):
+    """Lancée par la tâche de sonde, SOUS SYSTEM : crée le dossier des bilans s'il
+    manque (comme le fait demarrer()), y écrit puis efface un fichier. Aucun contenu
+    de patient, aucun nom de bilan, aucune lecture d'un PDF existant."""
+    refuser_hors_cabinet(racine)
+    config = lire_config(racine)
+    dossier_pdf = refuser_racine_web(racine, config)
+    nom = ".sonde-" + secrets.token_hex(8)
+    chemin = os.path.join(dossier_pdf, nom)
+    try:
+        os.makedirs(dossier_pdf, exist_ok=True)
+        descripteur = os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(descripteur, b"sonde\n")
+        finally:
+            os.close(descripteur)
+        os.remove(chemin)
+    except OSError as erreur:
+        raise Refus("Le compte SYSTEM ne peut pas écrire dans le dossier des bilans (%s) : "
+                    "choisir un chemin local ou UNC accessible à SYSTEM." % erreur.strerror)
+
+
+def sonder_sante(port, racine=RACINE, delai=DELAI_SANTE, sonde=None,
+                 pause=time.sleep, horloge=time.monotonic):
+    """Attend jusqu'à `delai` secondes un `/sante` correct. Une chaîne de certificats
+    refusée est un refus immédiat, nommé : aucune attente ne la réparera."""
+    sonde = sonde or une_sonde_de_sante
+    limite = horloge() + delai
+    while True:
+        ok, motif = sonde(port, racine)
+        if ok:
+            return
+        if motif == "chaine":
+            raise Refus("Le serveur répond, mais son certificat n'est pas signé par l'autorité "
+                        "du cabinet (ou ne porte pas le nom localhost) : régénérer le "
+                        "certificat, ou vérifier autorite.crt.")
+        if motif == "autorite":
+            raise Refus("autorite.crt est absente ou illisible : le certificat ne peut pas "
+                        "être vérifié.")
+        if horloge() >= limite:
+            raise Refus("Le serveur ne répond pas à /sante après %d s." % delai)
+        pause(PAUSE_SANTE)
+
+
+# --------------------------------------------------------------------------
+# Ligne de commande
+# --------------------------------------------------------------------------
+
+USAGE = ("usage : installation.py controler --python <pythonw.exe>\n"
+         "        installation.py proteger-racine\n"
+         "        installation.py sonder-depot\n"
+         "        installation.py sonder-sante --port <N>")
+
+
+def _ecrire(texte, flux):
+    flux.write(texte + "\n")
+    flux.flush()
+
+
+def main(argv=None, racine=RACINE):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] not in COMMANDES_A_EFFET + COMMANDES_EN_LECTURE:
+        _ecrire(USAGE, sys.stderr)
+        return 2
+    commande, reste = argv[0], argv[1:]
+    try:
+        if commande == "controler":
+            if len(reste) != 2 or reste[0] != "--python":
+                _ecrire(USAGE, sys.stderr)
+                return 2
+            controler(reste[1], racine)
+            _ecrire("Contrôles préalables : acceptés.", sys.stdout)
+        elif commande == "sonder-sante":
+            if len(reste) != 2 or reste[0] != "--port" or not reste[1].isdigit():
+                _ecrire(USAGE, sys.stderr)
+                return 2
+            sonder_sante(int(reste[1]), racine)
+            _ecrire("Le serveur répond à /sante, certificat signé par l'autorité du cabinet.",
+                    sys.stdout)
+        elif reste:
+            _ecrire(USAGE, sys.stderr)
+            return 2
+        elif commande == "proteger-racine":
+            nombre = proteger_racine(racine)
+            _ecrire("Droits du dossier de l'application posés et relus (%d opérations)." % nombre,
+                    sys.stdout)
+        else:
+            sonder_depot(racine)
+            _ecrire("Le dossier des bilans est inscriptible par ce compte.", sys.stdout)
+    except Refus as refus:
+        _ecrire("REFUS : " + str(refus), sys.stdout)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    for flux in (sys.stdout, sys.stderr):
+        # Une console qui ne sait pas écrire un accent ne doit pas faire planter
+        # l'installateur au moment de dire pourquoi il refuse.
+        if hasattr(flux, "reconfigure"):
+            flux.reconfigure(errors="replace")
+    sys.exit(main())

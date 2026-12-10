@@ -187,12 +187,35 @@ règle de pare-feu. Pour revenir au lancement manuel : `.\desinstaller-demarrage
 retire d'abord la tâche de mise à jour et **refuse** tant qu'elle tourne (réessayer dans
 quelques minutes).
 
+**Droits (C3-T3b).** La tâche exécute, sous SYSTEM, `pythonw.exe` et `serveur\serveur.py` :
+l'installateur refuse donc de l'enregistrer tant qu'un compte ordinaire peut modifier le
+Python lancé, ses dossiers parents, le dossier de l'application, `serveur\` ou `formulaire\`.
+Python doit être installé **pour tous les utilisateurs** (`C:\Program Files\Python3xx`) ;
+sinon l'installateur refuse avec un message qui nomme le geste, et `-Python <chemin de
+pythonw.exe>` désigne une installation qui l'est. **Aucune dérogation** : il n'y a pas de motif
+d'exécuter sous SYSTEM un code que l'utilisateur peut modifier. L'installateur pose ensuite
+lui-même des droits restreints (SYSTEM et administrateurs : contrôle total ; utilisateurs :
+lecture ; `config.json`, `cle.pem` et `autorite-cle.pem` : SYSTEM et administrateurs seulement ;
+`bilans\` : modification pour les utilisateurs, le praticien garde ses PDF), les relit, puis
+vérifie que `dossier_pdf` est inscriptible **par SYSTEM** (une tâche jetable
+`BilanPosturo-Sonde`, retirée aussitôt) et, en fin, que `/sante` répond avec un certificat
+signé par l'autorité du cabinet. `mise-a-jour\` n'est jamais touché.
+
+**Conséquence au quotidien :** le dossier de l'application n'est plus modifiable par un compte
+ordinaire. `demarrer-serveur.bat` et `python serveur\serveur.py --config` se lancent dans une
+**console administrateur**. **Retour arrière** si un droit gêne le praticien : console
+administrateur, `icacls C:\BilanPosturo /inheritance:e` (l'héritage de `C:\` revient ;
+`mise-a-jour\`, protégé, n'est pas touché ; le serveur continue de tourner).
+
 Avant une installation à distance, faire passer le contrôle seul : il vérifie
-l'emplacement du script, `config.json` et `pythonw.exe`, puis s'arrête avant
-la tâche planifiée et le pare-feu, sans rien modifier.
+l'emplacement du script, `config.json`, `pythonw.exe` et ses droits, le dossier des bilans
+(emplacement, lecteur) et le port, puis s'arrête avant les droits, les tâches planifiées et le
+pare-feu, sans rien modifier. La sonde sous SYSTEM est une tâche : elle n'existe donc pas en
+`-Verifier`, seulement à l'installation.
 
 ```powershell
 .\installer-demarrage.ps1 -Verifier   # contrôle seul, ne modifie rien
+.\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"
 ```
 
 ```powershell

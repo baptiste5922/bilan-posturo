@@ -20,6 +20,8 @@ $ErrorActionPreference = "Stop"
 $NOM_TACHE = "BilanPosturo"
 # Egal a NOM_TACHE_MAJ de serveur\maj.py (un test les compare).
 $NOM_TACHE_MAJ = "BilanPosturo-MiseAJour"
+# Egal a NOM_TACHE_SONDE de installer-demarrage.ps1 (un test les compare).
+$NOM_TACHE_SONDE = "BilanPosturo-Sonde"
 
 # La mise a jour d'abord : une tache qui lance le serveur ne doit pas survivre a
 # celle qu'elle relancerait.
@@ -32,6 +34,12 @@ if ($tacheMaj) {
     }
     Unregister-ScheduledTask -TaskName $NOM_TACHE_MAJ -Confirm:$false
     Write-Host "Mise a jour automatique retiree."
+}
+
+# La sonde jetable de l'installateur, si une interruption brutale en a laisse une.
+if (Get-ScheduledTask -TaskName $NOM_TACHE_SONDE -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false
+    Write-Host "Sonde orpheline retiree."
 }
 
 if (-not (Get-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue)) {

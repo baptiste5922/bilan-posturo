@@ -142,13 +142,16 @@ rm -rf "$PAQUET"
 # renouvelé seul, et le cabinet retrouve la séance de réémission tous les 27 mois.
 # Depuis C8-T1, serveur/licence.py y figure aussi : serveur.py l'importe en tête de
 # fichier, et sans lui le serveur ne démarre plus du tout.
+# Depuis C3-T3b, serveur/installation.py y figure aussi : installer-demarrage.ps1 le lance
+# pour juger les droits du Python, poser ceux du dossier et sonder /sante, et refuse
+# d'installer sans lui. Un paquet qui n'en porterait pas échouerait chez le client.
 for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
                    "$PAQUET/formulaire/index.html" "$PAQUET/formulaire/index-v1.html" \
                    "$PAQUET/formulaire/moteur/rendu.js" "$PAQUET/formulaire/schema.json" \
                    "$PAQUET/formulaire/version.json" \
                    "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
                    "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py" \
-                   "$PAQUET/serveur/licence.py"; do
+                   "$PAQUET/serveur/licence.py" "$PAQUET/serveur/installation.py"; do
     if ! unzip -l "$PAQUET.zip" "$obligatoire" > /dev/null 2>&1; then
         # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
         # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet
