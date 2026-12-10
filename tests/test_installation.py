@@ -407,7 +407,7 @@ class DefautsDeDroits(unittest.TestCase):
         self.assertEqual(len(vus), 3)
         self.assertEqual(os.path.basename(vus[0]), "py")
         # Les noms de `lire` sont relatifs au PARENT de la racine, comme ceux d'icacls.
-        parent = os.path.dirname("/x/py")
+        parent = os.path.dirname(os.path.normpath("/x/py"))
         self.assertEqual(vus[1], os.path.join(parent, "py\\Lib"))
         self.assertEqual(vus[2], os.path.join(parent, "py\\Lib\\os.py"))
 
@@ -519,6 +519,22 @@ class ControlesEnLectureSeule(unittest.TestCase):
         dossier = installation.refuser_racine_web(self.racine, {"dossier_pdf": "bilans"})
         self.assertEqual(dossier, os.path.join(self.racine, "bilans"))
         self.assertFalse(os.path.exists(dossier))
+
+    def test_un_partage_injoignable_n_est_pas_un_emplacement_indetermine(self):
+        # Sous Python 3.9, `realpath` d'un partage injoignable échoue : le serveur juge
+        # « indéterminé ». Ce n'est pas un refus de l'installateur (la sonde juge l'accès),
+        # mais tout autre chemin indéterminé l'est (échec fermé).
+        partage = "\\\\serveur\\partage\\bilans"
+        def resoudre(config, racine=None):
+            return config["dossier_pdf"]
+        with unittest.mock.patch.object(serveur, "motif_refus_racine_web",
+                                        return_value="indetermine"), \
+                unittest.mock.patch.object(serveur, "resoudre_dossier_pdf", resoudre):
+            self.assertEqual(
+                installation.refuser_racine_web(self.racine, {"dossier_pdf": partage}), partage)
+            for autre in ("bilans", "D:\\bilans", "\\bilans"):
+                with self.assertRaises(installation.Refus, msg=autre):
+                    installation.refuser_racine_web(self.racine, {"dossier_pdf": autre})
 
     # --- lecteur --------------------------------------------------------------
 
@@ -701,8 +717,9 @@ class PlanDeProtection(unittest.TestCase):
         for arguments in plan:
             if arguments[0] == self.racine:
                 self.assertNotIn("/T", arguments)
-                self.assertNotIn("/reset", arguments)
-        self.assertIn("/inheritance:r", plan[0])
+        # La remise à zéro (non récursive) ôte l'entrée du créateur, puis l'héritage est coupé.
+        self.assertEqual(plan[0], [self.racine, "/reset"])
+        self.assertIn("/inheritance:r", plan[1])
 
     def test_aucune_commande_ne_touche_mise_a_jour(self):
         # M8 : « reset » sur la racine rendrait mise-a-jour\ « non de confiance » :
@@ -739,6 +756,15 @@ class PlanDeProtection(unittest.TestCase):
         self.assertEqual(vus, secrets_)
         # Le certificat public, lui, n'a rien de secret.
         self.assertNotIn(os.path.join(self.racine, "certificat.pem"), vus)
+
+    def test_chaque_secret_est_remis_a_zero_avant_d_etre_reserve(self):
+        # Une entrée explicite du créateur survivrait à `/inheritance:r` seul.
+        plan = self.plan()
+        for secret in ("config.json", "cle.pem", "autorite-cle.pem"):
+            chemin = os.path.join(self.racine, secret)
+            indices = [i for i, a in enumerate(plan) if a[0] == chemin]
+            self.assertEqual(plan[indices[0]], [chemin, "/reset"], secret)
+            self.assertIn("/inheritance:r", plan[indices[1]], secret)
 
     def test_les_noms_des_secrets_viennent_du_serveur(self):
         # Une liste recopiée ici finirait par diverger : on change les noms du serveur,

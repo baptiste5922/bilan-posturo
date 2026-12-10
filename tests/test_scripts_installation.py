@@ -2013,8 +2013,10 @@ class InstallationSousWindows(unittest.TestCase):
         os.mkdir(mise_a_jour)
         with open(os.path.join(mise_a_jour, "temoin.txt"), "w") as f:
             f.write("sauvegarde du retour arriere")
-        icacls_ou_echec(mise_a_jour, "/inheritance:r", "/grant:r", SID_SY + ":(OI)(CI)F",
-                        SID_BA + ":(OI)(CI)F")
+        # Protégé EXACTEMENT comme le fait le client de mise à jour (propriétaire BA,
+        # héritage coupé, entrée du créateur retirée) : une copie du geste ne prouverait rien.
+        import maj
+        maj._proteger_windows(mise_a_jour)
         icacls_ou_echec(mise_a_jour, "/setowner", SID_BA, "/T", "/C", "/Q")
         avant = self.droits_de(mise_a_jour, recursif=True)
         self.assertTrue(serveur.sddl_est_protege(avant[0][1])[0], avant)

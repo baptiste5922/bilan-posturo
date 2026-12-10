@@ -410,6 +410,11 @@ def refuser_racine_web(racine, config):
     if motif == "racine-cabinet":
         raise Refus("Le dossier formulaire englobe le dossier de l'application "
                     "(lien ou jonction) : vérifier l'installation.")
+    if motif == "indetermine" and dossier_pdf.replace("/", "\\").startswith("\\\\"):
+        # Un partage injoignable de ce poste : `realpath` y échoue sous 3.9. Il ne peut
+        # pas être sous formulaire\\ ; la sonde sous SYSTEM en juge l'accès, et le serveur
+        # refuserait de démarrer s'il englobait le cabinet (jamais de repli en silence).
+        return dossier_pdf
     if motif:
         raise Refus("Impossible de vérifier l'emplacement du dossier formulaire : "
                     "vérifier les droits sur le dossier d'installation.")
@@ -630,14 +635,19 @@ def fichiers_secrets(racine, config):
 def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
     """Les appels à icacls, dans l'ordre. Pure : rend des listes d'arguments.
 
-    La racine d'abord, SANS récursion et sans `/reset` : `mise-a-jour\\` est protégé
-    par maj.py et sa remise à zéro le rendrait « non de confiance » (maj.py le
-    viderait, sauvegarde de retour arrière comprise). Puis serveur\\ et formulaire\\,
-    remis à zéro (ils héritent alors de la racine), les fichiers de la racine un à
-    un, les secrets réservés à SY et BA, enfin le dossier des bilans."""
+    La racine d'abord, JAMAIS en récursif : `mise-a-jour\\` est protégé par maj.py et
+    une remise à zéro récursive le rendrait « non de confiance » (maj.py le viderait,
+    sauvegarde de retour arrière comprise). Remise à zéro de la racine seule avant la
+    coupure de l'héritage : sur un dossier neuf, Windows y a posé une entrée explicite
+    pour son CRÉATEUR (`OW`, `LA` ou un SID, avec tous les droits) que `/inheritance:r`
+    ne retire pas, et la relecture refuserait (relevé en CI, 10 décembre 2026) ; seul
+    `/reset` la fait disparaître. Puis serveur\\ et formulaire\\, remis à zéro (ils
+    héritent alors de la racine), les fichiers de la racine un à un, les secrets
+    (remis à zéro puis réservés à SY et BA), enfin le dossier des bilans."""
     systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
     utilisateurs = _sid(SID_UTILISATEURS)
     plan = [
+        [racine, "/reset"],
         [racine, "/inheritance:r", "/grant:r",
          systeme + ":(OI)(CI)F", admins + ":(OI)(CI)F", utilisateurs + ":(OI)(CI)RX"],
         [racine, "/setowner", admins],
@@ -650,6 +660,7 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
         plan.append([fichier, "/reset"])
         plan.append([fichier, "/setowner", admins])
     for fichier in secrets_:
+        plan.append([fichier, "/reset"])
         plan.append([fichier, "/inheritance:r", "/grant:r",
                      systeme + ":F", admins + ":F"])
     if bilans:
