@@ -536,6 +536,44 @@ class ControlesEnLectureSeule(unittest.TestCase):
                 with self.assertRaises(installation.Refus, msg=autre):
                     installation.refuser_racine_web(self.racine, {"dossier_pdf": autre})
 
+    # --- l'ensemble -----------------------------------------------------------
+
+    def test_controler_enchaine_les_quatre_controles_dans_l_ordre(self):
+        # M9 : un contrôle retiré de `controler` laisserait les tests de chaque contrôle
+        # verts tout en rendant l'installateur aveugle sur ce point.
+        appels = []
+        ecrire_config(self.racine, port=8123, dossier_pdf="bilans")
+
+        def espion(nom, retour=None):
+            def appel(*arguments, **options):
+                appels.append((nom, arguments))
+                return retour
+            return appel
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True), \
+                unittest.mock.patch.object(installation, "controler_python", espion("python")), \
+                unittest.mock.patch.object(installation, "refuser_racine_web",
+                                           espion("racine-web", "/bilans")), \
+                unittest.mock.patch.object(installation, "controler_lecteur", espion("lecteur")), \
+                unittest.mock.patch.object(installation, "controler_port", espion("port")):
+            installation.controler("/p/pythonw.exe", self.racine)
+        self.assertEqual([nom for nom, _ in appels], ["python", "racine-web", "lecteur", "port"])
+        self.assertEqual(appels[0][1], ("/p/pythonw.exe",))
+        self.assertEqual(appels[2][1], ("/bilans",))
+        self.assertEqual(appels[3][1], (8123, self.racine))
+
+    def test_controler_s_arrete_au_premier_refus(self):
+        appels = []
+
+        def refuse(*arguments):
+            raise installation.Refus("non")
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True), \
+                unittest.mock.patch.object(installation, "controler_python", refuse), \
+                unittest.mock.patch.object(installation, "controler_port",
+                                           lambda *a: appels.append(a)):
+            with self.assertRaises(installation.Refus):
+                installation.controler("/p/pythonw.exe", self.racine)
+        self.assertEqual(appels, [])
+
     # --- lecteur --------------------------------------------------------------
 
     def test_lecteur_inexistant_ou_reseau_refuse(self):
