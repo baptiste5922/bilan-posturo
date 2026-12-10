@@ -41,6 +41,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import ssl
 import stat
 import subprocess
@@ -443,17 +444,38 @@ def controler_lecteur(dossier_pdf, lecteur=None):
                     "local ou UNC (\\\\serveur\\partage)." % unite)
 
 
-def port_est_libre(port):
-    """Le port peut-il être pris comme le serveur le prend ? Même classe, mêmes
-    options (double pile, pas de SO_REUSEADDR sous Windows) : le verdict est celui
-    qu'aurait le démarrage."""
-    import http.server
+def _liaison_possible(famille, port):
+    """Une socket de cette famille peut-elle se lier au port, avec les options du
+    serveur (pas de SO_REUSEADDR sous Windows, double pile en IPv6) ? Une famille
+    absente de la machine n'a rien qui écoute : elle ne refuse rien."""
     try:
-        essai = serveur.ServeurBilan(("", port), http.server.BaseHTTPRequestHandler)
+        prise = socket.socket(famille, socket.SOCK_STREAM)
     except OSError:
-        return False
-    essai.server_close()
-    return True
+        return True
+    try:
+        if os.name != "nt":
+            prise.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if famille == socket.AF_INET6:
+            try:
+                prise.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            except OSError:
+                pass
+        try:
+            prise.bind(("", port))
+        except OSError:
+            return False
+        return True
+    finally:
+        prise.close()
+
+
+def port_est_libre(port):
+    """Le port est-il libre pour le serveur ? On essaie les DEUX familles, sans le
+    repli du serveur : `ServeurBilan` retombe en IPv4 quand la liaison double pile
+    échoue ; sous Windows, ce repli a paru libre un port qu'un autre programme tenait
+    déjà (relevé en CI, 10 décembre 2026 : `port_est_libre` rendait vrai)."""
+    return (_liaison_possible(socket.AF_INET6, port)
+            and _liaison_possible(socket.AF_INET, port))
 
 
 def une_sonde_de_sante(port, racine, delai=DELAI_UNE_SONDE_SANTE):

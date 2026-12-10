@@ -406,7 +406,10 @@ class DefautsDeDroits(unittest.TestCase):
         installation.defauts_de_droits("/x/py", "arbre", True, lire, proprietaire)
         self.assertEqual(len(vus), 3)
         self.assertEqual(os.path.basename(vus[0]), "py")
-        self.assertEqual(os.path.dirname(vus[1]), os.path.dirname(vus[0]))
+        # Les noms de `lire` sont relatifs au PARENT de la racine, comme ceux d'icacls.
+        parent = os.path.dirname("/x/py")
+        self.assertEqual(vus[1], os.path.join(parent, "py\\Lib"))
+        self.assertEqual(vus[2], os.path.join(parent, "py\\Lib\\os.py"))
 
     def test_parents_jusqu_au_volume(self):
         volume = os.path.abspath(os.sep)
@@ -717,7 +720,8 @@ class PlanDeProtection(unittest.TestCase):
             for argument in arguments[1:]:
                 if ":" in argument and not argument.startswith("/"):
                     self.assertTrue(argument.startswith("*S-1-5-"), argument)
-        texte = " ".join(" ".join(a) for a in self.plan())
+        # Sans les chemins (ceux d'un lanceur contiennent « Users »).
+        texte = " ".join(" ".join(a[1:]) for a in self.plan())
         for nom in ("Administrators", "Administrateurs", "SYSTEM", "Users", "Utilisateurs"):
             self.assertNotIn(nom, texte)
 
@@ -1162,7 +1166,7 @@ class GardesDuModule(unittest.TestCase):
 
     def test_bibliotheque_standard_seule(self):
         autorises = {"http", "json", "os", "re", "secrets", "shutil", "ssl", "stat",
-                     "subprocess", "sys", "tempfile", "time", "ctypes", "serveur"}
+                     "socket", "subprocess", "sys", "tempfile", "time", "ctypes", "serveur"}
         importes = set()
         for noeud in ast.walk(self.arbre):
             if isinstance(noeud, ast.Import):

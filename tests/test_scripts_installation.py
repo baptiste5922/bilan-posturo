@@ -1895,9 +1895,9 @@ class InstallationSousWindows(unittest.TestCase):
             "ForEach-Object { $_.TaskName }); "
             "$r = [bool](Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue); "
             "Write-Output ('ETAT|' + ($t -join ',') + '|' + $r)" % NOM_DE_LA_REGLE, "etat-du-poste")
-        trouve = re.search(r"ETAT\\|([^|]*)\\|(True|False)", sortie)
+        trouve = re.search(r"ETAT\|([^|]*)\|(True|False)", sortie)
         if code != 0 or trouve is None:
-            self.fail("état du poste illisible (code %s) :\\n%s" % (code, sortie))
+            self.fail("état du poste illisible (code %s) :\n%s" % (code, sortie))
         taches = {n for n in trouve.group(1).split(",") if n}
         return taches, trouve.group(2) == "True"
 
@@ -1936,7 +1936,7 @@ class InstallationSousWindows(unittest.TestCase):
         brut = sortie.lower()
         if "requires" in brut and "administrat" in brut:
             self.fail("le lanceur n'est pas administrateur : #Requires -RunAsAdministrator "
-                      "refuse le script. Ce test ne se saute pas.\\n" + sortie)
+                      "refuse le script. Ce test ne se saute pas.\n" + sortie)
         return code, sortie
 
     def exiger_une_installation_reussie(self, code, sortie):
@@ -1960,7 +1960,7 @@ class InstallationSousWindows(unittest.TestCase):
         installation.controler_python(self.python)
         self.assertEqual(installation.defauts_de_droits(
             os.path.dirname(self.python), "arbre", True), [])
-        # Le Python du lanceur GitHub hérite de C:\\ : refusé (relevé du 10 décembre 2026).
+        # Le Python du lanceur GitHub hérite de C:\ : refusé (relevé du 10 décembre 2026).
         if os.environ.get("GITHUB_ACTIONS"):
             du_lanceur = os.path.join(sys.base_prefix, "pythonw.exe")
             with self.assertRaises(installation.Refus) as ctx:
@@ -1998,7 +1998,7 @@ class InstallationSousWindows(unittest.TestCase):
                 comptes_presents = {compte for _, _, _, compte in installation.entrees_de_droits(sddl)}
                 self.assertEqual({c.upper() for c in comptes_presents}, {"SY", "BA"}, sddl)
                 self.assertTrue(serveur.sddl_est_protege(sddl)[0], sddl)
-        # Les utilisateurs lisent, sans plus, le reste du dossier ; ils modifient bilans\\.
+        # Les utilisateurs lisent, sans plus, le reste du dossier ; ils modifient bilans\.
         [(_, sddl_certificat)] = self.droits_de(os.path.join(self.dossier, "certificat.pem"))
         self.assertIn("BU", {c for _, _, _, c in installation.entrees_de_droits(sddl_certificat)})
         [(_, sddl_bilans)] = self.droits_de(os.path.join(self.dossier, "bilans"))
@@ -2067,7 +2067,7 @@ class InstallationSousWindows(unittest.TestCase):
     # --- 8.4 : les refus ne laissent aucune trace ------------------------------------------
 
     def test_un_python_modifiable_par_les_utilisateurs_est_refuse(self):
-        copie = os.path.join(os.environ.get("SystemDrive", "C:") + "\\\\",
+        copie = os.path.join(os.environ.get("SystemDrive", "C:") + "\\",
                              "bilan-python-refus-" + secrets.token_hex(4))
         self.addCleanup(shutil.rmtree, copie, ignore_errors=True)
         shutil.copytree(os.path.dirname(self.python), copie)
@@ -2108,13 +2108,13 @@ class InstallationSousWindows(unittest.TestCase):
         import json
         import string
         libres = [c for c in reversed(string.ascii_uppercase)
-                  if not os.path.exists(c + ":\\\\")]
+                  if not os.path.exists(c + ":\\")]
         self.assertTrue(libres, "aucune lettre de lecteur libre")
         lettre = libres[0]
         chemin = os.path.join(self.dossier, "config.json")
         with open(chemin) as f:
             config = json.load(f)
-        config["dossier_pdf"] = lettre + ":\\\\bilans"
+        config["dossier_pdf"] = lettre + ":\\bilans"
         with open(chemin, "w") as f:
             json.dump(config, f)
         code, sortie = self.installer()
