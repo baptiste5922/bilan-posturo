@@ -18,6 +18,13 @@ Branche `c3-t3b-systeme`. Mis à jour à chaque commit.
   charge du runner ; sans rapport avec cette tranche). Le run précédent avait de même fait tomber
   `test_maj_windows.WindowsReel.test_pilote_de_tache_planifiee_sur_une_tache_jetable` (lecture d'un
   fichier de battement vide) : deux intermittents de C5-T2, à verser à la feuille de route.
+- **Revue du 11 décembre (À LIVRER, 9 mineurs) :** les huit premiers sont corrigés (le neuvième,
+  les accents des quatre premiers commits, est repris à la fusion) : `port_est_libre` éprouvé par
+  une fausse `socket` (M24), nom de la config lu dans `serveur.CONFIG` (M25, M26), tout échec
+  d'`icacls` après le premier effet passe par le message du retour arrière (M27), un seul prédicat de
+  lien (M28), scripts Windows du paquet convertis en CRLF à la copie et jugés sur l'archive (M29, M30),
+  `$pythonw` distinct de `$Python` (M31), contrat §13 « Écarts constatés à l'implémentation »,
+  `README.md` et `docs/architecture-serveur.md`. Mises en échec M24 à M31 consignées.
 - **Suites sur le Mac :** `python3` 615 + 1 131 tests, `python3 -O` idem, `npm test` 1 746 tests, 0 échec.
 - **À faire par Baptiste :** critère 8.11 (VM), à compléter par : une installation depuis
   `Téléchargements` (refusée), avec des secrets créés sans élévation (acceptée), un chemin avec espaces.

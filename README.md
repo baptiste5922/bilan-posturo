@@ -158,6 +158,23 @@ Because the task runs as SYSTEM, `dossier_pdf` must be an absolute local path
 or a UNC path: a network drive mapped in the practitioner's session does not
 exist for SYSTEM.
 
+What SYSTEM runs must not be modifiable by an ordinary account, so the installer
+checks it, and refuses with the gesture to make, before changing anything:
+
+- Python must be installed **for all users** (`pythonw.exe` under `Program Files`), or
+  passed by its full path with `-Python <path to pythonw.exe>`. A virtual environment
+  is refused;
+- the application folder belongs at the **root of a drive** (`C:\BilanPosturo`), not
+  under the user profile (Downloads, Documents, Desktop): the installer judges its
+  parents too;
+- once it has checked, it restricts the folder's permissions (`serveur\`, `formulaire\`,
+  secrets), and **commands that write there** (`serveur.py --config`,
+  `demarrer-serveur.bat`) are run in an administrator console with the **full path
+  of the checked `python.exe`**, never the one found through `PATH`.
+
+`-Verifier` runs all these checks and changes nothing. Details and rollback:
+`docs/Mode_emploi.md`, `docs/USER-GUIDE.md`, `docs/recette-installation.md`.
+
 ## Configuration
 
 `config.json`, created by `--config`:
@@ -324,6 +341,8 @@ bilan-posturo/
 ├── serveur/
 │   ├── serveur.py          HTTPS server and delivery endpoint
 │   ├── generer_autorite.py certificate authority + server certificate
+│   ├── installation.py     what `installer-demarrage.ps1` runs: judges the Python and folder
+│   │                       permissions, sets them, probes the server (C3-T3b)
 │   ├── signature_ed25519.py  Ed25519 verification, pure Python (C5-T1)
 │   ├── paquet_signe.py     checks a signed update package; extracts nothing
 │   └── maj.py              update client: fetches (C5-T2b) or is given a signed package, applies it in the night range, rolls back by itself (C5-T2a)

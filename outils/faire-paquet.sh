@@ -88,10 +88,21 @@ PAQUET="BilanPosturo-$(date +%Y-%m-%d)"
 rm -rf "$PAQUET" "$PAQUET.zip"
 mkdir -p "$PAQUET"
 
-cp demarrer-serveur.bat "$PAQUET/"
+# Les scripts qui s'exécutent sous Windows partent TOUJOURS en CRLF, quel que soit l'arbre
+# de travail : `.gitattributes` le demande, mais un outil qui réécrit un fichier sur le Mac
+# le laisse en LF, et `cmd.exe` n'est pas fiable sur des fins de ligne Unix (blocs
+# multi-lignes, étiquettes). Le BOM des .ps1 est un octet comme un autre : il passe tel quel.
+copier_en_crlf() {
+    for source in "$@"; do
+        tr -d '\r' < "$source" | awk '{ printf "%s\r\n", $0 }' > "$PAQUET/$(basename "$source")" \
+            || { echo "ERREUR : conversion en CRLF de $source impossible." >&2; exit 1; }
+    done
+}
+
+copier_en_crlf demarrer-serveur.bat
 # Scripts d'installation du démarrage automatique : ils s'exécutent au
 # cabinet, pas ici, et doivent donc voyager avec le paquet.
-cp installer-demarrage.ps1 desinstaller-demarrage.ps1 "$PAQUET/"
+copier_en_crlf installer-demarrage.ps1 desinstaller-demarrage.ps1
 cp -R formulaire serveur "$PAQUET/"
 # Le schéma du client remplace celui de formulaire/ (son miroir, gardé égal par
 # tests/test_schema_client.js). Le dossier clients/ lui-même ne voyage jamais :

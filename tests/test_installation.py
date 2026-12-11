@@ -669,6 +669,42 @@ class ControlesEnLectureSeule(unittest.TestCase):
                 installation.controler_port(port, self.racine)
         self.assertTrue(installation.port_est_libre(port))
 
+    def test_le_port_est_juge_dans_les_deux_familles(self):
+        # Revue C3-T3b : « IPv4 seul » survivait sur le Mac, où l'IPv4 se lie par-dessus une
+        # double pile grâce à SO_REUSEADDR. Une fausse socket rend le mordant indépendant
+        # du système : chaque famille est essayée, et le refus d'une seule suffit.
+        for refusees, attendu in (((), True), ((socket.AF_INET6,), False),
+                                  ((socket.AF_INET,), False)):
+            essayees = []
+
+            class FausseSocket(object):
+                def __init__(self, famille, genre=None):
+                    essayees.append(famille)
+                    self.famille = famille
+
+                def setsockopt(self, *arguments):
+                    pass
+
+                def bind(self, adresse):
+                    if self.famille in refusees:
+                        raise OSError("adresse déjà utilisée")
+
+                def close(self):
+                    pass
+
+            with self.subTest(refusees=refusees):
+                with unittest.mock.patch.object(installation.socket, "socket", FausseSocket):
+                    self.assertEqual(installation.port_est_libre(8000), attendu)
+                self.assertIn(socket.AF_INET6, essayees)
+                if socket.AF_INET6 not in refusees:
+                    self.assertIn(socket.AF_INET, essayees)
+
+    def test_une_famille_absente_de_la_machine_ne_refuse_rien(self):
+        def sans_ipv6(famille, genre=None):
+            raise OSError("famille d'adresses non prise en charge")
+        with unittest.mock.patch.object(installation.socket, "socket", sans_ipv6):
+            self.assertTrue(installation.port_est_libre(8000))
+
     # --- python ---------------------------------------------------------------
 
     def faire_python(self, dossier="py"):
@@ -958,6 +994,21 @@ class PlanDeProtection(unittest.TestCase):
         noms = sorted(os.path.basename(s) for s in secrets_)
         self.assertEqual(noms, ["ca-privee.pem", "config.json", "sous-cle.pem"])
 
+    def test_le_nom_de_la_config_vient_du_serveur(self):
+        # Revue C3-T3b : « config.json » recopié protégerait un fichier qui n'existe plus
+        # et laisserait le vrai (l'empreinte du mot de passe) lisible par tous.
+        nouveau = os.path.join(self.racine, "reglages.json")
+        with open(nouveau, "w") as f:
+            f.write("{}")
+        with unittest.mock.patch.object(serveur, "CONFIG", nouveau):
+            self.assertEqual(installation.nom_de_la_config(), "reglages.json")
+            self.assertIn(nouveau, installation.fichiers_secrets(self.racine, self.config))
+            with self.assertRaises(installation.Refus):
+                os.remove(os.path.join(self.racine, "reglages.json"))
+                installation.lire_config(self.racine)
+            self.assertNotIn("config.json", [os.path.basename(s) for s in
+                                              installation.fichiers_secrets(self.racine, self.config)])
+
     def test_une_cle_hors_de_la_racine_n_est_pas_notre_affaire(self):
         dehors = os.path.realpath(tempfile.mkdtemp(prefix="bilan-dehors-"))
         self.addCleanup(shutil.rmtree, dehors, ignore_errors=True)
@@ -1098,6 +1149,27 @@ class ProtegerRacine(unittest.TestCase):
             self.assertIn("/inheritance:e", message)
             self.assertIn("relancer l'installateur", message)
             self.assertNotIn("\n", message)
+
+    def test_un_icacls_qui_expire_ou_disparait_apres_le_premier_effet_donne_le_retour_arriere(self):
+        # Revue C3-T3b : `lancer_icacls` lève TimeoutExpired ou FileNotFoundError ; sans
+        # enveloppe, le module sortait sur une trace Python, sans le message du retour arrière.
+        for erreur in (subprocess.TimeoutExpired("icacls", 300),
+                       FileNotFoundError("icacls.exe"), PermissionError("refusé")):
+            appels = []
+
+            def lancer(arguments, erreur=erreur, appels=appels):
+                appels.append(arguments)
+                if len(appels) > 1:
+                    raise erreur
+                return 0
+            with self.subTest(erreur=erreur.__class__.__name__):
+                with self.assertRaises(installation.Refus) as ctx:
+                    self.proteger(lancer=lancer)
+                message = str(ctx.exception)
+                self.assertEqual(len(appels), 2)
+                self.assertIn("modifiés", message)
+                self.assertIn("/inheritance:e", message)
+                self.assertNotIn("\n", message)
 
     def test_jamais_de_commande_sur_mise_a_jour(self):
         self.proteger()
@@ -1412,6 +1484,41 @@ class GardesDuModule(unittest.TestCase):
             elif isinstance(noeud, ast.ImportFrom):
                 importes.add((noeud.module or "").split(".")[0])
         self.assertEqual(importes - autorises, set())
+
+    def test_tout_ce_que_l_installateur_emprunte_au_serveur_existe(self):
+        # docs/architecture-serveur.md : renommer une de ces entrées casserait l'installateur
+        # au cabinet, pas au développement. Dérivé de l'AST, jamais une liste recopiée.
+        emprunts = {n.attr for n in ast.walk(self.arbre)
+                    if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                    and n.value.id == "serveur"}
+        self.assertGreaterEqual(len(emprunts), 12)
+        self.assertEqual(sorted(a for a in emprunts if not hasattr(serveur, a)), [])
+
+    def test_un_seul_predicat_de_lien(self):
+        # Revue C3-T3b : la détection de liens était écrite deux fois ; la corriger (F2 de la
+        # feuille de route) en laissait une copie fausse. Un seul `S_ISLNK`, appelé des deux côtés.
+        self.assertEqual(self.source.count("S_ISLNK"), 1)
+        self.assertEqual(self.source.count("ATTRIBUT_POINT_DE_REPRISE)"), 1)
+        appelants = set()
+        for noeud in ast.walk(self.arbre):
+            if isinstance(noeud, ast.FunctionDef) and noeud.name != "_est_un_lien":
+                if any(isinstance(n, ast.Name) and n.id == "_est_un_lien"
+                       for n in ast.walk(noeud)):
+                    appelants.add(noeud.name)
+        self.assertEqual(appelants, {"liens_dans_le_chemin", "_a_un_lien"})
+
+    def test_le_predicat_de_lien_reconnait_liens_jonctions_et_points_de_montage(self):
+        class Info(object):
+            def __init__(self, mode, attributs=None):
+                self.st_mode = mode
+                if attributs is not None:
+                    self.st_file_attributes = attributs
+        import stat as _stat
+        self.assertTrue(installation._est_un_lien(Info(_stat.S_IFLNK)))
+        self.assertTrue(installation._est_un_lien(
+            Info(_stat.S_IFDIR, installation.ATTRIBUT_POINT_DE_REPRISE)))
+        self.assertFalse(installation._est_un_lien(Info(_stat.S_IFDIR, 0x10)))
+        self.assertFalse(installation._est_un_lien(Info(_stat.S_IFREG)))
 
     def test_le_serveur_n_importe_jamais_l_installateur(self):
         for nom in ("serveur.py", "maj.py", "certificat.py", "licence.py"):

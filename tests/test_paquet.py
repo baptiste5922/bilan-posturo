@@ -267,6 +267,39 @@ class ClientDuPaquet(unittest.TestCase):
         self.assertIn("jamais dans le paquet", resultat.stderr)
         self._aucune_archive()
 
+    def _scripts_windows_du_paquet(self):
+        zips = list(Path(self.dossier).glob("BilanPosturo-*.zip"))
+        self.assertEqual(len(zips), 1)
+        with zipfile.ZipFile(zips[0]) as archive:
+            return {n.split("/")[-1]: archive.read(n) for n in archive.namelist()
+                    if n.endswith((".bat", ".ps1"))}
+
+    def test_les_scripts_windows_partent_en_crlf_quel_que_soit_l_arbre_de_travail(self):
+        # Revue C3-T3b : un outil qui réécrit `demarrer-serveur.bat` sur le Mac le laisse en
+        # LF malgré `.gitattributes`, et le paquet copiait l'arbre tel quel. Le test juge
+        # l'ARCHIVE produite, depuis des sources en LF, en CRLF, et mêlées.
+        noms = ("demarrer-serveur.bat", "installer-demarrage.ps1", "desinstaller-demarrage.ps1")
+        for forme in ("lf", "crlf", "melee"):
+            for nom in noms:
+                chemin = Path(self.dossier) / nom
+                contenu = chemin.read_bytes().replace(b"\r\n", b"\n")
+                if forme == "crlf":
+                    contenu = contenu.replace(b"\n", b"\r\n")
+                elif forme == "melee":
+                    contenu = contenu.replace(b"\n", b"\r\n", 1)
+                chemin.write_bytes(contenu)
+            with self.subTest(forme=forme):
+                resultat = self._lancer("cabinet-01")
+                self.assertEqual(resultat.returncode, 0, resultat.stderr)
+                scripts = self._scripts_windows_du_paquet()
+                self.assertEqual(sorted(scripts), sorted(noms))
+                for nom, octets in scripts.items():
+                    with self.subTest(forme=forme, fichier=nom):
+                        self.assertGreater(octets.count(b"\n"), 5)
+                        self.assertEqual(octets.count(b"\n"), octets.count(b"\r\n"), nom)
+                        self.assertEqual(octets.count(b"\r"), octets.count(b"\r\n"), nom)
+                        self.assertEqual(octets.startswith(b"\xef\xbb\xbf"), nom.endswith(".ps1"))
+
     def test_sans_logo_client_le_paquet_se_fabrique(self):
         # Témoin du test précédent : le refus ne tient qu'au dossier.
         self.assertFalse(

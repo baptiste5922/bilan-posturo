@@ -588,7 +588,7 @@ def _bloc_accolades(texte, debut):
 
 # L'appel du contrôle préalable, seul processus admis avant la sortie de -Verifier.
 APPEL_DU_CONTROLE = (r"^[ \t]*&\s+\$pythonConsole\s+-B\s+\$installation\s+controler"
-                     r"\s+--python\s+\$python[ \t]*$")
+                     r"\s+--python\s+\$pythonw[ \t]*$")
 
 
 def defauts_de_l_installateur(texte):
@@ -638,7 +638,7 @@ def defauts_de_l_installateur(texte):
     if lancement is None:
         defauts.append("le lancement de proteger est introuvable")
     else:
-        for exigence in (r"-FilePath\s+\$python", r"'-B'", r"\$maj", r"'proteger'", r"-Wait",
+        for exigence in (r"-FilePath\s+\$pythonw", r"'-B'", r"\$maj", r"'proteger'", r"-Wait",
                          r"-PassThru", r"-WindowStyle\s+Hidden", r"-WorkingDirectory\s+\$racine"):
             if not re.search(exigence, lancement.group(1)):
                 defauts.append("proteger : %s absent" % exigence)
@@ -786,7 +786,7 @@ class SecondeTache(unittest.TestCase):
                 'Start-Process notepad.exe\nWrite-Host "Client de mise a jour : $presenceMaj"'),
             "python lancé avant -Verifier": self.muter(
                 t, 'Write-Host "Client de mise a jour : $presenceMaj"',
-                '& $python -c "1"\nWrite-Host "Client de mise a jour : $presenceMaj"'),
+                '& $pythonw -c "1"\nWrite-Host "Client de mise a jour : $presenceMaj"'),
             "tâche enregistrée sans condition": self.muter(
                 t, "if ($protection.ExitCode -ne 0)", "if ($false)"),
             "pas de limite d'une heure": self.muter(
@@ -1113,8 +1113,8 @@ def defauts_des_droits(texte):
     # Audit C3-T3b : un seul chemin, absolu et résolu, sert au contrôle et à la tâche.
     if not re.search(r"if\s*\(\s*\$Python\s*\)\s*\{\s*if\s*\(\s*-not\s*\[System\.IO\.Path\]"
                      r"::IsPathRooted\(\$Python\)\s*\)\s*\{\s*throw\s[^{}]*\}\s*"
-                     r"\$python\s*=\s*\[System\.IO\.Path\]::GetFullPath\(\$Python\)\s*\}\s*else\s*\{"
-                     r"\s*\$python\s*=\s*\(Get-Command pythonw\.exe", code):
+                     r"\$pythonw\s*=\s*\[System\.IO\.Path\]::GetFullPath\(\$Python\)\s*\}\s*else\s*\{"
+                     r"\s*\$pythonw\s*=\s*\(Get-Command pythonw\.exe", code):
         defauts.append("-Python ne remplace pas la recherche de pythonw.exe dans le PATH, "
                        "ou n'est pas résolu en chemin absolu avant le contrôle")
     if "icacls" in code.lower():
@@ -1295,7 +1295,7 @@ class DroitsDeLInstallateur(unittest.TestCase):
 
     def test_la_garde_des_droits_mord(self):
         t = self.installateur
-        controle = "& $pythonConsole -B $installation controler --python $python\n"
+        controle = "& $pythonConsole -B $installation controler --python $pythonw\n"
         droits = "& $pythonConsole -B $installation proteger-racine\n"
         cas = {
             "contrôle retiré": self.muter(t, controle, ""),
@@ -1309,8 +1309,8 @@ class DroitsDeLInstallateur(unittest.TestCase):
                 t, 'throw "Les droits du dossier de l\'application n\'ont pas pu etre poses',
                 'Write-Host "Les droits du dossier de l\'application n\'ont pas pu etre poses'),
             "droits après la tâche": self.muter(t, droits, "").replace(
-                "$action = New-ScheduledTaskAction -Execute $python", droits +
-                "$action = New-ScheduledTaskAction -Execute $python", 1),
+                "$action = New-ScheduledTaskAction -Execute $pythonw", droits +
+                "$action = New-ScheduledTaskAction -Execute $pythonw", 1),
             "droits avant la décision": self.muter(t, droits, "").replace(
                 "if ($refus) {\n    throw", droits + "if ($refus) {\n    throw", 1),
             "sonde non retirée dans un finally": self.muter(
@@ -1332,7 +1332,7 @@ class DroitsDeLInstallateur(unittest.TestCase):
                 t, "-Principal $principal -Settings $reglagesSonde", "-Settings $reglagesSonde"),
             "sonde par pythonw": self.muter(
                 t, "New-ScheduledTaskAction -Execute $pythonConsole `\n        -Argument ('-B \"' + $installation + '\" sonder-depot')",
-                "New-ScheduledTaskAction -Execute $python `\n        -Argument ('-B \"' + $installation + '\" sonder-depot')"),
+                "New-ScheduledTaskAction -Execute $pythonw `\n        -Argument ('-B \"' + $installation + '\" sonder-depot')"),
             "tâche existante non arrêtée": self.muter(
                 t, "    Stop-ScheduledTask -TaskName $NOM_TACHE\n", "    Write-Host 'arret'\n"),
             "/sante remplacé par l'écoute du port": self.muter(
@@ -1347,13 +1347,13 @@ class DroitsDeLInstallateur(unittest.TestCase):
                 t, "param([switch]$Verifier, [string]$DerogationChiffrement, [string]$Python)",
                 "param([switch]$Verifier, [string]$DerogationChiffrement)"),
             "-Python ignoré": self.muter(
-                t, "    $python = [System.IO.Path]::GetFullPath($Python)\n", "    $python = $null\n"),
+                t, "    $pythonw = [System.IO.Path]::GetFullPath($Python)\n", "    $pythonw = $null\n"),
             # Audit C3-T3b : un chemin relatif serait jugé ici et exécuté ailleurs.
             "-Python relatif accepté": self.muter(
                 t, "    if (-not [System.IO.Path]::IsPathRooted($Python)) {",
                 "    if ($false) {"),
             "-Python non résolu": self.muter(
-                t, "    $python = [System.IO.Path]::GetFullPath($Python)\n", "    $python = $Python\n"),
+                t, "    $pythonw = [System.IO.Path]::GetFullPath($Python)\n", "    $pythonw = $Python\n"),
             "icacls appelé par le script": t + "\nicacls $racine /reset\n",
             "nom de la sonde changé": self.muter(
                 t, '$NOM_TACHE_SONDE = "BilanPosturo-Sonde"', '$NOM_TACHE_SONDE = "BilanPosturo-Essai"'),
@@ -1444,6 +1444,21 @@ class DroitsDeLInstallateur(unittest.TestCase):
                 self.assertTrue("rouvre" in voisinage or "reopens" in voisinage, nom)
                 self.assertTrue("désinstaller" in voisinage or "desinstaller" in voisinage
                                 or "uninstall" in voisinage, nom)
+
+    def test_aucune_variable_ne_porte_le_nom_d_un_parametre_a_la_casse_pres(self):
+        # Revue C3-T3b : `$Python` (le paramètre) et `$python` (le chemin résolu) étaient la
+        # même variable en PowerShell, qui ne distingue pas la casse.
+        texte = _retirer_commentaires(self.installateur)
+        parametres = {n.lower() for n in re.findall(
+            r"\[(?:string|switch)\]\$(\w+)", re.search(r"param\(.*?\)", texte, re.DOTALL).group(0))}
+        self.assertEqual(parametres, {"verifier", "derogationchiffrement", "python"})
+        affectees = {n.lower() for n in re.findall(r"^[ \t]*\$(\w+)\s*=", texte, re.MULTILINE)}
+        self.assertEqual(parametres & affectees, set())
+        self.assertIn("pythonw", affectees)
+        mutation = self.muter(texte, "$pythonw = [System.IO.Path]::GetFullPath($Python)",
+                              "$python = [System.IO.Path]::GetFullPath($Python)")
+        affectees = {n.lower() for n in re.findall(r"^[ \t]*\$(\w+)\s*=", mutation, re.MULTILINE)}
+        self.assertTrue(parametres & affectees)
 
     def test_le_nettoyage_du_poste_n_est_enregistre_qu_apres_le_constat_du_poste_vierge(self):
         # Audit C3-T3b (faible) : sur un poste qui porte une vraie installation, l'échec du

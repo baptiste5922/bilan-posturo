@@ -377,6 +377,13 @@ def defauts_des_parents(chemin, immediat=False, lire=None, proprietaire=None):
     return defauts
 
 
+def _est_un_lien(info):
+    """`info` (un `lstat`) est-il un lien symbolique, une jonction ou un point de montage ?
+    Le seul prédicat du module : le corriger ici le corrige partout."""
+    return bool(stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & ATTRIBUT_POINT_DE_REPRISE)
+
+
 def liens_dans_le_chemin(chemin):
     """Les éléments du chemin (lui-même compris) qui sont un lien symbolique, une
     jonction ou un point de montage. Le chemin que SYSTEM suivra doit être celui
@@ -388,9 +395,7 @@ def liens_dans_le_chemin(chemin):
             info = os.lstat(courant)
         except OSError:
             info = None
-        if info is not None and (
-                stat.S_ISLNK(info.st_mode)
-                or getattr(info, "st_file_attributes", 0) & ATTRIBUT_POINT_DE_REPRISE):
+        if info is not None and _est_un_lien(info):
             trouves.append(courant)
         parent = os.path.dirname(courant)
         if parent == courant:
@@ -402,10 +407,16 @@ def liens_dans_le_chemin(chemin):
 # Dossier des bilans, lecteur, port
 # --------------------------------------------------------------------------
 
+def nom_de_la_config():
+    """Le nom du fichier de configuration, lu dans le serveur (`serveur.CONFIG` est un
+    chemin complet) : le recopier ici laisserait un jour le vrai lisible par tous."""
+    return os.path.basename(serveur.CONFIG)
+
+
 def lire_config(racine):
     """config.json de `racine`, complété des défauts du serveur. Refus si absent,
     illisible, ou si une clé dont dépendent les contrôles n'a pas la bonne forme."""
-    chemin = os.path.join(racine, "config.json")
+    chemin = os.path.join(racine, nom_de_la_config())
     try:
         with open(chemin, encoding="utf-8") as f:
             brut = json.load(f)
@@ -643,9 +654,7 @@ def refuser_hors_cabinet(racine=RACINE):
 
 
 def _a_un_lien(chemin):
-    info = os.lstat(chemin)
-    return bool(stat.S_ISLNK(info.st_mode)
-                or getattr(info, "st_file_attributes", 0) & ATTRIBUT_POINT_DE_REPRISE)
+    return _est_un_lien(os.lstat(chemin))
 
 
 def _sid(sid):
@@ -677,7 +686,7 @@ def fichiers_secrets(racine, config):
     configuration (empreinte du mot de passe), la clé privée du serveur, la clé de
     l'autorité. Les noms viennent du serveur, jamais recopiés ici. Un fichier absent
     n'est pas listé ; une clé privée placée hors de la racine n'est pas de notre ressort."""
-    noms = ["config.json", config["cle_privee"], serveur.NOM_AUTORITE_CLE]
+    noms = [nom_de_la_config(), config["cle_privee"], serveur.NOM_AUTORITE_CLE]
     racine_n = serveur.forme_comparable(racine)
     retenus = []
     for nom in noms:
@@ -775,9 +784,15 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
               "/inheritance:e (cela rouvre la faille tant que l'installation n'a pas "
               "abouti : relancer l'installateur dès que la cause est levée).")
     for arguments in plan:
-        code = lancer(arguments)
+        cible = "la racine" if arguments[0] == racine else os.path.relpath(arguments[0], racine)
+        # Une expiration ou un icacls introuvable après le premier effet doit sortir par le
+        # même message que le reste, pas par une trace Python sans retour arrière.
+        try:
+            code = lancer(arguments)
+        except (OSError, subprocess.SubprocessError) as erreur:
+            raise Refus("icacls n'a pas pu être exécuté sur %s (%s).%s"
+                        % (cible, erreur.__class__.__name__, retour))
         if code != 0:
-            cible = "la racine" if arguments[0] == racine else os.path.relpath(arguments[0], racine)
             raise Refus("icacls a échoué (code %d) sur %s.%s" % (code, cible, retour))
 
     # Relecture : ce que Windows a retenu, pas ce que nous avons demandé.

@@ -81,6 +81,8 @@ if (-not $port) { $port = 8000 }
 # ce qui est indispensable pour une tache qui tourne sans session. Le serveur
 # ecrit de toute facon tout ce qu'il a a dire dans journal.log. -Python designe
 # un pythonw.exe precis ; sinon, le premier du PATH.
+# $pythonw (le chemin resolu) n'est pas $Python (le parametre) : PowerShell ne distingue pas
+# la casse, deux noms identiques ne feraient qu'une variable.
 if ($Python) {
     # Un seul chemin, absolu, resolu ici : c'est celui que le controle juge et que la
     # tache executera. Un chemin relatif serait juge depuis la console et execute
@@ -88,19 +90,19 @@ if ($Python) {
     if (-not [System.IO.Path]::IsPathRooted($Python)) {
         throw "-Python doit etre un chemin absolu (par exemple C:\Program Files\Python313\pythonw.exe)."
     }
-    $python = [System.IO.Path]::GetFullPath($Python)
+    $pythonw = [System.IO.Path]::GetFullPath($Python)
 } else {
-    $python = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
+    $pythonw = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
 }
-if (-not $python) {
+if (-not $pythonw) {
     throw "pythonw.exe introuvable. Installer Python pour tous les utilisateurs (cocher « Add python.exe to PATH »), ou passer -Python <chemin de pythonw.exe>."
 }
 # python.exe, a cote : celui qui lit les droits et execute les sondes, avec sa
 # console et ses codes de sortie.
-$pythonConsole = Join-Path (Split-Path -Parent $python) "python.exe"
+$pythonConsole = Join-Path (Split-Path -Parent $pythonw) "python.exe"
 
 Write-Host "Application : $racine"
-Write-Host "Python      : $python"
+Write-Host "Python      : $pythonw"
 Write-Host "Port        : $port"
 # Une simple presence de fichier : la regle de la mise a jour (adresse, plage,
 # client) vit dans maj.py, jamais recopiee ici, et aucun processus n'est lance
@@ -122,7 +124,7 @@ if (-not (Test-Path $installation)) {
 if (-not (Test-Path $pythonConsole)) {
     throw "python.exe introuvable a cote de pythonw.exe ($pythonConsole)."
 }
-& $pythonConsole -B $installation controler --python $python
+& $pythonConsole -B $installation controler --python $pythonw
 if ($LASTEXITCODE -ne 0) {
     throw "Controles prealables refuses (motif ci-dessus). Rien n'a ete installe, la tache existante n'a pas ete touchee."
 }
@@ -289,7 +291,7 @@ if ($existante -and $existante.State -eq 'Running') {
     }
 }
 
-$action = New-ScheduledTaskAction -Execute $python `
+$action = New-ScheduledTaskAction -Execute $pythonw `
     -Argument ('"' + $serveur + '"') -WorkingDirectory $racine
 
 $declencheur = New-ScheduledTaskTrigger -AtStartup
@@ -318,7 +320,7 @@ if (Test-Path $maj) {
     # Le dossier mise-a-jour\ est cree et protege (SYSTEM et administrateurs
     # seulement) par maj.py lui-meme : la regle des droits n'est ecrite qu'une
     # fois, la-bas, et le serveur la relit avant d'obeir a une demande d'arret.
-    $protection = Start-Process -FilePath $python `
+    $protection = Start-Process -FilePath $pythonw `
         -ArgumentList '-B', ('"' + $maj + '"'), 'proteger' `
         -WorkingDirectory $racine -Wait -PassThru -WindowStyle Hidden
     if ($protection.ExitCode -ne 0) {
@@ -327,7 +329,7 @@ if (Test-Path $maj) {
                        "Pour lire le motif, en console administrateur : " +
                        "python serveur\maj.py proteger")
     } else {
-        $actionMaj = New-ScheduledTaskAction -Execute $python `
+        $actionMaj = New-ScheduledTaskAction -Execute $pythonw `
             -Argument ('-B "' + $maj + '" verifier') -WorkingDirectory $racine
 
         # Au demarrage, apres trois minutes : le Wi-Fi a le temps de monter.

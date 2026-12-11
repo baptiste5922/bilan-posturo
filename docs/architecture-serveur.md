@@ -175,7 +175,13 @@ posées par `demarrer()`.
 **Arrêt concerté.** Contient elle aussi un corps étranger, sous sa propre
 sous-bannière `# --- Protection du dossier réservé ---` : la lecture des
 droits Windows (SDDL, `icacls`, SID). Ce bloc est **partagé avec `maj.py`**,
-qui en importe quatre fonctions.
+qui en importe quatre fonctions, **et avec `installation.py`** (C3-T3b, le module que
+`installer-demarrage.ps1` lance pour juger et poser les droits), qui en importe
+`sddl_est_protege`, `proprietaire_windows`, `decoder_sortie_icacls` et `chemin_systeme32`, ainsi
+que `forme_comparable`, `chemin_contient`, `motif_refus_racine_web` et `resoudre_dossier_pdf`
+(extraite de `demarrer()` : l'installateur et le serveur calculent le dossier des bilans par la
+même fonction), et lit `CONFIG`, `CONFIG_DEFAUT`, `NOM_AUTORITE_CLE`, `NOM_AUTORITE_CERT`.
+Renommer l'une de ces entrées casse l'installateur : `tests/test_installation.py` le garde.
 
 **Serveur.** Une sous-bannière, puis les deux classes. La sous-bannière
 « Limitation des tentatives d'authentification » (C6-T2) porte `_verrou_auth`,

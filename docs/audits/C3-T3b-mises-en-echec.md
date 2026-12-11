@@ -1,4 +1,4 @@
-# C3-T3b — Mises en échec (M1 à M23)
+# C3-T3b — Mises en échec (M1 à M31)
 
 **Méthode.** Les mutations « pures » sont jouées dans une copie `git ls-files -z` du dépôt,
 posée **hors du dépôt** (`scratchpad/mut/copie`), initialisée en dépôt Git neuf **sans
@@ -92,3 +92,29 @@ ne mordent que sous Windows (M15a, M16, M18) ont de plus été jouées sur des *
 - Le test d'enchaînement de M9 (`..._les_quatre_controles_...`) s'appelle désormais
   `..._les_cinq_controles_...` : l'appel des parents de la racine s'y ajoute, et c'est lui que M15a fait
   rougir.
+
+## Remarques de la revue du 11 décembre (M24 à M31)
+
+Même méthode que ci-dessus (copie `git ls-files -z` hors dépôt, `python3` et `python3 -O`, témoin
+vert : `OK (skipped=33)`), sur `tests.test_installation`, `tests.test_scripts_installation`,
+`tests.test_paquet` et `tests.test_serveur.PortabiliteWindows`. Toutes rouges dans les deux modes.
+
+| Id | Remarque | Mutation | Rouge |
+|---|---|---|---|
+| M24 | mineur 1, la survivante | `port_est_libre` ne juge plus que l'IPv4 | 1 : `ControlesEnLectureSeule.test_le_port_est_juge_dans_les_deux_familles` (fausse `socket` : le refus de l'IPv6 seule, que le Mac ne voyait pas) |
+| M25 | mineur 2 | `lire_config` relit `"config.json"` recopié | 1 : `PlanDeProtection.test_le_nom_de_la_config_vient_du_serveur` |
+| M26 | mineur 2 | `fichiers_secrets` liste `"config.json"` recopié | le même test |
+| M27 | mineur 3 | l'enveloppe de l'appel d'`icacls` n'attrape plus `OSError` ni `SubprocessError` | 1 (3 sous-cas : `TimeoutExpired`, `FileNotFoundError`, `PermissionError`) : `ProtegerRacine.test_un_icacls_qui_expire_ou_disparait_apres_le_premier_effet_donne_le_retour_arriere` |
+| M28 | mineur 4 | le prédicat de lien est recopié dans `_a_un_lien` | 1 : `GardesDuModule.test_un_seul_predicat_de_lien` |
+| M29 | mineur 5 | `faire-paquet.sh` copie de nouveau `demarrer-serveur.bat` tel quel | 1 : `ClientDuPaquet.test_les_scripts_windows_partent_en_crlf_quel_que_soit_l_arbre_de_travail` (l'archive produite, depuis des sources en LF et mêlées) |
+| M30 | mineur 5 | `demarrer-serveur.bat` repasse en LF dans l'arbre | 1 : `PortabiliteWindows.test_lanceur_batch_en_crlf_et_sans_bom` |
+| M31 | mineur 6 | le chemin résolu reprend le nom du paramètre (`$python = …GetFullPath($Python)`) | 3 : `DroitsDeLInstallateur.test_aucune_variable_ne_porte_le_nom_d_un_parametre_a_la_casse_pres`, `test_le_script_est_conforme`, `test_la_garde_des_droits_mord` |
+
+**M24, une mutation qui survivait.** Rejouée par le réviseur : sur le Mac, l'IPv4 se lie par-dessus
+une double pile grâce à `SO_REUSEADDR`, si bien que le test à vraie socket ne la voyait pas ; seule
+la CI Windows (`test_un_port_tenu_par_un_autre_programme_est_refuse`) la voyait. Une fausse socket
+rend le mordant indépendant du système.
+
+**Constat pris sur le vif (M29).** Le `.bat` de l'arbre du Mac était en LF (`git ls-files --eol` :
+`i/lf w/lf attr/text eol=crlf`) : un outil l'avait réécrit, et le paquet l'aurait embarqué tel quel.
+Le test juge donc l'archive, non l'arbre, depuis trois formes de source.

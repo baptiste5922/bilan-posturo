@@ -269,6 +269,21 @@ class PortabiliteWindows(unittest.TestCase):
                 self.assertEqual(contenu.count(b"\n"), contenu.count(b"\r\n"),
                                  nom + " contient des fins de ligne Unix")
 
+    def test_lanceur_batch_en_crlf_et_sans_bom(self):
+        """Revue C3-T3b : `cmd.exe` n'est pas fiable sur des fins de ligne Unix dès qu'un
+        bloc `( ... )` couvre plusieurs lignes, et un BOM lui ferait lire une commande
+        « ï»¿@echo » inconnue. L'arbre de travail doit porter ce que `.gitattributes` demande."""
+        racine = os.path.dirname(self.SERVEUR)
+        lanceurs = [n for n in os.listdir(racine) if n.endswith(".bat")]
+        self.assertTrue(lanceurs, "aucun lanceur .bat trouve")
+        for nom in lanceurs:
+            with self.subTest(fichier=nom):
+                with open(os.path.join(racine, nom), "rb") as f:
+                    contenu = f.read()
+                self.assertEqual(contenu.count(b"\n"), contenu.count(b"\r\n"),
+                                 nom + " contient des fins de ligne Unix")
+                self.assertFalse(contenu.startswith(b"\xef\xbb\xbf"), nom + " ne doit pas avoir de BOM")
+
     def test_aucun_caractere_hors_cp1252(self):
         for nom in ("serveur.py", "generer_autorite.py"):
             chemin = os.path.join(self.SERVEUR, nom)
