@@ -161,10 +161,13 @@ class AnalyseDesDroits(unittest.TestCase):
         # En portée « arbre », le même descripteur dit que AU y écrit.
         self.assertIn("AU", comptes(installation.droits_en_trop(sddl, "arbre")))
 
-    def test_les_parents_du_python_du_lanceur_ne_sont_pas_deplacables(self):
-        # AU modifie, mais n'a ni FILE_DELETE_CHILD ni WRITE_DAC : « parent » ne dit rien.
-        self.assertEqual(
-            installation.droits_en_trop(sddl_de(VECTEUR_PYTHON_DU_LANCEUR), "parent"), [])
+    def test_un_ancetre_intermediaire_modifiable_est_deplacable_par_delete(self):
+        # Audit C3-T3b (moyen) : AU modifie (0x1301bf) sans FILE_DELETE_CHILD ni WRITE_DAC,
+        # mais DELETE sur le dossier lui-même suffit à le renommer puis à recréer ce qu'il
+        # contenait. Sur la racine d'un VOLUME, qui ne se renomme pas, ce n'est rien.
+        sddl = sddl_de(VECTEUR_PYTHON_DU_LANCEUR)
+        self.assertEqual(comptes(installation.droits_en_trop(sddl, "parent")), ["AU"])
+        self.assertEqual(installation.droits_en_trop(sddl, "volume"), [])
 
     def test_le_compte_de_session_peut_reprendre_un_parent(self):
         trouves = installation.droits_en_trop(sddl_de(VECTEUR_TEMP_DU_PROFIL), "parent")
@@ -213,16 +216,44 @@ class AnalyseDesDroits(unittest.TestCase):
                 self.assertEqual(
                     installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "arbre"), [])
 
-    def test_portee_parent_ne_compte_que_quatre_droits(self):
-        for lettres in ("DT", "WD", "WO", "GA", "FA"):
+    def test_portee_parent_ne_compte_que_cinq_droits(self):
+        for lettres in ("DT", "WD", "WO", "GA", "FA", "SD"):
             with self.subTest(lettres):
                 self.assertEqual(
                     comptes(installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "parent")),
                     ["BU"])
-        for lettres in ("DC", "LC", "FW", "SD", "GW"):
+        for lettres in ("DC", "LC", "FW", "GW"):
             with self.subTest(lettres):
                 self.assertEqual(
                     installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "parent"), [])
+
+    def test_portee_volume_ignore_delete(self):
+        # La racine d'un volume ne se renomme pas : DELETE n'y déplace rien.
+        self.assertEqual(installation.droits_en_trop("D:(A;;SD;;;BU)", "volume"), [])
+        for lettres in ("DT", "WD", "WO", "GA", "FA"):
+            with self.subTest(lettres):
+                self.assertEqual(
+                    comptes(installation.droits_en_trop("D:(A;;%s;;;BU)" % lettres, "volume")),
+                    ["BU"])
+
+    def test_parent_immediat_compte_la_creation_de_fichier(self):
+        # Audit C3-T3b (moyen) : Python lit `pyvenv.cfg` dans le dossier PARENT de son
+        # exécutable ; y créer un fichier déplace la bibliothèque standard.
+        for lettres in ("DC", "GW"):
+            with self.subTest(lettres):
+                sddl = "D:(A;;%s;;;BU)" % lettres
+                self.assertEqual(installation.droits_en_trop(sddl, "parent"), [])
+                self.assertEqual(
+                    comptes(installation.droits_en_trop(sddl, "parent", immediat=True)), ["BU"])
+                self.assertEqual(
+                    comptes(installation.droits_en_trop(sddl, "volume", immediat=True)), ["BU"])
+        # Créer un sous-dossier (LC) ne suffit pas, y compris pour le parent immédiat.
+        self.assertEqual(
+            installation.droits_en_trop("D:(A;;LC;;;BU)", "parent", immediat=True), [])
+        # L'option ne change rien en portée « arbre » (qui compte déjà ces droits).
+        self.assertEqual(
+            installation.droits_en_trop("D:(A;;LC;;;BU)", "arbre", immediat=True),
+            installation.droits_en_trop("D:(A;;LC;;;BU)", "arbre"))
 
     def test_heritage_seulement_compte_en_arbre_pas_en_parent(self):
         # M4 : « héritage seulement » (IO) s'appliquera à tout ce qui sera créé.
@@ -544,7 +575,7 @@ class ControlesEnLectureSeule(unittest.TestCase):
 
     # --- l'ensemble -----------------------------------------------------------
 
-    def test_controler_enchaine_les_quatre_controles_dans_l_ordre(self):
+    def test_controler_enchaine_les_cinq_controles_dans_l_ordre(self):
         # M9 : un contrôle retiré de `controler` laisserait les tests de chaque contrôle
         # verts tout en rendant l'installateur aveugle sur ce point.
         appels = []
@@ -557,15 +588,19 @@ class ControlesEnLectureSeule(unittest.TestCase):
             return appel
         with unittest.mock.patch.object(installation, "est_windows", lambda: True), \
                 unittest.mock.patch.object(installation, "controler_python", espion("python")), \
+                unittest.mock.patch.object(installation, "controler_parents_de_la_racine",
+                                           espion("parents-racine")), \
                 unittest.mock.patch.object(installation, "refuser_racine_web",
                                            espion("racine-web", "/bilans")), \
                 unittest.mock.patch.object(installation, "controler_lecteur", espion("lecteur")), \
                 unittest.mock.patch.object(installation, "controler_port", espion("port")):
             installation.controler("/p/pythonw.exe", self.racine)
-        self.assertEqual([nom for nom, _ in appels], ["python", "racine-web", "lecteur", "port"])
+        self.assertEqual([nom for nom, _ in appels],
+                         ["python", "parents-racine", "racine-web", "lecteur", "port"])
         self.assertEqual(appels[0][1], ("/p/pythonw.exe",))
-        self.assertEqual(appels[2][1], ("/bilans",))
-        self.assertEqual(appels[3][1], (8123, self.racine))
+        self.assertEqual(appels[1][1], (self.racine,))
+        self.assertEqual(appels[3][1], ("/bilans",))
+        self.assertEqual(appels[4][1], (8123, self.racine))
 
     def test_controler_s_arrete_au_premier_refus(self):
         appels = []
@@ -684,14 +719,102 @@ class ControlesEnLectureSeule(unittest.TestCase):
         self.assertIn("LA", str(ctx.exception))
 
     def test_parents_juges_en_portee_parent_seulement(self):
-        # Le parent a des droits d'écriture ordinaires (AU modifie) mais ne peut pas être
-        # déplacé : accepté. En portée « arbre », il serait refusé.
-        python = self.faire_python()
-        parent = os.path.dirname(os.path.dirname(python))
+        # Un ancêtre où l'on peut seulement créer un sous-dossier (AU : LC) ne permet de
+        # déplacer personne : accepté. En portée « arbre », il serait refusé.
+        python = self.faire_python("a/b")
+        ancetre = self.racine
         lire = self.lire_selon(
-            lambda c, r: sddl_de(VECTEUR_PYTHON_DU_LANCEUR) if c == parent
+            lambda c, r: "D:(A;;LC;;;AU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" if c == ancetre
             else sddl_de(VECTEUR_COPIE_PROTEGEE))
         installation.controler_python(python, lire, lambda chemin: BA)
+
+    def test_un_ancetre_renommable_par_delete_est_refuse(self):
+        # M13 (audit, moyen a) : D:\Outils hérite AU:M (0x1301bf), Python313 est durci.
+        python = self.faire_python("a/b")
+        ancetre = self.racine
+        lire = self.lire_selon(
+            lambda c, r: sddl_de(VECTEUR_PYTHON_DU_LANCEUR) if c == ancetre
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(python, lire, lambda chemin: BA)
+        self.assertIn("AU", str(ctx.exception))
+        # Témoin : le même descripteur, sur la racine d'un volume, est accepté.
+        volume = os.path.abspath(os.sep)
+        self.assertEqual(
+            installation.defauts_des_parents(
+                os.path.join(volume, "x"), False,
+                lambda c, r: [("", sddl_de(VECTEUR_PYTHON_DU_LANCEUR))], lambda c: BA), [])
+
+    def test_un_parent_immediat_ou_l_on_cree_un_fichier_est_refuse(self):
+        # M14 (audit, moyen b) : `pyvenv.cfg` posé au-dessus de pythonw.exe.
+        python = self.faire_python("a/b")
+        immediat = os.path.dirname(os.path.dirname(python))
+        lire = self.lire_selon(
+            lambda c, r: "D:(A;;DC;;;AU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" if c == immediat
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(python, lire, lambda chemin: BA)
+        self.assertIn("AU", str(ctx.exception))
+        # Témoin : le même droit sur un ancêtre plus haut n'est pas un refus.
+        haut = os.path.dirname(immediat)
+        lire = self.lire_selon(
+            lambda c, r: "D:(A;;DC;;;AU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" if c == haut
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        installation.controler_python(python, lire, lambda chemin: BA)
+
+    def test_un_environnement_virtuel_est_refuse(self):
+        python = self.faire_python("a/Scripts")
+        for emplacement in (os.path.dirname(python), os.path.dirname(os.path.dirname(python))):
+            cfg = os.path.join(emplacement, "pyvenv.cfg")
+            with self.subTest(emplacement=os.path.basename(emplacement)):
+                with open(cfg, "w") as f:
+                    f.write("home = C:\\Python313\n")
+                with self.assertRaises(installation.Refus) as ctx:
+                    installation.controler_python(
+                        python, lambda c, r: self.fail("rien n'est lu"),
+                        lambda c: self.fail("rien n'est lu"))
+                self.assertIn("environnement virtuel", str(ctx.exception))
+                os.remove(cfg)
+
+    def test_un_chemin_relatif_est_refuse(self):
+        # Audit C3-T3b (faible) : le chemin jugé est celui que la tâche exécutera.
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_python(
+                os.path.join("..", "py", "pythonw.exe"), lambda c, r: self.fail("rien n'est lu"),
+                lambda c: self.fail("rien n'est lu"))
+        self.assertIn("absolu", str(ctx.exception))
+
+    # --- les parents de la racine --------------------------------------------
+
+    def test_un_dossier_d_application_sous_un_dossier_du_profil_est_refuse(self):
+        # M15 (audit, élevé) : un paquet extrait sous Téléchargements. Le praticien y a
+        # FILE_DELETE_CHILD : un programme de sa session renomme BilanPosturo et en pose un autre.
+        parent = os.path.dirname(os.path.abspath(self.racine))
+        lire = self.lire_selon(
+            lambda c, r: sddl_de(VECTEUR_TEMP_DU_PROFIL) if c == os.path.normpath(parent)
+            else sddl_de(VECTEUR_COPIE_PROTEGEE))
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_parents_de_la_racine(self.racine, lire, lambda c: BA)
+        message = str(ctx.exception)
+        self.assertIn("LA", message)
+        self.assertIn("C:\\BilanPosturo", message)
+        self.assertNotIn("\n", message)
+        # Témoin : les mêmes parents, durcis, passent.
+        installation.controler_parents_de_la_racine(
+            self.racine, self.lire_selon(lambda c, r: sddl_de(VECTEUR_COPIE_PROTEGEE)),
+            lambda c: BA)
+
+    def test_les_parents_de_la_racine_ont_un_proprietaire_sur(self):
+        with self.assertRaises(installation.Refus):
+            installation.controler_parents_de_la_racine(
+                self.racine, self.lire_selon(lambda c, r: sddl_de(VECTEUR_COPIE_PROTEGEE)),
+                lambda c: UN_UTILISATEUR)
+
+    def test_des_parents_illisibles_refusent_la_racine(self):
+        def lire(chemin, recursif):
+            raise OSError("icacls introuvable")
+        with self.assertRaises(installation.Refus):
+            installation.controler_parents_de_la_racine(self.racine, lire, lambda c: BA)
 
     def test_proprietaire_du_python_non_sur_refuse(self):
         python = self.faire_python()
@@ -808,7 +931,18 @@ class PlanDeProtection(unittest.TestCase):
             chemin = os.path.join(self.racine, secret)
             indices = [i for i, a in enumerate(plan) if a[0] == chemin]
             self.assertEqual(plan[indices[0]], [chemin, "/reset"], secret)
-            self.assertIn("/inheritance:r", plan[indices[1]], secret)
+            self.assertIn("/inheritance:r", plan[indices[-1]], secret)
+
+    def test_chaque_secret_change_de_proprietaire_avant_d_etre_reserve(self):
+        # Audit C3-T3b (moyen) : `--config` et `generer_autorite.py`, lancés sans élévation,
+        # les ont créés au nom du praticien ; la relecture exige un propriétaire sûr.
+        plan = self.plan()
+        for secret in ("config.json", "cle.pem", "autorite-cle.pem"):
+            chemin = os.path.join(self.racine, secret)
+            commandes = [a for a in plan if a[0] == chemin]
+            self.assertEqual([a[1] for a in commandes],
+                             ["/reset", "/setowner", "/inheritance:r"], secret)
+            self.assertEqual(commandes[1][2], "*S-1-5-32-544", secret)
 
     def test_les_noms_des_secrets_viennent_du_serveur(self):
         # Une liste recopiée ici finirait par diverger : on change les noms du serveur,
@@ -930,6 +1064,39 @@ class ProtegerRacine(unittest.TestCase):
             self.proteger(lancer=lancer)
         self.assertIn("code 5", str(ctx.exception))
         self.assertEqual(len(self.appels), 3)
+
+    def test_des_parents_reprenables_refusent_avant_tout_effet(self):
+        # M15 : le refus des parents précède la première commande icacls.
+        parent = os.path.normpath(os.path.dirname(os.path.abspath(self.racine)))
+
+        def lire(chemin, recursif):
+            if os.path.normpath(chemin) == parent:
+                return [("", sddl_de(VECTEUR_TEMP_DU_PROFIL))]
+            return self.lire_sain(chemin, recursif)
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(lire=lire)
+        self.assertIn("LA", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "bilans")))
+
+    def test_un_refus_apres_effet_le_dit_et_dit_comment_revenir_en_arriere(self):
+        # Audit C3-T3b (moyen) : la racine restreinte gêne un `demarrer-serveur.bat` sans
+        # élévation ; le message ne doit pas laisser croire que rien n'a bougé.
+        refus = []
+        def proprietaire(chemin):
+            # Les parents sont sûrs ; ce que l'installateur a posé ne l'est pas.
+            return UN_UTILISATEUR if os.path.abspath(chemin).startswith(
+                os.path.abspath(self.racine)) else BA
+        for options in ({"proprietaire": proprietaire},
+                        {"lancer": lambda arguments: 5}):
+            with self.assertRaises(installation.Refus) as ctx:
+                self.proteger(**options)
+            refus.append(str(ctx.exception))
+        for message in refus:
+            self.assertIn("modifiés", message)
+            self.assertIn("/inheritance:e", message)
+            self.assertIn("relancer l'installateur", message)
+            self.assertNotIn("\n", message)
 
     def test_jamais_de_commande_sur_mise_a_jour(self):
         self.proteger()

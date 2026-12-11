@@ -197,11 +197,28 @@ PDFs), reads them back, checks that `dossier_pdf` is writable **by SYSTEM** (a t
 `BilanPosturo-Sonde`, removed immediately) and, last, that `/sante` answers with a certificate
 signed by the practice's authority. `mise-a-jour\` is never touched.
 
+**Where to put the folder.** At the root of a drive (`C:\BilanPosturo`), never under Downloads,
+Documents or Desktop: the installer also checks the **parents** of the application folder and
+refuses while an ordinary account can rename one of them (a program in its session would then put
+another `BilanPosturo` in its place, run afterwards by SYSTEM). The same check covers Python's
+parents, and Python must not be a virtual environment (`pyvenv.cfg`).
+
 **Day-to-day consequence:** the application folder is no longer writable by an ordinary
-account. `demarrer-serveur.bat` and `python serveur\serveur.py --config` must be run in an
-**administrator console**. **Rollback** if a permission gets in the practitioner's way:
-administrator console, `icacls C:\BilanPosturo /inheritance:e` (inheritance from `C:\` comes
-back; the protected `mise-a-jour\` is untouched; the server keeps running).
+account. The commands that write into it are run in an **administrator console**, with the **full
+path of the `python.exe` the installer checked** (next to the `pythonw.exe` on its `Python :`
+line), **never** a bare `python`: the Python found through the `PATH` was not checked and a program
+in the session may have modified it (`sitecustomize.py`). For example
+`& "C:\Program Files\Python313\python.exe" serveur\serveur.py --config` or
+`demarrer-serveur.bat "C:\Program Files\Python313\python.exe"`; without that path,
+`demarrer-serveur.bat` refuses to start in an administrator console.
+
+**Rollback**, only if a permission really gets in the practitioner's way: uninstall the task first
+(`.\desinstaller-demarrage.ps1`), then, in an administrator console,
+`icacls C:\BilanPosturo /inheritance:e` (inheritance from `C:\` comes back; the protected
+`mise-a-jour\` is untouched). **This command reopens the hole this task closes**: inheritance from
+`C:\` gives authenticated users the right to modify `serveur\`, which the SYSTEM task runs while it
+is installed. Run `.\installer-demarrage.ps1` again as soon as the cause is removed. An installer
+refusal **after** the permissions were set says so and gives this same command.
 
 Before a remote installation, run the check-only mode first: it verifies the script's
 location, `config.json`, `pythonw.exe` and its permissions, the bills folder (location, drive)

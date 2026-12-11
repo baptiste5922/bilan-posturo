@@ -29,10 +29,18 @@ redémarrage suivant, et peut détourner chaque bilan saisi sur la tablette.
    « Utilisateurs authentifiés » ni « Utilisateurs » avec autre chose que `(RX)` ;
    `icacls C:\BilanPosturo\config.json` ne montre que SYSTEM et Administrateurs ;
    `Get-ScheduledTask -TaskName "BilanPosturo*"` ne montre **pas** `BilanPosturo-Sonde`.
-5. **Au quotidien** : `demarrer-serveur.bat` et `python serveur\serveur.py --config` se
-   lancent en console administrateur.
-6. **Si un droit gêne** (le praticien ne peut plus ouvrir un fichier du dossier) : console
-   administrateur, `icacls C:\BilanPosturo /inheritance:e` ; `mise-a-jour\` n'est pas touché.
+5. **Au quotidien** : les commandes qui écrivent dans le dossier se lancent en console
+   administrateur **avec le chemin complet du `python.exe` contrôlé** (à côté du `pythonw.exe` de la
+   ligne `Python :`), jamais le Python du `PATH`, que rien n'a contrôlé :
+   `demarrer-serveur.bat "C:\Program Files\Python313\python.exe"` ou
+   `& "C:\Program Files\Python313\python.exe" serveur\serveur.py --config`.
+   Le dossier de l'application est à la **racine d'un disque** (`C:\BilanPosturo`), jamais sous
+   Téléchargements ou Documents : l'installateur refuse un dossier dont un parent est renommable.
+6. **Si un droit gêne** (le praticien ne peut plus ouvrir un fichier du dossier) : désinstaller
+   d'abord la tâche (`.\desinstaller-demarrage.ps1`), puis, console administrateur,
+   `icacls C:\BilanPosturo /inheritance:e` ; `mise-a-jour\` n'est pas touché. **Ce geste rouvre la
+   faille** : l'héritage de `C:\` rend `serveur\` modifiable par les utilisateurs authentifiés.
+   Relancer l'installateur dès que la cause est levée.
 
 ## Étape : chiffrement du disque (bloquante)
 

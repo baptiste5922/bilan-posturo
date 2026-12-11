@@ -201,11 +201,28 @@ vérifie que `dossier_pdf` est inscriptible **par SYSTEM** (une tâche jetable
 `BilanPosturo-Sonde`, retirée aussitôt) et, en fin, que `/sante` répond avec un certificat
 signé par l'autorité du cabinet. `mise-a-jour\` n'est jamais touché.
 
+**Où placer le dossier.** À la racine d'un disque (`C:\BilanPosturo`), jamais sous
+Téléchargements, Documents ou Bureau : l'installateur contrôle aussi les **parents** du dossier de
+l'application, et refuse tant qu'un compte ordinaire peut en renommer un (un programme de sa session
+poserait alors un autre `BilanPosturo`, exécuté ensuite par SYSTEM). Même contrôle pour les parents
+de Python, qui ne doit pas non plus être un environnement virtuel (`pyvenv.cfg`).
+
 **Conséquence au quotidien :** le dossier de l'application n'est plus modifiable par un compte
-ordinaire. `demarrer-serveur.bat` et `python serveur\serveur.py --config` se lancent dans une
-**console administrateur**. **Retour arrière** si un droit gêne le praticien : console
-administrateur, `icacls C:\BilanPosturo /inheritance:e` (l'héritage de `C:\` revient ;
-`mise-a-jour\`, protégé, n'est pas touché ; le serveur continue de tourner).
+ordinaire. Les commandes qui y écrivent se lancent dans une **console administrateur**, avec le
+**chemin complet du `python.exe` que l'installateur a contrôlé** (à côté du `pythonw.exe` de sa
+ligne `Python :`), **jamais** avec `python` seul : le Python du `PATH` n'a pas été contrôlé et un
+programme de la session a pu le modifier (`sitecustomize.py`). Par exemple
+`& "C:\Program Files\Python313\python.exe" serveur\serveur.py --config` ou
+`demarrer-serveur.bat "C:\Program Files\Python313\python.exe"` ; sans ce chemin,
+`demarrer-serveur.bat` refuse de démarrer en console administrateur.
+
+**Retour arrière**, seulement si un droit gêne vraiment le praticien : désinstaller d'abord la
+tâche (`.\desinstaller-demarrage.ps1`), puis, console administrateur,
+`icacls C:\BilanPosturo /inheritance:e` (l'héritage de `C:\` revient ; `mise-a-jour\`, protégé,
+n'est pas touché). **Ce geste rouvre la faille que cette tranche ferme** : l'héritage de `C:\`
+rend aux utilisateurs authentifiés le droit de modifier `serveur\`, que la tâche SYSTEM exécute,
+tant qu'elle est installée. Relancer `.\installer-demarrage.ps1` dès que la cause est levée. Un
+refus de l'installateur **après** la pose des droits le dit et donne ce même geste.
 
 Avant une installation à distance, faire passer le contrôle seul : il vérifie
 l'emplacement du script, `config.json`, `pythonw.exe` et ses droits, le dossier des bilans

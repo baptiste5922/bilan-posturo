@@ -82,7 +82,13 @@ if (-not $port) { $port = 8000 }
 # ecrit de toute facon tout ce qu'il a a dire dans journal.log. -Python designe
 # un pythonw.exe precis ; sinon, le premier du PATH.
 if ($Python) {
-    $python = $Python
+    # Un seul chemin, absolu, resolu ici : c'est celui que le controle juge et que la
+    # tache executera. Un chemin relatif serait juge depuis la console et execute
+    # depuis le dossier de travail de la tache.
+    if (-not [System.IO.Path]::IsPathRooted($Python)) {
+        throw "-Python doit etre un chemin absolu (par exemple C:\Program Files\Python313\pythonw.exe)."
+    }
+    $python = [System.IO.Path]::GetFullPath($Python)
 } else {
     $python = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
 }
@@ -215,7 +221,7 @@ if ($etatChiffrement -ne "chiffre") {
 # RELIT ce que Windows en a retenu : un refus arrete tout avant la moindre tache.
 & $pythonConsole -B $installation proteger-racine
 if ($LASTEXITCODE -ne 0) {
-    throw "Les droits du dossier de l'application n'ont pas pu etre poses ou relus (motif ci-dessus). Aucune tache n'a ete enregistree."
+    throw "Les droits du dossier de l'application n'ont pas pu etre poses ou relus (motif ci-dessus). Aucune tache n'a ete enregistree. Si le motif dit que les droits ont ete modifies, il donne aussi le retour en arriere."
 }
 
 # SYSTEM : les taches demarrent avec le PC, avant et independamment de toute

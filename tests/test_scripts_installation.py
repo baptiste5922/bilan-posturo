@@ -1110,9 +1110,13 @@ def defauts_des_droits(texte):
     if not re.search(r"param\(\s*\[switch\]\$Verifier\s*,\s*\[string\]\$DerogationChiffrement"
                      r"\s*,\s*\[string\]\$Python\s*\)", code):
         defauts.append("le paramètre -Python n'est pas déclaré")
-    if not re.search(r"if\s*\(\s*\$Python\s*\)\s*\{\s*\$python\s*=\s*\$Python\s*\}\s*else\s*\{"
+    # Audit C3-T3b : un seul chemin, absolu et résolu, sert au contrôle et à la tâche.
+    if not re.search(r"if\s*\(\s*\$Python\s*\)\s*\{\s*if\s*\(\s*-not\s*\[System\.IO\.Path\]"
+                     r"::IsPathRooted\(\$Python\)\s*\)\s*\{\s*throw\s[^{}]*\}\s*"
+                     r"\$python\s*=\s*\[System\.IO\.Path\]::GetFullPath\(\$Python\)\s*\}\s*else\s*\{"
                      r"\s*\$python\s*=\s*\(Get-Command pythonw\.exe", code):
-        defauts.append("-Python ne remplace pas la recherche de pythonw.exe dans le PATH")
+        defauts.append("-Python ne remplace pas la recherche de pythonw.exe dans le PATH, "
+                       "ou n'est pas résolu en chemin absolu avant le contrôle")
     if "icacls" in code.lower():
         defauts.append("le script ne pose aucun droit lui-même : icacls vit dans installation.py")
 
@@ -1224,6 +1228,23 @@ def defauts_des_droits(texte):
     return defauts
 
 
+def defauts_du_lanceur_manuel(texte):
+    """Les défauts de `demarrer-serveur.bat` : lancé en console administrateur, il ne
+    prend jamais le Python du PATH (audit C3-T3b), seulement un chemin donné."""
+    defauts = []
+    if "net session" not in texte:
+        defauts.append("l'élévation n'est pas détectée")
+    if 'if not "%~1"=="" set "PYTHON=%~1"' not in texte:
+        defauts.append("le chemin du Python n'est pas pris en argument")
+    if 'if not errorlevel 1 if "%~1"=="" (' not in texte or "exit /b 1" not in texte:
+        defauts.append("l'élévation sans argument n'est pas refusée")
+    if '"%PYTHON%" serveur\\serveur.py' not in texte:
+        defauts.append("le serveur n'est pas lancé par la variable PYTHON")
+    if re.search(r"^\s*python\s", texte, re.MULTILINE):
+        defauts.append("un `python` nu est lancé")
+    return defauts
+
+
 class DroitsDeLInstallateur(unittest.TestCase):
     """C3-T3b, sans PowerShell : l'enchaînement, et la garde qui le juge mise en échec."""
 
@@ -1325,7 +1346,14 @@ class DroitsDeLInstallateur(unittest.TestCase):
             "paramètre -Python retiré": self.muter(
                 t, "param([switch]$Verifier, [string]$DerogationChiffrement, [string]$Python)",
                 "param([switch]$Verifier, [string]$DerogationChiffrement)"),
-            "-Python ignoré": self.muter(t, "    $python = $Python\n", "    $python = $null\n"),
+            "-Python ignoré": self.muter(
+                t, "    $python = [System.IO.Path]::GetFullPath($Python)\n", "    $python = $null\n"),
+            # Audit C3-T3b : un chemin relatif serait jugé ici et exécuté ailleurs.
+            "-Python relatif accepté": self.muter(
+                t, "    if (-not [System.IO.Path]::IsPathRooted($Python)) {",
+                "    if ($false) {"),
+            "-Python non résolu": self.muter(
+                t, "    $python = [System.IO.Path]::GetFullPath($Python)\n", "    $python = $Python\n"),
             "icacls appelé par le script": t + "\nicacls $racine /reset\n",
             "nom de la sonde changé": self.muter(
                 t, '$NOM_TACHE_SONDE = "BilanPosturo-Sonde"', '$NOM_TACHE_SONDE = "BilanPosturo-Essai"'),
@@ -1371,6 +1399,49 @@ class DroitsDeLInstallateur(unittest.TestCase):
         self.assertGreaterEqual(
             len(re.findall("for all users", (RACINE / "docs" / "READ-ME-FIRST.txt").read_text(
                 encoding="utf-8"), re.IGNORECASE)), 1)
+
+    # --- Audit C3-T3b : ce que les fiches font lancer en administrateur ---------
+
+    def test_le_lanceur_manuel_refuse_le_python_du_path_en_console_administrateur(self):
+        bat = _lire_script(RACINE / "demarrer-serveur.bat").replace("\r\n", "\n")
+        self.assertEqual(defauts_du_lanceur_manuel(bat), [])
+        for nom, mutation in {
+            "plus de détection d'élévation": self.muter(bat, "net session", "net view"),
+            "plus de refus sans argument": self.muter(
+                bat, 'if not errorlevel 1 if "%~1"=="" (', 'if not errorlevel 1 if "%~1"=="x" ('),
+            "le PATH reprend la main": self.muter(
+                bat, '"%PYTHON%" serveur\\serveur.py', "python serveur\\serveur.py"),
+            "l'argument est ignoré": self.muter(
+                bat, 'if not "%~1"=="" set "PYTHON=%~1"', "rem"),
+        }.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_du_lanceur_manuel(mutation), nom)
+
+    def test_les_fiches_donnent_un_python_controle_pour_toute_commande_elevee(self):
+        # Audit C3-T3b (moyen) : « python … --config » en console administrateur exécuterait
+        # le Python du PATH, que rien n'a contrôlé.
+        for nom in ("LISEZMOI.txt", "READ-ME-FIRST.txt", "Mode_emploi.md", "USER-GUIDE.md",
+                    "recette-installation.md"):
+            texte = (RACINE / "docs" / nom).read_text(encoding="utf-8")
+            with self.subTest(nom):
+                self.assertIn("python.exe", texte)
+                self.assertRegex(texte, r"(?i)(PATH)")
+                # Une ligne de commande élevée ne reprend jamais « python serveur… » nu.
+                for ligne in texte.splitlines():
+                    if "demarrer-serveur.bat" in ligne and "administrat" in ligne.lower():
+                        self.assertNotRegex(ligne, r"(?<![\\\w])python3? serveur[\\/]", ligne)
+
+    def test_le_retour_arriere_dit_qu_il_rouvre_la_faille(self):
+        # Audit C3-T3b (faible) : `icacls /inheritance:e` rend à la racine le droit de
+        # modification des utilisateurs authentifiés de C:\ ; la tâche SYSTEM tourne encore.
+        for nom in ("Mode_emploi.md", "USER-GUIDE.md", "recette-installation.md"):
+            texte = (RACINE / "docs" / nom).read_text(encoding="utf-8")
+            with self.subTest(nom):
+                i = texte.index("/inheritance:e")
+                voisinage = texte[max(0, i - 700):i + 900].lower()
+                self.assertTrue("rouvre" in voisinage or "reopens" in voisinage, nom)
+                self.assertTrue("désinstaller" in voisinage or "desinstaller" in voisinage
+                                or "uninstall" in voisinage, nom)
 
     def test_le_cas_racine_n_est_pas_confondu_avec_la_commande(self):
         # `proteger-racine` contient « racine » sans `$` devant : l'évaluateur de racine
@@ -1828,9 +1899,55 @@ class ChiffrementSousWindows(unittest.TestCase):
                 self.assertEqual("REFUSEE" in plat, simulation != "chiffre", sortie)
 
 
+def _console_est_elevee():
+    import ctypes
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+@unittest.skipUnless(os.name == "nt", "cmd.exe : Windows seulement")
+class LanceurManuelSousWindows(unittest.TestCase):
+    """`demarrer-serveur.bat` pour de bon, avec un faux serveur.py qui n'écoute rien (audit
+    C3-T3b) : en console administrateur, jamais le Python du PATH."""
+
+    def setUp(self):
+        if not _console_est_elevee():
+            if os.environ.get("GITHUB_ACTIONS"):
+                self.fail("le lanceur CI devrait être administrateur : ce test ne se saute pas")
+            self.skipTest("console non administrateur")
+        self.dossier = tempfile.mkdtemp(prefix="bilan-bat-")
+        self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
+        os.mkdir(os.path.join(self.dossier, "serveur"))
+        with open(os.path.join(self.dossier, "serveur", "serveur.py"), "w") as f:
+            f.write("print('FAUX-SERVEUR-LANCE')\n")
+        shutil.copy(str(RACINE / "demarrer-serveur.bat"), self.dossier)
+
+    def lancer(self, *arguments):
+        resultat = subprocess.run(
+            [serveur.chemin_systeme32("cmd.exe"), "/c", "demarrer-serveur.bat"] + list(arguments),
+            cwd=self.dossier, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=60)
+        return resultat.returncode, resultat.stdout.decode("cp850", "replace")
+
+    def test_en_console_administrateur_sans_chemin_le_serveur_ne_part_pas(self):
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("Console administrateur", sortie)
+        self.assertNotIn("FAUX-SERVEUR-LANCE", sortie)
+
+    def test_avec_le_chemin_d_un_python_le_serveur_part(self):
+        code, sortie = self.lancer(sys.executable)
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("FAUX-SERVEUR-LANCE", sortie)
+
+
 # ---------------------------------------------------------------------------
 # C3-T3b : l'installation réelle, tâches SYSTEM comprises.
 # ---------------------------------------------------------------------------
+
+def racine_du_volume():
+    """`C:\\` : un dossier neuf y est sous un parent que seuls SY et BA renomment."""
+    return os.environ.get("SystemDrive", "C:") + "\\"
+
 
 VARIABLE_LANCEUR_JETABLE = "BILAN_CI_WINDOWS_JETABLE"
 NOMS_DES_TACHES = ("BilanPosturo", "BilanPosturo-MiseAJour", "BilanPosturo-Sonde")
@@ -1868,17 +1985,24 @@ class InstallationSousWindows(unittest.TestCase):
                                  "échec et non un saut")
 
     def setUp(self):
-        def poser_installation(dossier):
-            shutil.copy(str(RACINE / "serveur" / "installation.py"),
-                        os.path.join(dossier, "serveur", "installation.py"))
-            shutil.copy(str(SCRIPT_INSTALLATION), dossier)
-            shutil.copy(str(SCRIPT_DESINSTALLATION), dossier)
-        self.dossier, self.port = preparer_sandbox(avant_demarrage=poser_installation)
+        # Le bac vit à la racine du volume : l'installateur refuse un dossier dont un parent
+        # est renommable par un compte ordinaire, et %TEMP% du profil l'est (audit C3-T3b).
+        with unittest.mock.patch.object(tempfile, "tempdir", racine_du_volume()):
+            self.dossier, self.port = preparer_sandbox(avant_demarrage=self.poser_installation)
         # Dernier nettoyage (les cleanups s'exécutent en ordre inverse) : le bac.
         self.addCleanup(self._effacer_le_bac)
-        self.addCleanup(self._nettoyer_le_poste)
+        # Le nettoyage du poste n'est enregistré QU'APRÈS avoir constaté le poste vierge :
+        # sur un poste qui porte une vraie installation, l'échec ne retire rien (audit).
         self.assertEqual(self.etat_du_poste(), (set(), False),
                          "le poste n'est pas vierge : un essai précédent a laissé des tâches")
+        self.addCleanup(self._nettoyer_le_poste)
+
+    @staticmethod
+    def poser_installation(dossier):
+        shutil.copy(str(RACINE / "serveur" / "installation.py"),
+                    os.path.join(dossier, "serveur", "installation.py"))
+        shutil.copy(str(SCRIPT_INSTALLATION), dossier)
+        shutil.copy(str(SCRIPT_DESINSTALLATION), dossier)
 
     # --- le poste ---------------------------------------------------------------
 
@@ -2067,6 +2191,58 @@ class InstallationSousWindows(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dossier, "bilans")))
 
     # --- 8.4 : les refus ne laissent aucune trace ------------------------------------------
+
+    def test_un_bac_sous_le_profil_est_refuse_meme_en_verifier(self):
+        # M15 (audit, élevé) : %TEMP% du profil donne le contrôle total au compte de session,
+        # donc FILE_DELETE_CHILD sur le parent : un programme de sa session renommerait le
+        # dossier de l'application et en poserait un autre, que SYSTEM exécuterait.
+        dossier, _ = preparer_sandbox(avant_demarrage=self.poser_installation)
+        self.addCleanup(shutil.rmtree, dossier, ignore_errors=True)
+        self.assertNotEqual(os.path.dirname(os.path.realpath(dossier)).lower(),
+                            os.path.realpath(racine_du_volume()).lower())
+        for arguments in ((), ("-Verifier",)):
+            commande = [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        os.path.join(dossier, "installer-demarrage.ps1"),
+                        "-Python", self.python, "-DerogationChiffrement", "essai CI"]
+            code, sortie = lancer_powershell(commande + list(arguments),
+                                             nom="profil " + " ".join(arguments))
+            with self.subTest(arguments=arguments):
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("dossierquedescomptesordinairespeuventmodifier", _normaliser(sortie),
+                              sortie)
+        self.assertEqual(self.etat_du_poste(), (set(), False))
+
+    def test_des_secrets_crees_par_un_autre_compte_sont_acceptes(self):
+        # M16 (audit, moyen) : `serveur.py --config` et `generer_autorite.py`, lancés sans
+        # élévation, créent les secrets au nom du praticien. L'installateur en devient le
+        # propriétaire (BA), puis relit ; sans cela, le parcours des fiches était refusé
+        # après avoir restreint la racine.
+        compte = "bilan-jetable"
+        mot_de_passe = "Aa1!" + secrets.token_hex(10)
+        net = serveur.chemin_systeme32("net.exe")
+        subprocess.run([net, "user", compte, mot_de_passe, "/add"], check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(subprocess.run, [net, "user", compte, "/delete"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        noms = ("config.json", serveur.NOM_AUTORITE_CLE, serveur.CONFIG_DEFAUT["cle_privee"])
+        for nom in noms:
+            chemin = os.path.join(self.dossier, nom)
+            icacls_ou_echec(chemin, "/setowner", compte)
+            self.assertFalse(installation.proprietaire_est_sur(serveur.proprietaire_windows(chemin)),
+                             "le propriétaire de %s devrait être le compte jetable" % nom)
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)
+        for nom in noms:
+            chemin = os.path.join(self.dossier, nom)
+            with self.subTest(secret=nom):
+                self.assertTrue(installation.proprietaire_est_sur(
+                    serveur.proprietaire_windows(chemin)))
+                self.assertEqual(installation.defauts_de_droits(chemin, "arbre", False), [])
+
+    def test_un_python_relatif_est_refuse(self):
+        # Audit (faible) : le chemin jugé est celui que la tâche exécutera.
+        code, sortie = self.installer(python=os.path.join("..", "x", "pythonw.exe"))
+        self.exiger_un_refus_sans_trace(code, sortie, "doitetreunchemin")
 
     def test_un_python_modifiable_par_les_utilisateurs_est_refuse(self):
         copie = os.path.join(os.environ.get("SystemDrive", "C:") + "\\",

@@ -136,7 +136,15 @@ MASQUE_ECRITURE_ARBRE = (0x2 | 0x4 | 0x10 | 0x40 | 0x100 | _DELETE | _WRITE_DAC
 # Déplacer ou reprendre un dossier dont on n'est pas le contenu : seuls ces droits,
 # posés sur son PARENT, le permettent. Créer un dossier sous `C:\` ne permet pas de
 # déplacer `C:\BilanPosturo`.
-MASQUE_ECRITURE_PARENT = (0x40 | _WRITE_DAC | _WRITE_OWNER | _GENERIC_ALL)
+# Le même, pour la racine d'un VOLUME : elle ne se renomme pas.
+MASQUE_ECRITURE_VOLUME = (0x40 | _WRITE_DAC | _WRITE_OWNER | _GENERIC_ALL)
+# Un ancêtre intermédiaire se renomme aussi par DELETE sur lui-même (C3-T3b, audit :
+# un `M` hérité, 0x1301bf, contient DELETE sans FILE_DELETE_CHILD) : qui le renomme
+# peut recréer en dessous un dossier qu'il maîtrise.
+MASQUE_ECRITURE_PARENT = MASQUE_ECRITURE_VOLUME | _DELETE
+# Le parent IMMÉDIAT du dossier de pythonw.exe : Python y lit `pyvenv.cfg`, dont la
+# clé `home` déplace la bibliothèque standard. Créer un fichier suffit.
+_AJOUT_PARENT_IMMEDIAT = 0x2 | _GENERIC_WRITE
 
 _ACE = re.compile(r"\(([^()]*)\)")
 _DACL = re.compile(r"D:([A-Z_]*)((?:\([^()]*\))*)(S:.*)?\Z", re.DOTALL)
@@ -194,11 +202,13 @@ def compte_est_sur(compte):
     return compte.upper() in COMPTES_SURS
 
 
-def droits_en_trop(sddl, portee):
+def droits_en_trop(sddl, portee, immediat=False):
     """La liste triée des (compte, droits) qui permettent à un compte NON sûr :
     d'écrire dans l'arbre (`portee="arbre"`), ou de déplacer et reprendre
-    l'élément (`portee="parent"`, à appliquer aux parents). `droits` s'écrit en
-    hexadécimal, que le SDDL l'ait écrit en nombres ou en lettres.
+    l'élément (`portee="parent"`, à appliquer aux parents ; `"volume"` pour la
+    racine d'un volume, qui ne se renomme pas). `immediat` ajoute, pour le parent
+    direct de pythonw.exe, la création de fichier (`pyvenv.cfg`). `droits` s'écrit
+    en hexadécimal, que le SDDL l'ait écrit en nombres ou en lettres.
 
     Les entrées de refus (`D`) ne sauvent rien et ne bloquent rien : seules les
     autorisations comptent. En portée « parent », les entrées « héritage
@@ -209,13 +219,17 @@ def droits_en_trop(sddl, portee):
         masque_critique = MASQUE_ECRITURE_ARBRE
     elif portee == "parent":
         masque_critique = MASQUE_ECRITURE_PARENT
+    elif portee == "volume":
+        masque_critique = MASQUE_ECRITURE_VOLUME
     else:
         raise ValueError("portée inconnue : " + repr(portee))
+    if immediat and portee != "arbre":
+        masque_critique |= _AJOUT_PARENT_IMMEDIAT
     trouves = set()
     for type_ace, drapeaux, masque, compte in entrees_de_droits(sddl):
         if type_ace != "A" or compte_est_sur(compte):
             continue
-        if portee == "parent" and "IO" in drapeaux:
+        if portee != "arbre" and "IO" in drapeaux:
             continue
         if masque & masque_critique:
             trouves.add((compte, "0x%x" % masque))
@@ -309,7 +323,7 @@ def _chemin_de_l_entree(demande, nom):
 
 
 def defauts_de_droits(chemin, portee, recursif=False,
-                      lire=None, proprietaire=None):
+                      lire=None, proprietaire=None, immediat=False):
     """Les défauts (liste de phrases courtes, vide si tout va bien) des droits de
     `chemin` : un compte non sûr qui peut écrire ou déplacer, un propriétaire qui
     n'est pas sûr, des droits illisibles. Tout échec de lecture est un défaut."""
@@ -324,7 +338,7 @@ def defauts_de_droits(chemin, portee, recursif=False,
         cible = _chemin_de_l_entree(chemin, nom)
         etiquette = os.path.basename(cible) or cible
         try:
-            for compte, droits in droits_en_trop(sddl, portee):
+            for compte, droits in droits_en_trop(sddl, portee, immediat):
                 defauts.append("%s : %s peut écrire (droits %s)" % (etiquette, compte, droits))
         except DroitsIllisibles as erreur:
             defauts.append("%s : %s" % (etiquette, erreur))
@@ -348,6 +362,19 @@ def parents_jusqu_au_volume(chemin):
             return parents
         parents.append(parent)
         courant = parent
+
+
+def defauts_des_parents(chemin, immediat=False, lire=None, proprietaire=None):
+    """Les défauts des parents de `chemin`, jusqu'à la racine du volume : un compte non
+    sûr qui peut le renommer ou le reprendre, puis recréer en dessous ce que SYSTEM
+    exécutera. `immediat` : le premier parent est celui de pythonw.exe."""
+    defauts = []
+    parents = parents_jusqu_au_volume(chemin)
+    for rang, parent in enumerate(parents):
+        portee = "volume" if rang == len(parents) - 1 else "parent"
+        defauts += defauts_de_droits(parent, portee, False, lire, proprietaire,
+                                     immediat=immediat and rang == 0)
+    return defauts
 
 
 def liens_dans_le_chemin(chemin):
@@ -543,6 +570,12 @@ def controler_python(python, lire=None, proprietaire=None):
                "<chemin de pythonw.exe>.")
     if os.path.basename(python).lower() != "pythonw.exe":
         raise Refus("-Python doit désigner pythonw.exe (reçu : %s)." % os.path.basename(python))
+    # Un seul chemin, absolu, sert au contrôle ET à la tâche : un chemin relatif serait
+    # jugé depuis le dossier de la console et exécuté depuis celui de la tâche.
+    if not os.path.isabs(python):
+        raise Refus("-Python doit être un chemin absolu (par exemple "
+                    "C:\\Program Files\\Python313\\pythonw.exe).")
+    python = os.path.normpath(python)
     # Avant toute lecture : l'alias du Store existe sur le disque comme un
     # raccourci, que SYSTEM ne sait pas suivre.
     if "\\windowsapps\\" in os.path.normpath(python).lower().replace("/", "\\") + "\\":
@@ -554,14 +587,36 @@ def controler_python(python, lire=None, proprietaire=None):
     if liens:
         raise Refus("Le chemin de Python passe par un lien ou une jonction (%s) : donner le "
                     "chemin réel. %s" % (os.path.basename(liens[0]) or liens[0], conseil))
-    dossier = os.path.dirname(os.path.abspath(python))
+    dossier = os.path.dirname(python)
+    # Un environnement virtuel déplace la bibliothèque standard et l'interpréteur de
+    # base hors de l'arbre contrôlé : `pyvenv.cfg` se lit à côté de l'exécutable et
+    # dans son dossier parent.
+    for emplacement in (dossier, os.path.dirname(dossier)):
+        if os.path.exists(os.path.join(emplacement, "pyvenv.cfg")):
+            raise Refus("Ce pythonw.exe appartient à un environnement virtuel (pyvenv.cfg) : "
+                        "donner le pythonw.exe de l'installation de base. " + conseil)
     defauts = defauts_de_droits(dossier, "arbre", recursif=True,
                                 lire=lire, proprietaire=proprietaire)
-    for parent in parents_jusqu_au_volume(dossier):
-        defauts += defauts_de_droits(parent, "parent", lire=lire, proprietaire=proprietaire)
+    defauts += defauts_des_parents(dossier, True, lire, proprietaire)
     if defauts:
         raise Refus("Un compte ordinaire pourrait modifier ce que la tâche SYSTEM exécute (%s). %s"
                     % (" ; ".join(defauts[:3]) + (" ; …" if len(defauts) > 3 else ""), conseil))
+
+
+def controler_parents_de_la_racine(racine, lire=None, proprietaire=None):
+    """Le dossier de l'application n'est accepté que si aucun de ses parents, jusqu'à la
+    racine du volume, ne permet à un compte ordinaire de le renommer ou de le reprendre :
+    sinon un programme de sa session en poserait un autre à la place, que SYSTEM
+    exécuterait au redémarrage (C3-T3b, audit : un paquet extrait sous Téléchargements)."""
+    defauts = defauts_des_parents(os.path.abspath(racine), False, lire, proprietaire)
+    if defauts:
+        raise Refus(
+            "Le dossier de l'application (%s) est sous un dossier que des comptes ordinaires "
+            "peuvent modifier (%s) : un programme de leur session pourrait le renommer et en "
+            "poser un autre, que SYSTEM exécuterait. Le placer à la racine d'un disque, par "
+            "exemple C:\\BilanPosturo, puis relancer l'installateur depuis là."
+            % (os.path.basename(os.path.normpath(racine)),
+               " ; ".join(defauts[:3]) + (" ; …" if len(defauts) > 3 else "")))
 
 
 def controler(python, racine=RACINE):
@@ -570,6 +625,7 @@ def controler(python, racine=RACINE):
         raise Refus("Ce contrôle ne s'exécute que sous Windows.")
     config = lire_config(racine)
     controler_python(python)
+    controler_parents_de_la_racine(racine)
     dossier_pdf = refuser_racine_web(racine, config)
     controler_lecteur(dossier_pdf)
     controler_port(config["port"], racine)
@@ -660,7 +716,11 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
         plan.append([fichier, "/reset"])
         plan.append([fichier, "/setowner", admins])
     for fichier in secrets_:
+        # Propriétaire BA comme les autres fichiers : `serveur.py --config` et
+        # `generer_autorite.py`, lancés sans élévation, les ont créés au nom du praticien,
+        # et la relecture exige un propriétaire sûr (audit C3-T3b).
         plan.append([fichier, "/reset"])
+        plan.append([fichier, "/setowner", admins])
         plan.append([fichier, "/inheritance:r", "/grant:r",
                      systeme + ":F", admins + ":F"])
     if bilans:
@@ -676,6 +736,8 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
     refuser_hors_cabinet(racine)
     lancer = lancer or lancer_icacls
     config = lire_config(racine)
+    # Avant le moindre effet, même si `controler` a déjà passé : la commande se lance seule.
+    controler_parents_de_la_racine(racine, lire, proprietaire)
     dossier_pdf = refuser_racine_web(racine, config)
     bilans = dossier_des_bilans_sous_la_racine(racine, dossier_pdf)
 
@@ -706,11 +768,17 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
     secrets_ = fichiers_secrets(racine, config)
     ordinaires = [f for f in fichiers_racine if f not in secrets_]
     plan = plan_de_protection(racine, ordinaires, secrets_, bilans)
+    # Dès la première commande, un refus laisse des droits à moitié posés : il le dit, et
+    # dit comment revenir en arrière (la racine restreinte gêne `demarrer-serveur.bat`).
+    retour = (" Les droits du dossier de l'application ont été modifiés avant ce refus. "
+              "Pour revenir en arrière : console administrateur, icacls <dossier> "
+              "/inheritance:e (cela rouvre la faille tant que l'installation n'a pas "
+              "abouti : relancer l'installateur dès que la cause est levée).")
     for arguments in plan:
         code = lancer(arguments)
         if code != 0:
             cible = "la racine" if arguments[0] == racine else os.path.relpath(arguments[0], racine)
-            raise Refus("icacls a échoué (code %d) sur %s." % (code, cible))
+            raise Refus("icacls a échoué (code %d) sur %s.%s" % (code, cible, retour))
 
     # Relecture : ce que Windows a retenu, pas ce que nous avons demandé.
     constats = defauts_de_droits(racine, "arbre", False, lire, proprietaire)
@@ -730,8 +798,8 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
         except (OSError, ValueError) as erreur:
             constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), erreur))
     if constats:
-        raise Refus("Les droits posés ne sont pas ceux attendus (%s%s)."
-                    % (" ; ".join(constats[:3]), " ; …" if len(constats) > 3 else ""))
+        raise Refus("Les droits posés ne sont pas ceux attendus (%s%s).%s"
+                    % (" ; ".join(constats[:3]), " ; …" if len(constats) > 3 else "", retour))
     return len(plan)
 
 

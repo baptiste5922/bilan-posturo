@@ -20,7 +20,10 @@ FIRST INSTALLATION — in this order
 ----------------------------------
 
 1. Rename this folder to:  BilanPosturo
-   and put it in, for example, C:\BilanPosturo
+   and put it at the root of a drive: C:\BilanPosturo. Not in
+   Downloads, Documents or Desktop: a program in the
+   practitioner's session could rename those folders, and the
+   automatic-start installer (step 9) refuses it.
 
 2. Open a terminal (PowerShell on Windows) and go there:
 
@@ -80,10 +83,20 @@ FIRST INSTALLATION — in this order
    the firewall port and prints the address to use on the
    tablet.
 
-   After this step, the commands that write into the application
-   folder (demarrer-serveur.bat, python serveur/serveur.py
-   --config) are run in an administrator console: the folder is
-   no longer writable by an ordinary account.
+   After this step, the application folder is no longer writable
+   by an ordinary account. The commands that write into it are
+   run in an administrator console, with the FULL PATH of the
+   python.exe the installer checked (the one next to the
+   pythonw.exe on its "Python :" line), never with a bare
+   "python": the Python found through the PATH was not checked,
+   and a program in the session may have modified it. For
+   example:
+
+       & "C:\Program Files\Python313\python.exe" serveur\serveur.py --config
+       demarrer-serveur.bat "C:\Program Files\Python313\python.exe"
+
+   Without that path, demarrer-serveur.bat refuses to start in an
+   administrator console.
 
 
 EVERY MORNING

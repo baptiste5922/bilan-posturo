@@ -19,7 +19,10 @@ PREMIÈRE INSTALLATION — dans l'ordre
 ------------------------------------
 
 1. Renommer ce dossier en :  BilanPosturo
-   et le placer par exemple dans C:\BilanPosturo
+   et le placer à la racine d'un disque : C:\BilanPosturo. Pas
+   dans Téléchargements, Documents ni Bureau : un programme de la
+   session du praticien pourrait renommer ces dossiers, et
+   l'installateur du démarrage automatique (étape 9) le refuse.
 
 2. Ouvrir un terminal (PowerShell sous Windows) et s'y placer :
 
@@ -80,11 +83,20 @@ PREMIÈRE INSTALLATION — dans l'ordre
    port dans le pare-feu et affiche l'adresse à utiliser sur la
    tablette.
 
-   Après cette étape, les commandes qui écrivent dans le dossier
-   de l'application (demarrer-serveur.bat, python
-   serveur/serveur.py --config) se lancent dans une console
-   administrateur : le dossier n'est plus modifiable par un compte
-   ordinaire.
+   Après cette étape, le dossier de l'application n'est plus
+   modifiable par un compte ordinaire. Les commandes qui y
+   écrivent se lancent dans une console administrateur, avec le
+   CHEMIN COMPLET du python.exe que l'installateur a contrôlé
+   (celui qui est à côté du pythonw.exe de sa ligne « Python : »),
+   jamais avec « python » seul : le Python du PATH n'a pas été
+   contrôlé, et un programme de la session a pu le modifier. Par
+   exemple :
+
+       & "C:\Program Files\Python313\python.exe" serveur\serveur.py --config
+       demarrer-serveur.bat "C:\Program Files\Python313\python.exe"
+
+   Sans ce chemin, demarrer-serveur.bat refuse de démarrer en
+   console administrateur.
 
 
 CHAQUE MATIN

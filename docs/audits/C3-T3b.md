@@ -1,0 +1,211 @@
+# Audit C3-T3b — Ce que SYSTEM exécute
+
+**Date :** 2026-12-11  **Périmètre audité :** `24fa767..5bc8163` (branche `c3-t3b-systeme`) :
+`serveur/installation.py` (nouveau), `installer-demarrage.ps1`, `desinstaller-demarrage.ps1`,
+`serveur/serveur.py` (extraction `resoudre_dossier_pdf`), `tests/test_installation.py`,
+`tests/test_scripts_installation.py`, `.github/workflows/tests.yml`, `outils/faire-paquet.sh`,
+fiches `docs/` ; lus dans leur contexte : `serveur.py` (écriture des PDF, du certificat, de la
+configuration), `generer_autorite.py`, `demarrer-serveur.bat`, `tests/test_integration.py`.
+Contrat : `docs/contrats/C3-T3.md`.
+**Verdict :** NON CONFORME
+
+Aucune régression au cabinet (rien n'y part avant C1-T4b) ; la tranche améliore nettement
+l'existant. Mais l'objectif du §1 — refuser tant qu'un compte ordinaire peut modifier ce que
+SYSTEM exécute — n'est pas tenu dans un placement courant du dossier, et le parcours
+d'installation documenté échoue. Correctifs courts, dans la tranche.
+
+## Constats
+
+### Élevée — Les parents du dossier de l'application ne sont jamais contrôlés
+**Où :** `serveur/installation.py:567-576` (`controler` : seul le Python a ses parents
+contrôlés, l. 560-561) ; `serveur/installation.py:716-721` (relecture : la racine en portée
+« arbre », jamais ses parents).
+**Scénario :** le paquet est extrait par « Extraire tout » dans
+`C:\Users\<praticien>\Downloads\BilanPosturo` (dossier proposé par défaut ; `LISEZMOI.txt:22`
+ne dit que « par exemple dans C:\BilanPosturo »), puis installé de là. `controler` et
+`proteger-racine` acceptent : la CI le prouve, puisque ses onze installations réelles se font
+dans un bac créé sous `%TEMP%` du profil `runneradmin` et sont acceptées
+(`test_installation_acceptee_puis_droits_poses`, run 48799684823). Le praticien détient le
+contrôle total de `Downloads`, donc `FILE_DELETE_CHILD` : n'importe quel programme de sa session
+renomme `BilanPosturo` (les droits de l'enfant n'y changent rien), recrée un `BilanPosturo` avec
+son propre `serveur\serveur.py` et son `formulaire\script.js`. Au redémarrage, la tâche exécute
+sous SYSTEM le code planté et sert à la tablette un formulaire qui détourne chaque bilan,
+données de santé comprises. Vérifié : l'analyseur sait juger ce cas — `droits_en_trop` en
+portée « parent » sur le DACL d'un profil (`(A;OICI;FA;;;<SID utilisateur>)`) rend bien
+l'entrée — mais il n'est jamais appelé sur les parents de la racine.
+**Propriété à rétablir :** la racine, comme le Python, n'est acceptée que si aucun de ses
+parents jusqu'à la racine du volume ne permet à un compte non sûr de la déplacer ou de la
+reprendre (et propriétaire sûr) ; refus en lecture seule dès `controler`, donc en `-Verifier`.
+Un test réel doit l'exiger (le bac de la CI sous `%TEMP%` doit être **refusé**). Dans le
+périmètre (§1 : « le dossier de l'application »).
+
+### Moyenne — La portée « parent » de l'analyseur laisse passer deux détournements du Python
+**Où :** `serveur/installation.py:139` (`MASQUE_ECRITURE_PARENT`), `:557-561`.
+**Scénario :** (a) **renommage d'un ancêtre intermédiaire.** Un Python copié dans
+`D:\Outils\Python313`, droits durcis sur `Python313` comme la copie protégée de la CI, sous un
+`D:\Outils` créé par un administrateur (il hérite `AU:(OI)(CI)M`, soit `0x1301bf`, qui contient
+`DELETE` mais pas `FILE_DELETE_CHILD`). `controler_python` accepte — simulé avec le module :
+« ACCEPTE », témoin `AU:FA` refusé. Or `DELETE` sur `D:\Outils` et la création de dossier sur
+`D:\` (accordée à `AU` par défaut) suffisent à renommer `D:\Outils` et à recréer
+`D:\Outils\Python313\pythonw.exe`. (b) **`pyvenv.cfg` un niveau au-dessus.** Au démarrage,
+Python cherche `pyvenv.cfg` à côté de l'exécutable **et dans le dossier parent** ; sa clé
+`home` déplace la bibliothèque standard. Un parent où un compte ordinaire peut créer un
+fichier (`FILE_ADD_FILE`, `0x2`, absent du masque « parent » ; `D:\Outils` ci-dessus l'accorde)
+fait charger sous SYSTEM une bibliothèque standard étrangère. Même remarque pour un
+`pythonw.exe` de venv (`Scripts\`) : `Lib\` et l'interpréteur de base sont hors de l'arbre
+contrôlé. Le message de refus invite justement à passer `-Python` vers un autre emplacement.
+**Propriété à rétablir :** pour chaque ancêtre (hors racine du volume), `DELETE` accordé à un
+compte non sûr compte comme un déplacement ; pour le parent immédiat du dossier de
+`pythonw.exe`, la création de fichier aussi ; un `pyvenv.cfg` présent est refusé ou son arbre
+de base contrôlé. Le masque vient de D-T1 : le contrat est à amender avec. Dans le périmètre.
+
+### Moyenne — Les secrets ne changent pas de propriétaire : le parcours documenté est refusé, et laisse un état à moitié posé
+**Où :** `serveur/installation.py:662-665` (secrets : `/reset` puis `/grant:r`, **sans**
+`/setowner`, contrairement aux fichiers ordinaires l. 659-661) ; relecture l. 716-718, qui
+exige un propriétaire sûr.
+**Scénario :** `LISEZMOI.txt` (étapes 4 et 6) fait lancer `serveur.py --config` et
+`generer_autorite.py` dans un terminal ordinaire : `config.json`, `cle.pem` et
+`autorite-cle.pem` ont pour propriétaire le compte du praticien (un jeton filtré ne peut pas
+donner `BA` comme propriétaire). À l'étape 9, `proteger-racine` pose les droits, puis la
+relecture refuse : « config.json : propriétaire non sûr … cle.pem … autorite-cle.pem »
+(simulé avec le module et un faux icacls qui applique les `/setowner` ; témoin avec
+propriétaire `BA` : accepté). La CI ne le voit pas : son bac est fabriqué par un lanceur
+élevé, donc possédé par `BA`. Entre-temps la racine a été restreinte et les clés réservées à
+SY et BA : un `demarrer-serveur.bat` lancé sans élévation — le mode de fonctionnement de
+l'étape 8 — ne lit plus `cle.pem` ni n'écrit `journal.log`. Le message de l'installateur
+(`installer-demarrage.ps1:218`) dit « Aucune tache n'a ete enregistree », pas que les droits
+ont changé. Le pilote, dont les clés datent d'août, risque le même refus à la visite C1-T4b.
+Aucune exposition (échec fermé) : c'est la disponibilité qui est en jeu.
+**Propriété à rétablir :** après `proteger-racine`, chaque secret a un propriétaire sûr posé
+par l'installateur ; un test d'exécution réelle couvre des secrets créés par un compte non
+administrateur ; un refus après effet le dit. Dans le périmètre.
+
+### Moyenne — La consigne « console administrateur » fait exécuter en administrateur le Python du PATH, que rien n'a contrôlé
+**Où :** `docs/LISEZMOI.txt:83-87`, `docs/Mode_emploi.md` (section Droits),
+`docs/recette-installation.md` étape 5 ; `demarrer-serveur.bat:8` (`python serveur\serveur.py`).
+**Scénario :** le cas même que la tranche prévoit — le `pythonw.exe` du PATH est l'installation
+« pour l'utilisateur seul », refusée ; la fiche propose `-Python "C:\Program Files\…"` plutôt
+que de désinstaller l'autre. Le Python du PATH reste alors celui du profil, modifiable par la
+session. Un programme de la session pose un `sitecustomize.py` dans son `site-packages` ; au
+prochain `python serveur\serveur.py --config` ou `demarrer-serveur.bat` lancé « en console
+administrateur » comme le demandent désormais les fiches, ce code s'exécute avec les droits
+d'administrateur. La tranche a fermé la porte SYSTEM et en ouvre une à côté par la consigne.
+**Propriété à rétablir :** toute commande que les fiches font lancer élevée utilise un Python
+dont les droits ont été jugés (celui de la tâche), jamais celui que le PATH désigne. Dans le
+périmètre (fiches modifiées par la tranche).
+
+### Faible — La garde « poste vierge » de `InstallationSousWindows` nettoie quand même un poste qui ne l'est pas
+**Où :** `tests/test_scripts_installation.py:1879-1881`.
+**Scénario :** `addCleanup(self._nettoyer_le_poste)` est enregistré **avant**
+`assertEqual(self.etat_du_poste(), (set(), False))`. Sur un poste qui porte une installation
+réelle (VM des fiches A et B, poste de démonstration) et où `BILAN_CI_WINDOWS_JETABLE=1` a été
+posée, l'échec de `setUp` déclenche quand même les nettoyages : retrait des tâches
+`BilanPosturo` et `BilanPosturo-MiseAJour` et de la règle « Bilan posturologique ». La variable
+seule protège, et elle ne peut pas faire enregistrer de tâche par l'installateur (il ne la lit
+pas ; `tests/` n'est pas dans le paquet).
+**Propriété à rétablir :** un poste non vierge arrête le test sans rien y retirer. Dans le
+périmètre.
+
+### Faible — Le chemin `-Python` validé n'est pas celui qui est enregistré
+**Où :** `serveur/installation.py:557` (`abspath`, relatif au dossier courant de la console) ;
+`installer-demarrage.ps1:84-85, 286` (la chaîne reçue est enregistrée telle quelle).
+**Scénario :** `-Python ..\Python313\pythonw.exe` : le contrôle juge un dossier résolu depuis la
+console, la tâche reçoit un chemin relatif que le Planificateur résout à sa façon (dossier de
+travail `$racine`). Le chemin exécuté sous SYSTEM n'est pas garanti être celui qui a été jugé.
+Saisie d'un administrateur, pas d'un attaquant.
+**Propriété à rétablir :** un seul chemin absolu, résolu une fois, sert au contrôle et à
+l'enregistrement (ou un chemin relatif est refusé). Dans le périmètre.
+
+### Faible — Le retour arrière documenté rouvre l'élévation sans le dire
+**Où :** `docs/Mode_emploi.md` (« Retour arrière »), `docs/recette-installation.md` étape 6.
+**Scénario :** `icacls C:\BilanPosturo /inheritance:e` fait revenir `AU:(OI)(CI)(IO)M` de `C:\`
+sur la racine et sur `serveur\` (qui héritent) : la faille que la tranche ferme est rouverte,
+tâche SYSTEM en marche, sans avertissement ni ligne nulle part.
+**Propriété à rétablir :** la fiche dit que ce geste rouvre la faille et qu'il faut relancer
+l'installateur dès que possible. Dans le périmètre (fiches).
+
+### Observation — Les fichiers recréés par le serveur (question de l'implémenteur)
+Pas de constat élevé : **`cle.pem` n'est jamais réécrit par le serveur.** La réémission C3-T2b
+n'écrit que le certificat (`serveur.py:2509-2530`, « aucune clé n'est jamais écrite ») et
+réutilise la clé ; `generer_autorite.py:70` ouvre une clé existante par `O_TRUNC`, et
+`--config` (`serveur.py:1001`) par `open(…, "w")` : dans les deux cas le fichier existant, donc
+son DACL restreint, est conservé. Seul un secret **effacé puis recréé** hériterait de `BU`
+lecture : à garder en tête pour C3-T3d, où l'installateur lancera `generer_autorite.py` (créer
+les clés déjà restreintes, ou reprotéger après). `journal.log`, nominatif, est lisible par tout
+compte local (`BU:RX` hérité) : c'est mieux qu'avant (il héritait `AU:M` de `C:\`), sans
+aggravation.
+
+## Rubriques sans constat
+
+1. **Données de santé** — `installation.py` n'écrit dans aucun journal ; `import serveur` n'a
+   aucun effet de bord (aucun appel au niveau module, seul `if __name__` l. 4216). Les motifs
+   ne portent ni adresse IP, ni chemin de `dossier_pdf` (`sonder_depot` ne rend que
+   `strerror`), seulement des noms de base et des SID. La sonde écrit `sonde\n` dans un
+   `.sonde-<16 hexa>` créé en `O_EXCL`, puis l'efface ; aucune lecture de PDF. L'affichage des
+   adresses en fin d'installation est préexistant et ne va qu'à l'écran. Rien dans `formulaire/`.
+2. **Surface exposée** — aucune route, aucun port ; règle de pare-feu inchangée (profil
+   privé) ; `formulaire/`, `maj.py`, `certificat.py`, `generer_autorite.py` inchangés
+   (`git diff --quiet` vérifié) ; `serveur.py` : +11/−3, extraction seule.
+3. **Authentification et cryptographie** — `sonder-sante` : `create_default_context(cafile=…)`
+   (aucune autorité système chargée), `CERT_REQUIRED`, `check_hostname`, jamais `CERT_NONE` ni
+   clair ; un port tenu n'est accepté que sur `/sante` signé par l'autorité du cabinet. Aucun
+   secret en argument ni à l'écran. Rôles des clés inchangés.
+4. **Écriture de fichiers** — la sonde n'écrase rien ; `icacls` est lancé depuis System32 par
+   liste d'arguments, sans shell, comptes en SID (`*S-1-5-…`) ; chemins absolus, aucun nom de
+   fichier Windows ne contient `"` : pas d'injection dans `icacls` ni dans `-Argument` des
+   tâches. L'écriture des PDF dans `bilans\` (désormais `BU:M`) reste `mkstemp` + `chemin_libre`
+   + `os.replace`, inchangée.
+5. **Robustesse** — `controler` précède la sortie de `-Verifier` ; `proteger-racine` précède
+   toute tâche ; la sonde est retirée en tête et dans un `finally`, le désinstallateur la
+   retire ; tous les refus précèdent l'arrêt de la tâche existante (ordre lu,
+   `installer-demarrage.ps1:119, 216, 232-268, 276`). L'analyseur échoue fermé (type, drapeau,
+   droit inconnus, DACL absente, `NO_ACCESS_CONTROL`, sortie > 16 Mio, élément sans droits) ;
+   `OW` explicite n'est pas un compte sûr. Écart (3) : un `\\serveur\partage` « indéterminé »
+   passe le contrôle mais la sonde sous SYSTEM en juge ; une lettre réseau de session reste
+   refusée, et `\\?\Z:\…` échappe à `controler_lecteur` mais pas à la sonde. Exception : état
+   à moitié posé, constat ci-dessus.
+6. **Navigateur** — sans objet : `formulaire/` inchangé.
+7. **Approvisionnement et mises à jour** — `mise-a-jour\` jamais touché (`/reset` jamais
+   récursif sur la racine, test et M8) ; `installation.py` dans la liste `obligatoire` du
+   paquet (M12) ; `tests/` hors paquet.
+8. **Conformité** — aucun sous-traitant, aucune donnée hors du PC, aucun indice interprété ;
+   durées de conservation inchangées.
+
+**CI :** run 48799684823 sur `5bc8163`, sept jobs `success` ; `InstallationSousWindows` :
+11 `ok`, 0 sauté, dans **chacun** des deux jobs `windows-latest` (journaux lus).
+
+## Ce que l'auditeur a éprouvé
+
+- `tests.test_installation` sur une copie `git ls-files -z` hors du dépôt, sous `python3` et
+  `python3 -O` : 115/116, le seul échec étant `test_le_depot_lui_meme_est_refuse`, attendu dans
+  une copie sans `.git` ; la classe rejouée dans le dépôt (pure) : 9/9.
+- Mutations dans la copie : `proprietaire_est_sur` → `True` : 4 tests rougissent (sous `-O`
+  aussi) ; portée « parent » qui ignore tout : 8 rougissent ; restauration : retour à 1 (le
+  témoin). `git diff` du dépôt vide ensuite.
+- Simulations avec le module (faux `icacls`, faux propriétaires, chacune avec témoin) : secrets
+  possédés par l'utilisateur → refus ; `D:\Outils` hérité `AU:M` → Python accepté ;
+  `droits_en_trop` en portée « parent » sur un profil → entrée rendue.
+- Aucune exécution Windows locale : **à demander** — une installation réelle depuis un dossier
+  du profil (Téléchargements) et avec des secrets créés sans élévation, sur la VM de 8.11 ou
+  en CI.
+
+## Points à surveiller plus tard
+
+- **Œuf et poule, côté racine.** Avant `proteger-racine`, l'installateur exécute en
+  administrateur `serveur\installation.py` et `serveur.py` (importé) depuis une racine encore
+  modifiable par la session, et rien ne vérifie que `serveur\` et `formulaire\` sont ceux du
+  paquet. Un programme présent avant l'installation (fichiers modifiés, poignées ouvertes en
+  écriture, lien posé entre la recherche des liens l. 699-702 et `icacls`, que la relecture ne
+  recherche plus) n'est pas couvert. Une vérification du paquet signé (C5-T1) avant toute
+  exécution le fermerait : C3-T3e.
+- **`bilans\` en `BU:M`.** Un compte ordinaire peut vider `bilans\` et en faire un point de
+  montage : les PDF de SYSTEM partent ailleurs (nom aléatoire pour le `.part`, pas
+  d'écrasement grâce à `chemin_libre`), ou, pointé vers `formulaire\`, le serveur refuse de
+  démarrer au redémarrage suivant (C6-T7). Moins qu'avant (`AU:M` sur tout), mais à juger
+  avec C6-T10.
+- Aucune exécution réelle avec des chemins à espaces (`C:\Program Files\…`, racine) : la CI
+  utilise `C:\bilan-python-test-…` et `%TEMP%`. À couvrir par 8.11.
+- `os.walk` de `proteger_racine` suit les jonctions avant de les refuser : une jonction vers
+  `C:\` allonge l'installation sans la faire accepter.
+- Sous Python 3.9, un `dossier_pdf` UNC injoignable au démarrage fait refuser le serveur
+  (« indéterminé ») : préexistant, à surveiller si un client range ses bilans sur un NAS.
