@@ -209,3 +209,73 @@ aggravation.
   `C:\` allonge l'installation sans la faire accepter.
 - Sous Python 3.9, un `dossier_pdf` UNC injoignable au démarrage fait refuser le serveur
   (« indéterminé ») : préexistant, à surveiller si un client range ses bilans sur un NAS.
+
+---
+
+## Réaudit — 2026-12-11
+
+**Périmètre :** `5bc8163..957ae96` (branche `c3-t3b-systeme`) : `serveur/installation.py`,
+`installer-demarrage.ps1`, `demarrer-serveur.bat`, tests, fiches et contrat (§7 D-T1, §11).
+CI : run 48816083043 sur `957ae96`, sept jobs `success` ; journaux lus : dans **chacun** des
+deux jobs `windows-latest`, `InstallationSousWindows` 14 `ok` et `LanceurManuelSousWindows`
+2 `ok`, aucun saut, aucun échec (dont `test_un_bac_sous_le_profil_est_refuse_meme_en_verifier`
+et `test_des_secrets_crees_par_un_autre_compte_sont_acceptes`).
+**Verdict :** CONFORME
+
+### Sort des constats du premier tour
+
+| Constat | Sort | Vérification |
+|---|---|---|
+| Élevée — parents de la racine | **Levé** | `controler_parents_de_la_racine` (`installation.py:606-620`) appelée par `controler` (l. 628, avant la sortie de `-Verifier`) et en tête de `proteger_racine` (l. 740), avant la recherche de liens et le premier `icacls`. Simulation : racine sous un `Downloads` en `FA` pour l'utilisateur → refus ; témoin aux parents sains → accepté. Test réel en CI : bac sous `%TEMP%` refusé, en installation comme en `-Verifier`, aucune tâche ni règle ensuite. |
+| Moyenne — portée « parent » | **Levé** | `defauts_des_parents` (l. 367-377) : parents du plus proche au volume ; le dernier en portée « volume » (sans `DELETE`, une racine de volume ne se renomme pas), les autres en « parent » (`DELETE` compté) ; `immediat` seulement au rang 0 et seulement pour le Python. `0x2` et `GENERIC_WRITE` comptent sur le parent immédiat ; `IO` ignoré hors « arbre ». `pyvenv.cfg` refusé à côté de l'exécutable et dans son parent. Simulations reprises : `D:\Outils` hérité `AU:M` → refus ; `D:\Outils` en ajout de fichier seul → refus ; DACL par défaut de `C:\` (`AU:AD` et `AU` `IO` M) en portée « volume » immédiate → rien, donc un `C:\Python313` reste accepté. D-T1 amendé au contrat. |
+| Moyenne — propriétaire des secrets | **Levé** | `/setowner BA` entre `/reset` et `/inheritance:r` (l. 721-725). Un refus après le premier effet le dit et donne le retour `/inheritance:e`, en précisant qu'il rouvre la faille. Test réel : secrets possédés par `S-1-5-11`, `S-1-1-0`, `S-1-5-32-545`, installation acceptée puis relue. |
+| Moyenne — Python du PATH en console élevée | **Levé, avec une réserve faible** (ci-dessous) | `demarrer-serveur.bat` refuse de démarrer en console élevée sans chemin explicite ; fiches FR/EN, recette, Mode d'emploi et contrat donnent le chemin complet du `python.exe` contrôlé pour `--config` comme pour le lanceur. Test réel `LanceurManuelSousWindows`. |
+| Faible — garde « poste vierge » | **Levé** | `tests/test_scripts_installation.py:2020-2022` : le nettoyage n'est enregistré qu'après le constat ; garde statique d'ordre (l. 1459). |
+| Faible — `-Python` relatif | **Levé** | Refusé dans le script (`IsPathRooted`, puis `GetFullPath` une seule fois) et dans `controler_python` (`isabs`, puis `normpath`) ; la même chaîne sert au contrôle et aux tâches. |
+| Faible — retour arrière | **Levé** | Fiches et contrat §11 : désinstaller d'abord la tâche, le geste rouvre la faille, relancer l'installateur. |
+
+### Constats restants
+
+#### Faible — La détection d'élévation de `demarrer-serveur.bat` dépend du service Serveur
+**Où :** `demarrer-serveur.bat:17-18` (`net session`).
+**Scénario :** `net session` échoue aussi quand le service Serveur (`LanmanServer`) est arrêté
+ou désactivé, ce que font certains guides de durcissement et logiciels « d'optimisation ». Dans
+une console élevée, le lanceur conclut alors « non élevé » et exécute `python` du PATH avec les
+droits d'administrateur : on retrouve le constat moyen du premier tour, en silence. Un faux
+positif, à l'inverse, n'élève rien. Probabilité faible au cabinet, où le service tourne par
+défaut.
+**Propriété à rétablir :** l'élévation se juge sur le jeton lui-même, sans dépendre d'un
+service. Dans le périmètre.
+
+#### Faible — Un lien dans le chemin de la racine n'est pas refusé, et ses parents sont jugés à travers lui
+**Où :** `serveur/installation.py:606-620` (`controler_parents_de_la_racine` lit des parents
+lexicaux) ; `:745-763` (`proteger_racine` ne cherche les liens que **sous** la racine).
+`controler_python` appelle `liens_dans_le_chemin`, pas le contrôle de la racine.
+**Scénario :** un administrateur installe par `C:\Lien\BilanPosturo`, où `C:\Lien` est une
+jonction créée sous `C:\` vers un dossier sûr. `icacls /save` et `GetNamedSecurityInfoW`
+suivent la jonction (`icacls` n'agit sur le lien lui-même qu'avec `/L`) et jugent les droits
+de la cible : accepté. Mais l'objet jonction hérite `AU:M` de `C:\` : un compte ordinaire peut
+le supprimer (`DELETE`), recréer un vrai dossier `C:\Lien` (`AU:AD` sur `C:\`) et y poser son
+`BilanPosturo`, que SYSTEM exécutera au redémarrage. Il faut une installation faite à travers
+une jonction : rare, d'où la gravité faible. Non éprouvé sous Windows.
+**Propriété à rétablir :** comme pour le Python, le chemin de la racine, ancêtres compris, ne
+contient ni lien, ni jonction, ni point de montage, sinon refus. Dans le périmètre.
+
+### Ce que l'auditeur a éprouvé au réaudit
+
+- Copie `git ls-files -z` neuve, hors du dépôt : `tests.test_installation` sous `python3` et
+  `python3 -O` → un seul échec, le témoin attendu d'une copie sans `.git`.
+- Six mutations, toutes rouges sous `python3` **et** `-O`, le témoin revenant à 1 après
+  restauration : tout en portée « volume » (`DELETE` ignoré), `immediat` ignoré, contrôle des
+  parents retiré de `proteger_racine`, puis de `controler`, `/setowner` des secrets retiré,
+  `pyvenv.cfg` ignoré. `git diff` du dépôt vide ensuite.
+- Les simulations du premier tour (faux `icacls`, faux propriétaires) rejouées contre le module
+  corrigé, avec témoins.
+- Ordre lu dans `proteger_racine` : configuration → parents → `refuser_racine_web` → liens →
+  plan `icacls` → relecture ; et dans le script : `controler` → `-Verifier` → `proteger-racine`
+  → sonde → tâches.
+- Non éprouvé : le comportement de `net session` avec `LanmanServer` arrêté, et une racine
+  derrière une jonction. **Exécution Windows à demander** sur la VM de 8.11.
+
+Les deux échecs intermittents Windows 3.13 de C5-T2 signalés par l'implémenteur sont hors
+tranche ; non examinés ici.

@@ -866,6 +866,16 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   faire par Baptiste :** l'essai sur une VM Windows propre (critère 8.11, fiche
 >   `docs/essais/C3-T3a-windows.md`) ; **le paquet ne part pas au prospect avant lui.**
 >   Audits : `docs/audits/C3-T3b.md`, `docs/audits/C3-T3b-mises-en-echec.md`.
+>   Audit **NON CONFORME** au premier tour (1 élevé : les parents du dossier de
+>   l'application n'étaient pas contrôlés ; 3 moyens, 3 faibles), **CONFORME** au
+>   réaudit du 11 décembre 2026 (CI verte 48816083043). **Deux faibles restent, à
+>   traiter au plus tard avec C3-T3d :** (F1) `demarrer-serveur.bat` juge
+>   l'élévation par `net session`, qui échoue aussi service Serveur arrêté : une
+>   console élevée passe alors pour non élevée et lance le Python du PATH — juger
+>   sur le jeton ; (F2) un lien, une jonction ou un point de montage dans le chemin
+>   de la racine n'est pas refusé, et ses parents sont jugés à travers lui —
+>   refuser tout lien dans le chemin de la racine, ancêtres compris. Les deux sont
+>   à éprouver aussi sur la VM de 8.11.
 > - C3-T3c (réserves du certificat R1 à R5), C3-T3d (poste nu), C3-T3e (le geste
 >   unique), C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrats à écrire.
 
@@ -1990,6 +2000,12 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   même run et sur Windows 3.9 du run précédent. Non relancé, journal gardé hors
   dépôt. À traiter : lire le battement avec une attente bornée, ou l'écrire par
   remplacement atomique (`os.replace`) dans la tâche de test.
+  **Revu les 10 et 11 décembre 2026** sur la branche de C3-T3b (Windows 3.13) :
+  le même test est retombé (battement relu vide), ainsi que
+  `test_maj_bout_en_bout.DepotFige` (19,1 s pour une fenêtre de 8 s). Ni `maj.py`
+  ni ces tests n'étaient touchés. Le second a été relancé par l'implémenteur,
+  contre la règle : journal non gardé. Deux intermittents de C5-T2 sous Windows,
+  à corriger avant de juger le critère « trente exécutions » de C7-T6.
 
 ---
 
