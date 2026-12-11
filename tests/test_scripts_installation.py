@@ -1433,6 +1433,20 @@ class DroitsDeLInstallateur(unittest.TestCase):
                         self.assertNotRegex(
                             paragraphe, r"(?<![\\\w.])python3? +serveur[\\/]serveur\.py", paragraphe)
 
+    def test_aucun_script_ne_fait_lancer_un_python_nu_en_console_administrateur(self):
+        # Contrôle de l'auditeur : deux messages de C5-T2 donnaient encore « python serveur\\maj.py »
+        # (celui du PATH, que rien n'a contrôlé).
+        nu = re.compile(r"(?<![\\\w.])python3?\s+serveur\\")
+        for chemin in (SCRIPT_INSTALLATION, SCRIPT_DESINSTALLATION):
+            texte = _lire_script(chemin)
+            with self.subTest(chemin.name):
+                self.assertIsNone(nu.search(texte), chemin.name)
+                self.assertIn("maj.py", texte)
+        self.assertIn("$pythonConsole", self.installateur.split("proteger')")[-1].split("}")[0]
+                      if "proteger')" in self.installateur else self.installateur)
+        mutation = self.installateur.replace("' serveur\\maj.py proteger", " python serveur\\maj.py proteger", 1)
+        self.assertIsNotNone(nu.search(mutation))
+
     def test_le_retour_arriere_dit_qu_il_rouvre_la_faille(self):
         # Audit C3-T3b (faible) : `icacls /inheritance:e` rend à la racine le droit de
         # modification des utilisateurs authentifiés de C:\ ; la tâche SYSTEM tourne encore.

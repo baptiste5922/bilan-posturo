@@ -70,7 +70,7 @@ if (-not (Test-Path $serveur)) {
     throw "serveur\serveur.py introuvable dans $racine. Lancer ce script depuis le dossier de l'application, celui qui contient serveur\ et formulaire\."
 }
 if (-not (Test-Path $config)) {
-    throw "config.json introuvable dans $racine. Definir d'abord le mot de passe : python serveur\serveur.py --config"
+    throw "config.json introuvable dans $racine. Definir d'abord le mot de passe : <python.exe> serveur\serveur.py --config, avec le chemin complet du python.exe voisin du pythonw.exe que l'installateur jugera (Python installe pour tous les utilisateurs), jamais celui du PATH."
 }
 
 $configLue = Get-Content $config -Raw | ConvertFrom-Json
@@ -326,8 +326,8 @@ if (Test-Path $maj) {
     if ($protection.ExitCode -ne 0) {
         Write-Warning ("Le dossier mise-a-jour n'a pas pu etre protege : la mise a jour " +
                        "automatique n'est PAS installee (le serveur, lui, l'est). " +
-                       "Pour lire le motif, en console administrateur : " +
-                       "python serveur\maj.py proteger")
+                       "Pour lire le motif, en console administrateur : & '" +
+                       $pythonConsole + "' serveur\maj.py proteger")
     } else {
         $actionMaj = New-ScheduledTaskAction -Execute $pythonw `
             -Argument ('-B "' + $maj + '" verifier') -WorkingDirectory $racine

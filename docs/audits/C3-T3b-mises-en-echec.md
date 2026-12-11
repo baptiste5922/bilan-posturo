@@ -1,4 +1,4 @@
-# C3-T3b — Mises en échec (M1 à M31)
+# C3-T3b — Mises en échec (M1 à M39)
 
 **Méthode.** Les mutations « pures » sont jouées dans une copie `git ls-files -z` du dépôt,
 posée **hors du dépôt** (`scratchpad/mut/copie`), initialisée en dépôt Git neuf **sans
@@ -118,3 +118,30 @@ rend le mordant indépendant du système.
 **Constat pris sur le vif (M29).** Le `.bat` de l'arbre du Mac était en LF (`git ls-files --eol` :
 `i/lf w/lf attr/text eol=crlf`) : un outil l'avait réécrit, et le paquet l'aurait embarqué tel quel.
 Le test juge donc l'archive, non l'arbre, depuis trois formes de source.
+
+## Contrôle de l'auditeur après la revue (M32 à M39)
+
+Même méthode (copie hors dépôt, `python3` et `-O`, témoin vert `OK (skipped=33)`), mêmes quatre
+modules de tests. Toutes rouges dans les deux modes.
+
+| Id | Constat | Mutation | Rouge |
+|---|---|---|---|
+| M32 | faible 1 | la relecture des secrets ne rattrape plus `subprocess.SubprocessError` | 1 : `ProtegerRacine.test_une_relecture_des_secrets_qui_expire_donne_le_retour_arriere` (`TimeoutExpired`, `OSError`, `ValueError`) |
+| M33 | faible 2a | `tr -d '\r#'` (la conversion mange les `#`) | `ClientDuPaquet.test_les_scripts_windows_partent_en_crlf_quel_que_soit_l_arbre_de_travail` (le contenu est jugé à l'octet, fins de ligne mises à part) ; la garde de racine des scripts rougit aussi |
+| M34 | faible 2b | le contrôle « script converti non vide » est retiré | 1 : `test_une_source_vide_arrete_la_fabrication_et_ne_laisse_aucune_archive` (3 scripts) |
+| M35 | faible 2b | la conversion revient à un tube, sans contrôle du statut ni de la taille (le défaut décrit) | 3 : source vide, source illisible (`chmod 0`), source absente |
+| M36 | faible 2b | les trois scripts quittent la liste `obligatoire` | 1 : `test_un_script_windows_absent_de_l_archive_efface_l_archive` (un faux `zip` en tête du PATH omet les `.bat`) |
+| M37 | faible 3 | l'installateur redonne `python serveur\maj.py proteger` | 1 : `DroitsDeLInstallateur.test_aucun_script_ne_fait_lancer_un_python_nu_en_console_administrateur` |
+| M38 | faible 3 | le désinstallateur redonne `python serveur\maj.py etat` | le même test |
+| M39 | faible 3 (trouvé en l'étendant) | le message « config.json introuvable » de l'installateur redonne `python serveur\serveur.py --config` | le même test |
+
+**Deux constats pris sur le vif.**
+
+- Pour M35, la première mutation écrite (retirer seulement le contrôle de statut) **ne rougissait
+  pas** : dans la conversion en deux étapes, une source illisible fait échouer la redirection de
+  `tr`, donc le fichier intermédiaire n'existe pas, donc l'`awk` échoue à son tour. Les trois contrôles
+  (statuts, taille, liste `obligatoire`) se recouvrent donc en partie ; M35 rejoue le défaut tel que
+  l'auditeur l'a décrit, le tube, et c'est lui qui rougit.
+- En étendant le test aux scripts, un troisième `python serveur\serveur.py --config` nu est apparu
+  dans `installer-demarrage.ps1` (le message de `config.json` absent) : corrigé de même (M39).
+

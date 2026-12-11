@@ -279,3 +279,67 @@ contient ni lien, ni jonction, ni point de montage, sinon refus. Dans le périm�
 
 Les deux échecs intermittents Windows 3.13 de C5-T2 signalés par l'implémenteur sont hors
 tranche ; non examinés ici.
+
+---
+
+## Contrôle après la revue — 2026-12-12
+
+**Périmètre :** `f3a8395..1c12754` : `serveur/installation.py`, `installer-demarrage.ps1`,
+`outils/faire-paquet.sh` et leurs tests. CI : run 48891520225 sur `1c12754`, sept jobs `success`.
+**Verdict :** CONFORME
+
+**Vérifié :**
+- **(6) `$pythonw`** : aucune occurrence oubliée. `$python` et `$Python` ne font qu'une variable
+  en PowerShell ; il ne reste que le paramètre, lu l. 86-93. La tâche du serveur, `maj.py
+  proteger`, la tâche de mise à jour, `controler` et le `python.exe` voisin, qui exécute la sonde
+  et `sonder-sante`, partent tous du chemin résolu.
+- **(5) `copier_en_crlf`** : sortie identique octet pour octet à la conversion de référence
+  (fins de ligne seules changées) pour les trois scripts du dépôt. Le BOM est conservé sur les
+  `.ps1` et absent du `.bat`. Même résultat sur un fichier piège (BOM, UTF-8 accentué, octets
+  invalides `\xff\xfe`, `%`, `%s`, fins mêlées, dernière ligne sans fin), sous la locale du Mac
+  et sous `LC_ALL=C`. Seuls ces trois fichiers sont convertis.
+- **(3)** : une `OSError` ou une `SubprocessError` levée par `lancer` sort par `Refus` avec le
+  message de retour arrière.
+- **(2)** : le nom vient de `os.path.basename(serveur.CONFIG)`.
+- **(4)** : `_est_un_lien` est le seul prédicat ; `liens_dans_le_chemin` et `_a_un_lien`
+  l'appellent.
+
+### Faible — Une expiration pendant la relecture des secrets sort encore par une trace
+**Où :** `serveur/installation.py:813` (`except (OSError, ValueError)`, sans `SubprocessError`).
+**Scénario :** après tous les effets, la seconde lecture d'un secret par `lire_droits_windows`
+dépasse `DELAI_ICACLS` : `TimeoutExpired` n'est pas rattrapée, l'installateur sort par une trace
+Python, sans le message de retour arrière. Simulé avec le module : `TimeoutExpired` → exception
+non rattrapée ; témoin `OSError` au même endroit → `Refus` qui cite `/inheritance:e`.
+Improbable : `icacls` sur un seul fichier, borné à 300 s.
+**Propriété à rétablir :** tout échec d'`icacls` après le premier effet sort par le même
+refus que le point (3).
+
+### Faible — La fidélité du contenu converti n'est pas gardée, et une source absente donne un script vide sans erreur
+**Où :** `outils/faire-paquet.sh:95-99` ; `tests/test_paquet.py`
+(`test_les_scripts_windows_partent_en_crlf…`).
+**Scénario :**
+- **Mutation qui survit :** `tr -d '\r#'` supprime tous les `#` des scripts. Elle survit à tout
+  `tests.test_paquet` : le test ne juge que les fins de ligne, le BOM et plus de cinq lignes.
+- **Source illisible :** la redirection de `tr` échoue, mais le statut du tube est celui d'`awk`.
+  Le `||` ne voit rien et le paquet contient un script vide, code 0 (éprouvé : « No such
+  file », puis un fichier de 0 octet). Les trois scripts ne sont pas dans la liste
+  `obligatoire`.
+- La conversion actuelle est exacte ; c'est la garde qui manque.
+
+**Propriété à rétablir :** le paquet porte exactement la source, fins de ligne mises à part, et
+toute lecture qui échoue arrête la fabrication.
+
+### Faible — Deux messages des scripts invitent encore à lancer `python` du PATH en console administrateur
+**Où :** `installer-demarrage.ps1:330` (« python serveur\maj.py proteger ») ;
+`desinstaller-demarrage.ps1:32` (« python serveur\maj.py etat / reprendre »).
+**Scénario :** même chemin que le constat moyen du premier tour, levé dans les fiches mais pas
+dans ces messages, qui s'affichent justement dans une console élevée. Textes antérieurs à la
+tranche (C5-T2, `b40840b`). Propriété : citer le `python.exe` contrôlé, comme les fiches.
+
+**Éprouvé :**
+- Conversion comparée à une référence Python sur les trois vrais scripts et sur un fichier
+  piège, sous deux locales.
+- Mutation `tr -d '\r#'` dans un clone sans `origin` : survit à `tests.test_paquet` ; témoin
+  et restauration verts.
+- Simulation `TimeoutExpired` / `OSError` dans la relecture.
+- `git diff` du dépôt vide hors ce fichier.

@@ -22,6 +22,7 @@ PC du cabinet (`outils/faire-paquet.sh`).
     python3 -m unittest tests.test_paquet
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -279,10 +280,14 @@ class ClientDuPaquet(unittest.TestCase):
         # LF malgré `.gitattributes`, et le paquet copiait l'arbre tel quel. Le test juge
         # l'ARCHIVE produite, depuis des sources en LF, en CRLF, et mêlées.
         noms = ("demarrer-serveur.bat", "installer-demarrage.ps1", "desinstaller-demarrage.ps1")
+        # Ce que la source dit, fins de ligne mises à part, BOM compris : le paquet doit le
+        # porter à l'octet près (une conversion qui mangerait un `#` passait jusque-là).
+        references = {nom: (Path(self.dossier) / nom).read_bytes().replace(b"\r\n", b"\n")
+                      for nom in noms}
         for forme in ("lf", "crlf", "melee"):
             for nom in noms:
                 chemin = Path(self.dossier) / nom
-                contenu = chemin.read_bytes().replace(b"\r\n", b"\n")
+                contenu = references[nom]
                 if forme == "crlf":
                     contenu = contenu.replace(b"\n", b"\r\n")
                 elif forme == "melee":
@@ -299,6 +304,53 @@ class ClientDuPaquet(unittest.TestCase):
                         self.assertEqual(octets.count(b"\n"), octets.count(b"\r\n"), nom)
                         self.assertEqual(octets.count(b"\r"), octets.count(b"\r\n"), nom)
                         self.assertEqual(octets.startswith(b"\xef\xbb\xbf"), nom.endswith(".ps1"))
+                        self.assertEqual(octets.replace(b"\r\n", b"\n"), references[nom], nom)
+
+    def test_une_source_vide_arrete_la_fabrication_et_ne_laisse_aucune_archive(self):
+        # Contrôle de l'auditeur : une source illisible donnait un script vide avec le code 0.
+        for nom in ("demarrer-serveur.bat", "installer-demarrage.ps1", "desinstaller-demarrage.ps1"):
+            with self.subTest(nom):
+                (Path(self.dossier) / nom).write_bytes(b"")
+                resultat = self._lancer("cabinet-01")
+                self.assertNotEqual(resultat.returncode, 0, resultat.stdout)
+                self.assertIn("conversion en CRLF", resultat.stderr)
+                self.assertIn(nom, resultat.stderr)
+                self._aucune_archive()
+                shutil.copy(RACINE / nom, Path(self.dossier) / nom)
+        self.assertEqual(self._lancer("cabinet-01").returncode, 0)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root lit tout")
+    @unittest.skipIf(os.name == "nt", "chmod POSIX")
+    def test_une_source_illisible_arrete_la_fabrication(self):
+        source = Path(self.dossier) / "installer-demarrage.ps1"
+        os.chmod(source, 0)
+        self.addCleanup(os.chmod, source, 0o644)
+        resultat = self._lancer("cabinet-01")
+        self.assertNotEqual(resultat.returncode, 0, resultat.stdout)
+        self.assertIn("conversion en CRLF", resultat.stderr)
+        self._aucune_archive()
+
+    def test_un_script_windows_absent_de_l_archive_efface_l_archive(self):
+        # La liste `obligatoire` juge l'archive, non la copie qui l'a fabriquée : un `zip` qui
+        # omettrait un script (ici un faux `zip` placé en tête du PATH) ne doit rien livrer.
+        reel = shutil.which("zip")
+        atelier = tempfile.mkdtemp(prefix="bilan-fauxzip-")
+        self.addCleanup(shutil.rmtree, atelier, ignore_errors=True)
+        faux = Path(atelier) / "zip"
+        faux.write_text('#!/bin/sh\nexec "%s" "$@" -x "*.bat"\n' % reel)
+        os.chmod(faux, 0o755)
+        env = dict(os.environ, PATH=atelier + os.pathsep + os.environ["PATH"])
+        resultat = subprocess.run(["sh", "outils/faire-paquet.sh", "cabinet-01"],
+                                  cwd=self.dossier, capture_output=True, text=True, env=env)
+        self.assertNotEqual(resultat.returncode, 0, resultat.stdout)
+        self.assertIn("demarrer-serveur.bat", resultat.stderr)
+        self._aucune_archive()
+
+    def test_une_source_absente_arrete_la_fabrication(self):
+        (Path(self.dossier) / "desinstaller-demarrage.ps1").unlink()
+        resultat = self._lancer("cabinet-01")
+        self.assertNotEqual(resultat.returncode, 0, resultat.stdout)
+        self._aucune_archive()
 
     def test_sans_logo_client_le_paquet_se_fabrique(self):
         # Témoin du test précédent : le refus ne tient qu'au dossier.

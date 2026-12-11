@@ -94,8 +94,17 @@ mkdir -p "$PAQUET"
 # multi-lignes, étiquettes). Le BOM des .ps1 est un octet comme un autre : il passe tel quel.
 copier_en_crlf() {
     for source in "$@"; do
-        tr -d '\r' < "$source" | awk '{ printf "%s\r\n", $0 }' > "$PAQUET/$(basename "$source")" \
-            || { echo "ERREUR : conversion en CRLF de $source impossible." >&2; exit 1; }
+        cible="$PAQUET/$(basename "$source")"
+        # Deux étapes et non un tube : le statut d'un tube est celui de sa dernière commande, et
+        # une source illisible donnait un script vide avec le code 0.
+        if tr -d '\r' < "$source" > "$cible.lf" && awk '{ printf "%s\r\n", $0 }' < "$cible.lf" > "$cible" \
+                && [ -s "$cible" ]; then
+            rm -f "$cible.lf"
+        else
+            echo "ERREUR : conversion en CRLF de $source impossible, ou script vide." >&2
+            rm -rf "$PAQUET" "$PAQUET.zip"
+            exit 1
+        fi
     done
 }
 
@@ -156,7 +165,10 @@ rm -rf "$PAQUET"
 # Depuis C3-T3b, serveur/installation.py y figure aussi : installer-demarrage.ps1 le lance
 # pour juger les droits du Python, poser ceux du dossier et sonder /sante, et refuse
 # d'installer sans lui. Un paquet qui n'en porterait pas échouerait chez le client.
+# Les trois scripts Windows y figurent aussi : l'archive est jugée sur ce qu'elle contient.
 for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
+                   "$PAQUET/demarrer-serveur.bat" "$PAQUET/installer-demarrage.ps1" \
+                   "$PAQUET/desinstaller-demarrage.ps1" \
                    "$PAQUET/formulaire/index.html" "$PAQUET/formulaire/index-v1.html" \
                    "$PAQUET/formulaire/moteur/rendu.js" "$PAQUET/formulaire/schema.json" \
                    "$PAQUET/formulaire/version.json" \

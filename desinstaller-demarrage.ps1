@@ -29,7 +29,7 @@ $tacheMaj = Get-ScheduledTask -TaskName $NOM_TACHE_MAJ -ErrorAction SilentlyCont
 if ($tacheMaj) {
     if ($tacheMaj.State -eq 'Running') {
         Write-Warning "Une mise a jour est en cours : reessayer dans quelques minutes."
-        Write-Warning "Si l'etape indiquee par « python serveur\maj.py etat » n'est pas « repos » apres un long moment, lancer « python serveur\maj.py reprendre » avant de recommencer."
+        Write-Warning "Si l'etape indiquee par « <python.exe> serveur\maj.py etat » n'est pas « repos » apres un long moment, lancer « <python.exe> serveur\maj.py reprendre » avant de recommencer, en console administrateur, avec le chemin complet du python.exe controle par l'installateur (a cote du pythonw.exe de sa ligne « Python : »), jamais celui du PATH."
         exit 1
     }
     Unregister-ScheduledTask -TaskName $NOM_TACHE_MAJ -Confirm:$false

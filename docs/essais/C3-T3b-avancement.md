@@ -25,6 +25,11 @@ Branche `c3-t3b-systeme`. Mis à jour à chaque commit.
   lien (M28), scripts Windows du paquet convertis en CRLF à la copie et jugés sur l'archive (M29, M30),
   `$pythonw` distinct de `$Python` (M31), contrat §13 « Écarts constatés à l'implémentation »,
   `README.md` et `docs/architecture-serveur.md`. Mises en échec M24 à M31 consignées.
+- **Contrôle de l'auditeur après la revue (CONFORME, trois faibles) :** corrigés. La relecture des
+  secrets rattrape `SubprocessError` (M32) ; la conversion CRLF du paquet est jugée à l'octet, échoue
+  sur une source vide, illisible ou absente, et les trois scripts rejoignent `obligatoire`
+  (M33 à M36) ; plus aucun script ne fait lancer le `python` du PATH en console administrateur,
+  messages de l'installateur et du désinstallateur compris (M37 à M39).
 - **Suites sur le Mac :** `python3` 615 + 1 131 tests, `python3 -O` idem, `npm test` 1 746 tests, 0 échec.
 - **À faire par Baptiste :** critère 8.11 (VM), à compléter par : une installation depuis
   `Téléchargements` (refusée), avec des secrets créés sans élévation (acceptée), un chemin avec espaces.

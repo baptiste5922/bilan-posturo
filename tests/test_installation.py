@@ -1171,6 +1171,24 @@ class ProtegerRacine(unittest.TestCase):
                 self.assertIn("/inheritance:e", message)
                 self.assertNotIn("\n", message)
 
+    def test_une_relecture_des_secrets_qui_expire_donne_le_retour_arriere(self):
+        # Contrôle de l'auditeur après la revue : la seconde lecture d'un secret (`lire`) peut
+        # dépasser le délai d'icacls ; `TimeoutExpired` sortait par une trace sans retour arrière.
+        for erreur in (subprocess.TimeoutExpired("icacls", 300), OSError("icacls introuvable"),
+                       ValueError("sortie illisible")):
+            def lire(chemin, recursif, erreur=erreur):
+                if os.path.basename(chemin) == "config.json":
+                    raise erreur
+                return self.lire_sain(chemin, recursif)
+            with self.subTest(erreur=erreur.__class__.__name__):
+                with self.assertRaises(installation.Refus) as ctx:
+                    self.proteger(lire=lire)
+                message = str(ctx.exception)
+                self.assertIn("config.json", message)
+                self.assertIn("modifiés", message)
+                self.assertIn("/inheritance:e", message)
+                self.assertNotIn("\n", message)
+
     def test_jamais_de_commande_sur_mise_a_jour(self):
         self.proteger()
         for arguments in self.appels:

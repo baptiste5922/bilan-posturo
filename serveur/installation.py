@@ -810,7 +810,7 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
                 if not protege:
                     constats.append("%s : n'est pas réservé à SYSTEM et aux administrateurs (%s)"
                                     % (os.path.basename(fichier), motif))
-        except (OSError, ValueError) as erreur:
+        except (OSError, ValueError, subprocess.SubprocessError) as erreur:
             constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), erreur))
     if constats:
         raise Refus("Les droits posés ne sont pas ceux attendus (%s%s).%s"
