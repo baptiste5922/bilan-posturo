@@ -1426,10 +1426,12 @@ class DroitsDeLInstallateur(unittest.TestCase):
             with self.subTest(nom):
                 self.assertIn("python.exe", texte)
                 self.assertRegex(texte, r"(?i)(PATH)")
-                # Une ligne de commande élevée ne reprend jamais « python serveur… » nu.
-                for ligne in texte.splitlines():
-                    if "demarrer-serveur.bat" in ligne and "administrat" in ligne.lower():
-                        self.assertNotRegex(ligne, r"(?<![\\\w])python3? serveur[\\/]", ligne)
+                # Un paragraphe qui parle de console administrateur ne fait jamais lancer
+                # « python serveur\\serveur.py » nu (ni « python3 »).
+                for paragraphe in re.split(r"\n\s*\n", texte):
+                    if "administrat" in paragraphe.lower():
+                        self.assertNotRegex(
+                            paragraphe, r"(?<![\\\w.])python3? +serveur[\\/]serveur\.py", paragraphe)
 
     def test_le_retour_arriere_dit_qu_il_rouvre_la_faille(self):
         # Audit C3-T3b (faible) : `icacls /inheritance:e` rend à la racine le droit de
@@ -1442,6 +1444,21 @@ class DroitsDeLInstallateur(unittest.TestCase):
                 self.assertTrue("rouvre" in voisinage or "reopens" in voisinage, nom)
                 self.assertTrue("désinstaller" in voisinage or "desinstaller" in voisinage
                                 or "uninstall" in voisinage, nom)
+
+    def test_le_nettoyage_du_poste_n_est_enregistre_qu_apres_le_constat_du_poste_vierge(self):
+        # Audit C3-T3b (faible) : sur un poste qui porte une vraie installation, l'échec du
+        # constat ne doit rien retirer. Jugé sur le texte de `setUp`, que seul Windows exécute.
+        import ast
+        arbre = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        setup = next(
+            f for c in ast.walk(arbre)
+            if isinstance(c, ast.ClassDef) and c.name == "InstallationSousWindows"
+            for f in c.body if isinstance(f, ast.FunctionDef) and f.name == "setUp")
+        source = ast.get_source_segment(Path(__file__).read_text(encoding="utf-8"), setup)
+        constat = source.index("self.etat_du_poste()")
+        nettoyage = source.index("self.addCleanup(self._nettoyer_le_poste)")
+        self.assertLess(constat, nettoyage)
+        self.assertEqual(source.count("self._nettoyer_le_poste"), 1)
 
     def test_le_cas_racine_n_est_pas_confondu_avec_la_commande(self):
         # `proteger-racine` contient « racine » sans `$` devant : l'évaluateur de racine
