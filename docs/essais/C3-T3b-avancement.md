@@ -11,11 +11,16 @@ Branche `c3-t3b-systeme`. Mis à jour à chaque commit.
   `docs/audits/C3-T3b-mises-en-echec.md` (branches jetables supprimées) ; suite
   Python complète : 1725 tests, seul `test_arret_journalise` rouge en arrière-plan
   (piège connu du SIGINT, identique à la base) ; sous `python3 -O` : 1725 tests verts.
-- **Dernier run CI vert lu :** 48552310905 (sur 369230d), sept jobs verts ;
-  `InstallationSousWindows` : 11 tests `ok` dans chacun des deux jobs Windows.
-  Run final sur le dernier commit : voir le compte rendu.
-- **Reste :** `npm test` (sortie dans le scratchpad), CI finale, compte rendu.
-  `docs/audits/C3-T3b.md` est celui de l'auditeur de sécurité, pas de l'implémenteur.
+- **Dernier run CI lu :** 48632184965 sur `1fcc8d8`, vert sur les sept jobs ;
+  `InstallationSousWindows` : 11 tests `ok` dans chacun des deux jobs Windows
+  (premier run vert : 48552310905).
+- **Suites locales :** Python complète 1725 tests (un seul rouge en arrière-plan,
+  `test_arret_journalise`, identique à la base) ; `python3 -O` en deux moitiés :
+  603 puis 1122 tests verts ; `npm test` relancé après une mise en veille du Mac
+  (les sorties antérieures ne valent rien).
+- **Reste :** lire la sortie de `npm test` et de la seconde moitié `-O` relancées,
+  CI finale sur le dernier commit, compte rendu. `docs/audits/C3-T3b.md` est celui
+  de l'auditeur de sécurité, pas de l'implémenteur.
 - **À faire par Baptiste :** critère 8.11, l'essai sur VM Windows propre.
 - **Écarts au contrat relevés :** `/reset` non récursif de la racine et de chaque
   secret avant la coupure de l'héritage (l'entrée du créateur survit sinon, relevé
