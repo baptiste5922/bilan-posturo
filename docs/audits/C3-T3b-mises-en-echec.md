@@ -1,4 +1,4 @@
-# C3-T3b — Mises en échec (M1 à M12)
+# C3-T3b — Mises en échec (M1 à M23)
 
 **Méthode.** Les mutations « pures » sont jouées dans une copie `git ls-files -z` du dépôt,
 posée **hors du dépôt** (`scratchpad/mut/copie`), initialisée en dépôt Git neuf **sans
@@ -51,3 +51,44 @@ rouge, en normal et sous `-O`.
 - Un essai de CI antérieur aux correctifs (exécutions 48549351965, 48550390723,
   48551641864, sur une branche d'essai supprimée) a montré cinq défauts réels, tous
   corrigés avant la mutation : voir `docs/audits/C3-T3b.md`.
+
+## Corrections de l'audit du 11 décembre (M13 à M23)
+
+Même méthode : copie par `git ls-files -z` hors du dépôt, une mutation à la fois, `python3` et
+`python3 -O`, témoin vert avant et après. Résultat : chaque mutation fait rougir au moins le test
+prévu, dans les deux modes ; le témoin est vert (`OK (skipped=33)` sur le Mac). Les mutations qui
+ne mordent que sous Windows (M15a, M16, M18) ont de plus été jouées sur des **branches jetables**
+(`c3-t3b-mutation-M15a`, `-M16`, `-M18`, workflow réduit à `InstallationSousWindows` et
+`LanceurManuelSousWindows`), supprimées en local et sur `origin` après lecture des journaux.
+
+| Id | Constat | Mutation | Rouge sous `python3` et `-O` | Rouge en CI Windows |
+|---|---|---|---|---|
+| M13 | moyen, `DELETE` | `MASQUE_ECRITURE_PARENT` perd `DELETE` | 3 : `AnalyseDesDroits.test_portee_parent_ne_compte_que_cinq_droits`, `test_un_ancetre_intermediaire_modifiable_est_deplacable_par_delete`, `ControlesEnLectureSeule.test_un_ancetre_renommable_par_delete_est_refuse` | (pur) |
+| M14 | moyen, parent immédiat | le parent immédiat n'est plus jugé avec la création de fichier (`immediat=False`) | 1 : `ControlesEnLectureSeule.test_un_parent_immediat_ou_l_on_cree_un_fichier_est_refuse` | (pur) |
+| M15a | élevé, parents de la racine | `controler` n'appelle plus `controler_parents_de_la_racine` | 1 : `test_controler_enchaine_les_cinq_controles_dans_l_ordre` | 2 : `test_un_bac_sous_le_profil_est_refuse_meme_en_verifier` (un `-Verifier` depuis `%TEMP%` passait) et le test des secrets (non concluant ce jour-là, voir M16) ; run 48807918244 |
+| M15b | élevé | `proteger_racine` ne juge plus les parents avant ses effets | 1 : `ProtegerRacine.test_des_parents_reprenables_refusent_avant_tout_effet` | (pur) |
+| M16 | moyen, secrets | les secrets ne reçoivent plus `/setowner BA` | 1 : `PlanDeProtection.test_chaque_secret_change_de_proprietaire_avant_d_etre_reserve` | 1 exactement : `test_des_secrets_crees_par_un_autre_compte_sont_acceptes`, run 48812849466 |
+| M17 | moyen, refus après effet | le message de refus ne dit plus que les droits ont changé ni comment revenir | 1 : `ProtegerRacine.test_un_refus_apres_effet_le_dit_et_dit_comment_revenir_en_arriere` | (pur) |
+| M18 | moyen, console élevée | `demarrer-serveur.bat` ne détecte plus l'élévation (`net session` devient `net view`) | 1 : `DroitsDeLInstallateur.test_le_lanceur_manuel_refuse_le_python_du_path_en_console_administrateur` | 1 : `LanceurManuelSousWindows.test_en_console_administrateur_sans_chemin_le_serveur_ne_part_pas` (run 48807945152) |
+| M19 | faible, poste vierge | le nettoyage du poste est enregistré avant le constat du poste vierge | 1 : `DroitsDeLInstallateur.test_le_nettoyage_du_poste_n_est_enregistre_qu_apres_le_constat_du_poste_vierge` | (garde statique) |
+| M20 | faible, `-Python` | `controler_python` accepte un chemin relatif | 1 : `ControlesEnLectureSeule.test_un_chemin_relatif_est_refuse` | (pur) |
+| M21 | faible, retour arrière | la fiche ne dit plus que le geste rouvre la faille | 1 : `DroitsDeLInstallateur.test_le_retour_arriere_dit_qu_il_rouvre_la_faille` | (documentaire) |
+| M22 | moyen, `pyvenv.cfg` | un `pyvenv.cfg` n'est plus refusé | 1 : `ControlesEnLectureSeule.test_un_environnement_virtuel_est_refuse` (2 assertions rouges) | (pur) |
+| M23 | moyen, console élevée | la fiche de recette fait de nouveau lancer `python serveur\serveur.py --config` | 1 : `DroitsDeLInstallateur.test_les_fiches_donnent_un_python_controle_pour_toute_commande_elevee` | (documentaire) |
+
+**Constats pris sur le vif**
+
+- Dès que les parents de la racine sont jugés, **tout essai réel lancé depuis `%TEMP%` est
+  refusé** : le premier run (48806150069) en a fait rougir dix-huit sur les deux Python
+  (`ChiffrementSousWindows`, `ExecutionReelleSousWindows`). C'est la preuve en CI du constat
+  élevé : le bac de test, qui reproduisait l'emplacement d'un paquet extrait par le praticien,
+  était sous un parent que son compte peut renommer. Les dossiers d'essai vivent désormais à
+  la racine du volume, et un test réel garantit qu'un bac sous le profil est refusé, `-Verifier`
+  compris.
+- Créer un compte local jetable pour le test des secrets échoue en CI (« mot de passe de plus
+  de 14 caractères », mesuré par un diagnostic jetable) ; `icacls /setowner` accepte en
+  revanche trois SID existants non sûrs (`S-1-5-11`, `S-1-1-0`, `S-1-5-32-545`), utilisés à la
+  place : les secrets appartiennent bien à un compte autre que `BA` avant l'installation.
+- Le test d'enchaînement de M9 (`..._les_quatre_controles_...`) s'appelle désormais
+  `..._les_cinq_controles_...` : l'appel des parents de la racine s'y ajoute, et c'est lui que M15a fait
+  rougir.
