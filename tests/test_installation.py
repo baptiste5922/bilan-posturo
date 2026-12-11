@@ -832,8 +832,9 @@ class ControlesEnLectureSeule(unittest.TestCase):
             installation.controler_python(python, lire, lambda chemin: BA)
 
     def test_alias_du_store_refuse_avec_un_message_propre(self):
-        alias = os.path.join(os.sep, "Users", "x", "AppData", "Local", "Microsoft",
-                             "WindowsApps", "pythonw.exe")
+        # abspath : sous Windows, « \\Users\\… » n'est pas absolu (pas de lecteur).
+        alias = os.path.abspath(os.path.join(os.sep, "Users", "x", "AppData", "Local",
+                                             "Microsoft", "WindowsApps", "pythonw.exe"))
         with self.assertRaises(installation.Refus) as ctx:
             installation.controler_python(alias, lambda c, r: self.fail("rien n'est lu"),
                                           lambda c: self.fail("rien n'est lu"))

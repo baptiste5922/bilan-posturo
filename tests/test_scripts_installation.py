@@ -1631,7 +1631,7 @@ class ExecutionReelleSousWindows(unittest.TestCase):
     """
 
     def setUp(self):
-        self.dossier = tempfile.mkdtemp(prefix="bilan-ps1-")
+        self.dossier = dossier_jetable_sous_le_volume("bilan-ps1-")
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
         poser_le_serveur_reel(self.dossier, port_libre())
 
@@ -1712,7 +1712,7 @@ class ChiffrementSousWindows(unittest.TestCase):
     """
 
     def setUp(self):
-        self.dossier = tempfile.mkdtemp(prefix="bilan-chiffrement-")
+        self.dossier = dossier_jetable_sous_le_volume("bilan-chiffrement-")
         self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
         # Un port libre, jugé par le contrôle préalable (C3-T3b) : 8000 n'est pas à nous.
         self.port = port_libre()
@@ -1964,6 +1964,13 @@ class LanceurManuelSousWindows(unittest.TestCase):
 def racine_du_volume():
     """`C:\\` : un dossier neuf y est sous un parent que seuls SY et BA renomment."""
     return os.environ.get("SystemDrive", "C:") + "\\"
+
+
+def dossier_jetable_sous_le_volume(prefixe):
+    """Un dossier neuf à la racine du volume, hors de %TEMP% : l'installateur refuse un
+    dossier dont un parent est renommable par un compte ordinaire (audit C3-T3b), et
+    celui du profil l'est."""
+    return tempfile.mkdtemp(prefix=prefixe, dir=racine_du_volume())
 
 
 VARIABLE_LANCEUR_JETABLE = "BILAN_CI_WINDOWS_JETABLE"
@@ -2234,19 +2241,15 @@ class InstallationSousWindows(unittest.TestCase):
         # élévation, créent les secrets au nom du praticien. L'installateur en devient le
         # propriétaire (BA), puis relit ; sans cela, le parcours des fiches était refusé
         # après avoir restreint la racine.
-        compte = "bilan-jetable"
-        mot_de_passe = "Aa1!" + secrets.token_hex(10)
-        net = serveur.chemin_systeme32("net.exe")
-        subprocess.run([net, "user", compte, mot_de_passe, "/add"], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.addCleanup(subprocess.run, [net, "user", compte, "/delete"],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # Des propriétaires non sûrs mais existants (relevé en CI : `icacls /setowner` accepte
+        # ces SID ; créer un compte local jetable y échoue sur la longueur du mot de passe).
         noms = ("config.json", serveur.NOM_AUTORITE_CLE, serveur.CONFIG_DEFAUT["cle_privee"])
-        for nom in noms:
+        proprietaires = ("*S-1-5-11", "*S-1-1-0", "*S-1-5-32-545")
+        for nom, proprietaire in zip(noms, proprietaires):
             chemin = os.path.join(self.dossier, nom)
-            icacls_ou_echec(chemin, "/setowner", compte)
+            icacls_ou_echec(chemin, "/setowner", proprietaire)
             self.assertFalse(installation.proprietaire_est_sur(serveur.proprietaire_windows(chemin)),
-                             "le propriétaire de %s devrait être le compte jetable" % nom)
+                             "le propriétaire de %s devrait être non sûr" % nom)
         code, sortie = self.installer()
         self.exiger_une_installation_reussie(code, sortie)
         for nom in noms:
