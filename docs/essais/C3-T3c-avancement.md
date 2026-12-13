@@ -33,3 +33,8 @@ Audit CONFORME (`d8f49c1`), revue À LIVRER, 5 mineurs. Repris : test de la prop
 (`CERTIFICAT_POSE` vient de `der_neuf`, jamais du disque relu) et mutation X5 consignée M14 ;
 contrat corrigé en C9 et C12 ; feuille de route (puce C3-T3c, ligne `installation.py`). Le mineur 5
 (mise en liste du paragraphe `horloge`) est laissé à la prochaine tâche qui touche ce paragraphe.
+
+**CI sur `3ab1cfa` :** run 49107072208, conclusion `success` après relance du seul job
+`windows-latest, 3.13`, tombé une première fois sur l'intermittent connu de C5-T2
+`test_maj_windows.WindowsReel.test_pilote_de_tache_planifiee_sur_une_tache_jetable` (« la tâche ne
+bat plus », sans rapport avec cette tranche) ; journal capturé avant la relance.
