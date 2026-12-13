@@ -26,6 +26,13 @@ n'a rien changé (jamais le cas).
 | M11 | `charger_certificat` revient aux trois appels | 1 / 1 | `test_charger_certificat_ouvre_le_fichier_une_fois` (les huit cas du corpus) |
 | M12 | L'empreinte n'est calculée que si l'analyse DER réussit | 1 / 1 | `test_charger_certificat_equivaut_aux_trois_lecteurs` (`der-hostile`, `der-tronque`) |
 | M13 | Retirer `"serveur/certificat.py"` de `PIECES_INDISPENSABLES` | 1 / 1 | `test_les_modules_importes_sont_des_pieces_indispensables` (sous-test `certificat`) |
+| M14 | `CERTIFICAT_POSE = empreinte_certificat(chemin)` (le disque relu après la bascule) au lieu de `_empreinte_der(der_neuf)` (mutation X5 de l'audit, survivante jusqu'à la revue) | 1 / 1 | `test_un_fichier_pose_par_un_tiers_apres_la_bascule_n_est_jamais_recharge` (seul) |
+
+M14 a été ajoutée après la revue (13 décembre 2026), sur un clone jetable sans `origin`, avec le jeu
+`tests.test_reemission` seul (le test et la ligne mutée sont là) : témoin 0 en normal et sous `-O` au
+début, 0 à la fin. Le test enveloppe `_remplacer_patient`, qui réécrit `certificat.pem` avec un autre
+certificat juste après la bascule : sur le code livré le passage suivant dit `fichier-change` ; sous M14
+l'empreinte « posée » est celle de l'intrus, qui est alors rechargé (`reemis`).
 
 ## Ce que les sorties montrent, et ne montrent pas
 

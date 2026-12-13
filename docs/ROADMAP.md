@@ -881,16 +881,23 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   de la racine n'est pas refusé, et ses parents sont jugés à travers lui —
 >   refuser tout lien dans le chemin de la racine, ancêtres compris. Les deux sont
 >   à éprouver aussi sur la VM de 8.11.
-> - **C3-T3c — Réserves du certificat : implémentée le 13 décembre 2026** (branche
->   `c3-t3c-reserves-certificat`, contrat `docs/contrats/C3-T3c.md`, mises en échec
->   `docs/audits/C3-T3c-mises-en-echec.md`) ; audit et revue à faire. R1 (le refus
+> - **C3-T3c — Réserves du certificat : livrée et fusionnée dans `main` le 13 décembre
+>   2026** (branche `c3-t3c-reserves-certificat`, contrat `docs/contrats/C3-T3c.md`, mises en
+>   échec `docs/audits/C3-T3c-mises-en-echec.md`, M1 à M14). Audit `docs/audits/C3-T3c.md` :
+>   CONFORME ; revue `docs/revues/C3-T3c.md` : À LIVRER (5 mineurs, repris) ; CI verte
+>   49103695710 sur la branche (dernier run vert consigné dans
+>   `docs/essais/C3-T3c-avancement.md`) ; 1 781 tests. R1 (le refus
 >   « horloge » décidé avant d'ouvrir la clé de l'autorité), R3 (la garde des noms
 >   dérivés éprouvée), R4 (un certificat posé et non rechargé est rechargé au passage
 >   suivant), R5 (`charger_certificat` en une seule ouverture) levées ; R2 (recul
 >   d'horloge de plus de trois ans) décrite dans les deux guides et figée par un test ;
 >   `serveur/certificat.py` ajouté à `PIECES_INDISPENSABLES`.
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
->   tablette, conditionnelle) : contrats à écrire.
+>   tablette, conditionnelle) : contrats à écrire. **À trancher avec C3-T3d/e (ou
+>   C5-T3) :** `serveur/installation.py` n'est pas dans `PIECES_INDISPENSABLES` ; ni
+>   `serveur.py` ni `maj.py` ne l'importent, donc la garde dérivée des imports (C3-T3c)
+>   ne le verra jamais. Un cabinet mis à jour garderait un `installation.py` ancien,
+>   que l'installateur seul appelle, jusqu'au prochain geste manuel.
 
 > **Deux exigences ajoutées le 3 novembre 2026 par l'audit et la revue de
 > C3-T3a :**

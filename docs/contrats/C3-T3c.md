@@ -236,7 +236,7 @@ Lot unique, une branche, un commit par étape. Après chaque étape :
 11. **Suites complètes**, en arrière-plan, sortie dans un fichier :
     `python3 -m unittest discover -s tests`, puis sous `-O` ; `npm test` ;
     `python3 -m unittest tests.test_confidentialite_prospect` avant chaque commit.
-    Pousser, lancer la CI sur la branche, lire la conclusion des six combinaisons.
+    Pousser, lancer la CI sur la branche, lire la conclusion des cinq combinaisons `test` *(corrigé à la revue)*.
 
 ## 7. Décisions de conception
 
@@ -340,8 +340,9 @@ Chaque commande se joue depuis la racine du dépôt, Python 3.14 du Mac (avec
   vide, octets non ASCII, PEM bien encadré dont le DER n'est pas un certificat,
   deux certificats concaténés. `python3 -m unittest tests.test_reemission -k charger_certificat` → OK.
 - [ ] **C9** — `serveur/certificat.py` est une pièce indispensable, et la garde
-  dérivée des imports le prouve : `python3 -m unittest tests.test_maj -k pieces`
-  → OK, sous-test `serveur/certificat.py` de `test_paquet_incomplet` compris.
+  dérivée des imports le prouve : `python3 -m unittest tests.test_maj -k pieces -k incomplet`
+  → OK, sous-test `serveur/certificat.py` de `test_paquet_incomplet` compris. *(Corrigé à la revue :
+  `-k pieces` seul ne sélectionne pas `test_paquet_incomplet`.)*
   (Ne jamais vérifier en important `maj.py` à la main depuis le dépôt.)
 - [ ] **C10** — Les deux copies de `ETAPES_REEMISSION` sont inchangées :
   `git diff main -- serveur/serveur.py serveur/certificat.py | grep -c ETAPES_REEMISSION` → 0.
@@ -349,8 +350,9 @@ Chaque commande se joue depuis la racine du dépôt, Python 3.14 du Mac (avec
   consignées dans `docs/audits/C3-T3c-mises-en-echec.md` avec le code de retour
   et le test qui mord ; le témoin (suite intacte) rend 0.
 - [ ] **C12** — Suite Python complète verte, aussi sous `python3 -O` ; `npm test`
-  vert ; CI verte sur les six combinaisons (Linux, Windows, macOS × 3.9, 3.13),
-  conclusion lue par `gh run view <id> --json conclusion`.
+  vert ; CI verte sur les cinq combinaisons `test` (Linux, Windows × 3.9, 3.13 ; macOS 3.13),
+  conclusion lue par `gh run view <id> --json conclusion`. *(Corrigé à la revue : la matrice compte
+  cinq combinaisons `test`, macOS 3.9 étant exclu par `tests.yml`, plus `lint` et `scripts-windows`.)*
 - [ ] **C13** — `git diff main --stat` ne nomme aucun fichier hors du §5, et
   `outils/faire-paquet.sh` n'y figure pas.
 

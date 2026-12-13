@@ -26,3 +26,10 @@ Branche `c3-t3c-reserves-certificat`, partie de `main` (`3b21b2a`, C3-T3b fusion
     `tests.yml`), pas six ; les cinq sont vertes.
   - §8 C13 : `docs/contrats/C3-T3c.md` (le contrat, commité avant) et
   `docs/essais/C3-T3c-avancement.md` (demandé) figurent au `git diff main --stat` hors du §5.
+
+## Après la revue (13 décembre 2026)
+
+Audit CONFORME (`d8f49c1`), revue À LIVRER, 5 mineurs. Repris : test de la propriété de D-C3
+(`CERTIFICAT_POSE` vient de `der_neuf`, jamais du disque relu) et mutation X5 consignée M14 ;
+contrat corrigé en C9 et C12 ; feuille de route (puce C3-T3c, ligne `installation.py`). Le mineur 5
+(mise en liste du paragraphe `horloge`) est laissé à la prochaine tâche qui touche ce paragraphe.
