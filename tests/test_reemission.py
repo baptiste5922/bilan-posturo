@@ -846,6 +846,35 @@ class TestOrchestration(banc_certificat.Banc):
         self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
         self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
 
+    def test_un_fichier_pose_par_un_tiers_apres_la_bascule_n_est_jamais_recharge(self):
+        # D-C3 : CERTIFICAT_POSE est l'empreinte de ce que CE processus a fabriqué
+        # (`der_neuf`), jamais celle du disque relue après la bascule. Un autre
+        # certificat posé dans la fenêtre entre `os.replace` et la fin du passage ne
+        # doit pas être reconnu comme « le nôtre » : il suit le chemin ordinaire.
+        autre = banc_certificat.ancien_certificat(
+            self.cle_ca, self.cert_ca, self.cle, jours_restants=9)
+        autre_pem = autre.public_bytes(banc_certificat.serialization.Encoding.PEM)
+        reel = serveur._remplacer_patient
+
+        def remplacer_puis_ecraser(source, destination):
+            reel(source, destination)
+            with open(self.chemin_certificat, "wb") as f:
+                f.write(autre_pem)
+
+        with unittest.mock.patch.object(
+                serveur, "_remplacer_patient", remplacer_puis_ecraser), \
+                self.refuser_le_rechargement():
+            self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=rechargement")
+        self.lignes.clear()
+        signature, cle = self.interdire_signature()
+        with signature, cle:
+            self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=fichier-change")
+        self.assertEqual(self.octets(), autre_pem)
+        self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+
     def test_le_rechargement_est_retente_meme_si_l_echeance_est_devenue_valide(self):
         # « Pas encore valide » : le premier passage réémet, le rechargement échoue.
         # Quand l'horloge a rejoint le début du certificat SERVI (l'ancien), le
