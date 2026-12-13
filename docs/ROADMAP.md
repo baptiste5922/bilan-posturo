@@ -858,8 +858,9 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 
 > **Découpage du 9 décembre 2026** (contrat `docs/contrats/C3-T3.md`) : C3-T3 se
 > livre en cinq tranches, chacune avec son contrat.
-> - **C3-T3b — Ce que SYSTEM exécute : livrée au dépôt le 10 décembre 2026, sur la
->   branche `c3-t3b-systeme`.** Exigence n°1 ci-dessous (droits) et n°2 (plus de clic
+> - **C3-T3b — Ce que SYSTEM exécute : livrée et fusionnée dans `main` le 13 décembre
+>   2026** (branche `c3-t3b-systeme` ; revue À LIVRER, `docs/revues/C3-T3b.md` ; CI verte
+>   48896518763 ; 1 762 tests). Exigence n°1 ci-dessous (droits) et n°2 (plus de clic
 >   droit), plus les vérifications « port libre », « `dossier_pdf` inscriptible
 >   par SYSTEM » (tâche jetable `BilanPosturo-Sonde`) et « `/sante` répond avec le
 >   certificat de l'autorité du cabinet ». Module `serveur/installation.py`. **Restent à
