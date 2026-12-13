@@ -417,6 +417,13 @@ DERNIER_DEPOT = None
 # Ce que le serveur a CHARGÉ au démarrage (D6) : un fichier remplacé sans
 # redémarrage ne doit pas faire mentir la page sur ce qui est servi.
 CERTIFICAT_CHARGE = None
+# L'empreinte du dernier certificat que la réémission a POSÉ sur le disque (C3-T3c,
+# R4), jamais remise à None. Elle permet de recharger, au passage suivant, un fichier
+# que ce processus a écrit et vérifié mais que la mémoire n'a pas pu charger : sans
+# elle, l'étape 5 dirait `fichier-change` à chaque passage, et l'ancien certificat
+# serait servi jusqu'au redémarrage. Après un rechargement réussi elle égale
+# l'empreinte chargée, et la condition est fausse d'elle-même.
+CERTIFICAT_POSE = None
 # Ce que la réémission automatique lit (C3-T2b) : les quatre chemins et le serveur
 # dont le contexte TLS s'échange. Posé dans demarrer() avant le fil périodique, et
 # SEULEMENT si le réglage `reemission_automatique` vaut true : None, et la
@@ -1513,6 +1520,25 @@ def journaliser(ligne):
 # Journal technique (C4-T1) — non identifiant, conçu pour circuler
 # --------------------------------------------------------------------------
 
+def _der_du_fichier(chemin):
+    """Le DER du certificat que contient ce fichier PEM, ou None s'il est absent,
+    illisible, hors ASCII ou mal encadré. Le fichier n'est ouvert qu'une fois, et
+    c'est le SEUL endroit qui l'ouvre : `charger_certificat` en tire trois réponses
+    d'une même lecture, jamais d'un état hybride (C3-T3c, R5)."""
+    try:
+        with open(chemin, encoding="ascii") as f:
+            pem = f.read()
+        return ssl.PEM_cert_to_DER_cert(pem)
+    except (OSError, ValueError, ssl.SSLError):
+        return None
+
+
+def _empreinte_der(der):
+    """Seize premiers chiffres hexadécimaux du SHA-256 du DER. Une seule définition
+    de l'empreinte : celle que compare la réémission est celle que le journal écrit."""
+    return hashlib.sha256(der).hexdigest()[:16]
+
+
 def empreinte_certificat(chemin):
     """Seize premiers chiffres hexadécimaux du SHA-256 du certificat.
 
@@ -1521,13 +1547,8 @@ def empreinte_certificat(chemin):
     l'empreinte, sans que celle-ci ne soit elle-même une adresse ni ne
     s'inverse. Bibliothèque standard seule ; aucune clé privée n'est lue.
     """
-    try:
-        with open(chemin, encoding="ascii") as f:
-            pem = f.read()
-        der = ssl.PEM_cert_to_DER_cert(pem)
-        return hashlib.sha256(der).hexdigest()[:16]
-    except (OSError, ValueError, ssl.SSLError):
-        return "indisponible"
+    der = _der_du_fichier(chemin)
+    return "indisponible" if der is None else _empreinte_der(der)
 
 
 def verdict_certificat(empreinte):
@@ -1826,41 +1847,25 @@ def _analyser_certificat(der):
     return expire_le, adresses
 
 
-def lire_certificat(chemin):
-    """Date d'expiration (UTC) et adresses IP du subjectAltName du certificat.
-
-    Rend {"expire_le": datetime | None, "adresses": tuple d'ipaddress} et ne
-    lève jamais : un fichier absent, tronqué ou qui n'est pas un certificat
-    donne une réponse vide, que la page d'état affiche comme « inconnue ».
-
-    Parseur DER minimal plutôt que ssl._ssl._test_decode_cert : celle-ci est
-    privée et préfixée « _test », donc retirable sans dépréciation (D4). La
-    bibliothèque standard n'expose rien de public pour lire ces champs.
-    """
+def _lire_certificat_der(der):
+    """Le corps de `lire_certificat`, sur un DER déjà lu : la réponse vide si ce
+    n'est pas un certificat que le parseur sait lire (ou si `der` est None)."""
     vide = {"expire_le": None, "adresses": ()}
+    if der is None:
+        return vide
     try:
-        with open(chemin, encoding="ascii") as f:
-            pem = f.read()
-        der = ssl.PEM_cert_to_DER_cert(pem)
         expire_le, adresses = _analyser_certificat(der)
-    except (OSError, ValueError, IndexError, ssl.SSLError):
+    except (ValueError, IndexError):
         return vide
     return {"expire_le": expire_le, "adresses": adresses}
 
 
-def lire_debut_certificat(chemin):
-    """Date de début de validité (UTC) du certificat, ou None (C3-T2b).
-
-    Totale comme `lire_certificat`, dont elle partage les lecteurs DER, mais
-    écrite à part : `lire_certificat` n'a jamais lu cette date, et la veille de
-    C3-T2a ne la regarde pas. Elle sert à un seul usage : savoir que le certificat
-    servi n'est « pas encore valide » (une réémission faite pendant que l'horloge
-    du PC avançait), pour le réémettre une fois l'heure corrigée.
-    """
+def _lire_debut_der(der):
+    """Le corps de `lire_debut_certificat`, sur un DER déjà lu : None si la date
+    de début n'est pas lisible (ou si `der` est None)."""
+    if der is None:
+        return None
     try:
-        with open(chemin, encoding="ascii") as f:
-            pem = f.read()
-        der = ssl.PEM_cert_to_DER_cert(pem)
         etiquette, debut, fin = _element_der(der, 0, len(der))
         if etiquette != _DER_SEQUENCE:
             return None
@@ -1874,16 +1879,48 @@ def lire_debut_certificat(chemin):
             return None
         etiquette, debut, fin = _enfants_der(der, debut, fin)[0]
         return _temps_der(etiquette, der[debut:fin])
-    except (OSError, ValueError, IndexError, ssl.SSLError):
+    except (ValueError, IndexError):
         return None
+
+
+def lire_certificat(chemin):
+    """Date d'expiration (UTC) et adresses IP du subjectAltName du certificat.
+
+    Rend {"expire_le": datetime | None, "adresses": tuple d'ipaddress} et ne
+    lève jamais : un fichier absent, tronqué ou qui n'est pas un certificat
+    donne une réponse vide, que la page d'état affiche comme « inconnue ».
+
+    Parseur DER minimal plutôt que ssl._ssl._test_decode_cert : celle-ci est
+    privée et préfixée « _test », donc retirable sans dépréciation (D4). La
+    bibliothèque standard n'expose rien de public pour lire ces champs.
+    """
+    return _lire_certificat_der(_der_du_fichier(chemin))
+
+
+def lire_debut_certificat(chemin):
+    """Date de début de validité (UTC) du certificat, ou None (C3-T2b).
+
+    Totale comme `lire_certificat`, dont elle partage les lecteurs DER, mais
+    écrite à part : `lire_certificat` n'a jamais lu cette date, et la veille de
+    C3-T2a ne la regarde pas. Elle sert à un seul usage : savoir que le certificat
+    servi n'est « pas encore valide » (une réémission faite pendant que l'horloge
+    du PC avançait), pour le réémettre une fois l'heure corrigée.
+    """
+    return _lire_debut_der(_der_du_fichier(chemin))
 
 
 def charger_certificat(chemin):
     """Ce que le serveur sait du certificat qu'il SERT : la valeur de
     CERTIFICAT_CHARGE. Une seule définition, pour le démarrage et pour la
-    réémission, de sorte que les deux ne puissent pas diverger."""
-    return dict(lire_certificat(chemin), valide_depuis=lire_debut_certificat(chemin),
-                empreinte=empreinte_certificat(chemin))
+    réémission, de sorte que les deux ne puissent pas diverger.
+
+    Le fichier est ouvert UNE fois (C3-T3c, R5) : l'expiration, le début et
+    l'empreinte viennent des mêmes octets. L'empreinte ne dépend que du décodage
+    PEM, comme celle de `empreinte_certificat` : un DER que le parseur ne sait pas
+    lire garde la sienne."""
+    der = _der_du_fichier(chemin)
+    return dict(_lire_certificat_der(der), valide_depuis=_lire_debut_der(der),
+                empreinte="indisponible" if der is None else _empreinte_der(der))
 
 
 def adresse_portee(adresse):
@@ -2560,11 +2597,41 @@ def _lire_pem(chemin, type_bloc, etape, bibliotheque):
         raise _EchecReemission(_etape_de(refus))
 
 
+def _recharger_contexte(reemission, chemin, cle):
+    """Étape 11 : le contexte TLS neuf, puis l'état chargé. Lève
+    _EchecReemission("rechargement") si OpenSSL refuse le fichier ; la mémoire garde
+    alors l'ancien contexte, que le passage suivant retentera (CERTIFICAT_POSE).
+
+    Un nouvel objet contexte, affecté d'un bloc : les connexions déjà acceptées
+    gardent le leur, donc l'ancien certificat, encore valide."""
+    global CERTIFICAT_CHARGE
+    try:
+        contexte = fabriquer_contexte_tls(chemin, cle)
+    except Exception:
+        raise _EchecReemission("rechargement")
+    reemission["serveur"].contexte_tls = contexte
+    # Réaffecté d'un bloc, jamais muté en place : la veille et /etat lisent ce
+    # dictionnaire une fois, sans verrou.
+    CERTIFICAT_CHARGE = charger_certificat(chemin)
+
+
 def _reemettre_certificat(reemission, charge, maintenant):
     """Décide, puis réémet. Rend False quand il n'y a rien à faire, True quand le
     certificat neuf est servi ; lève _EchecReemission à l'étape où elle s'arrête.
     Voir reemettre_si_due, qui seule l'appelle et rend compte."""
-    global CERTIFICAT_CHARGE
+    global CERTIFICAT_POSE
+
+    # 1 bis. Un fichier que CE processus a posé et que la mémoire n'a pas pu charger
+    # (étape 11 en échec) est rechargé : ni décision d'échéance, ni module, ni clé,
+    # rien n'est signé (C3-T3c, R4). Avant l'étape 2 : un certificat « pas encore
+    # valide » peut devenir valide entre deux passages, et la décision ne verrait
+    # plus rien à faire. Le fichier est reconnu à son empreinte ; tout autre fichier
+    # (régénéré à la main) suit le chemin ordinaire, qui le refuse (étape 5).
+    pose = CERTIFICAT_POSE
+    if (pose is not None and pose != charge.get("empreinte")
+            and pose == empreinte_certificat(reemission["certificat"])):
+        _recharger_contexte(reemission, reemission["certificat"], reemission["cle"])
+        return True
 
     # 2. L'échéance seule décide. Jamais verdict_adresse ni adresse_portee : un
     # changement d'adresse n'est pas une cause de réémission (D2).
@@ -2612,6 +2679,13 @@ def _reemettre_certificat(reemission, charge, maintenant):
     # deux lignes et le `del`.
     der_ancien = _lire_pem(chemin, "CERTIFICATE", "lecture", bibliotheque)
     der_autorite = _lire_pem(autorite_cert, "CERTIFICATE", "autorite", bibliotheque)
+    # L'horloge se juge sur l'autorité PUBLIQUE, avant d'ouvrir sa clé (C3-T3c, R1) :
+    # décider, puis ouvrir, puis `del`. Une pile de BIOS morte ne doit pas faire lire
+    # `autorite-cle.pem` à chaque passage du fil périodique pour un refus déjà joué.
+    try:
+        bibliotheque.controler_horloge(der_autorite, maintenant)
+    except Exception as refus:
+        raise _EchecReemission(_etape_de(refus))
     try:
         cle_autorite = bibliotheque.lire_cle_autorite(reemission["autorite_cle"])
         try:
@@ -2650,6 +2724,9 @@ def _reemettre_certificat(reemission, charge, maintenant):
         except OSError:
             raise _EchecReemission("ecriture")
         bascule = True
+        # Ce que CE processus vient de poser, et vérifié par l'oracle : l'étape 1 bis
+        # ne rechargera que ce fichier-là.
+        CERTIFICAT_POSE = _empreinte_der(der_neuf)
     finally:
         if not bascule:
             try:
@@ -2657,16 +2734,9 @@ def _reemettre_certificat(reemission, charge, maintenant):
             except OSError:
                 pass
 
-    # 11. La mémoire. Un nouvel objet contexte, affecté d'un bloc : les connexions
-    # déjà acceptées gardent le leur, donc l'ancien certificat, encore valide.
-    try:
-        contexte = fabriquer_contexte_tls(chemin, cle)
-    except Exception:
-        raise _EchecReemission("rechargement")
-    reemission["serveur"].contexte_tls = contexte
-    # Réaffecté d'un bloc, jamais muté en place : la veille et /etat lisent ce
-    # dictionnaire une fois, sans verrou.
-    CERTIFICAT_CHARGE = charger_certificat(chemin)
+    # 11. La mémoire. Si ce chargement échoue, CERTIFICAT_POSE (posé à l'étape 10)
+    # désigne le fichier à recharger au passage suivant (R4).
+    _recharger_contexte(reemission, chemin, cle)
     return True
 
 

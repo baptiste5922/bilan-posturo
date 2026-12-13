@@ -39,6 +39,7 @@ import gc
 import html
 import inspect
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -310,6 +311,7 @@ class TestOrchestration(banc_certificat.Banc):
         for patch in (
                 unittest.mock.patch.object(serveur, "REEMISSION", self.reemission),
                 unittest.mock.patch.object(serveur, "CERTIFICAT_CHARGE", self.charge),
+                unittest.mock.patch.object(serveur, "CERTIFICAT_POSE", None),
                 unittest.mock.patch.object(serveur, "RESULTAT_REEMISSION", "aucune"),
                 unittest.mock.patch.object(
                     serveur, "journaliser_technique",
@@ -754,6 +756,132 @@ class TestOrchestration(banc_certificat.Banc):
         # charger au prochain démarrage.
         reel(self.chemin_certificat, self.chemin_cle)
 
+    # --- R4 (C3-T3c) : un fichier posé par nous et non rechargé est rechargé ----
+
+    def refuser_le_rechargement(self):
+        """Une fabrique de contexte qui refuse le certificat DU SERVEUR (l'oracle,
+        qui charge le neuf à son propre nom, passe)."""
+        reel = serveur.fabriquer_contexte_tls
+
+        def refuse(certificat_pem, cle):
+            if os.path.abspath(certificat_pem) == os.path.abspath(self.chemin_certificat):
+                raise ssl.SSLError("rechargement refusé : /chemin/secret")
+            return reel(certificat_pem, cle)
+
+        return unittest.mock.patch.object(serveur, "fabriquer_contexte_tls", refuse)
+
+    def interdire_signature(self):
+        """Ni signature ni ouverture de la clé de l'autorité : le rechargement n'en
+        a pas besoin."""
+        return (unittest.mock.patch.object(
+                    certificat, "reemettre", side_effect=RuntimeError("signé")),
+                unittest.mock.patch.object(
+                    certificat, "lire_cle_autorite",
+                    side_effect=RuntimeError("la clé ne doit pas être lue")))
+
+    def test_apres_un_echec_de_rechargement_le_passage_suivant_recharge(self):
+        with self.refuser_le_rechargement():
+            self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=rechargement")
+        neuf = self.octets()
+        self.assertNotEqual(neuf, self.octets_initiaux)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+        # Le passage suivant, fabrique réelle : rien n'est signé, la clé n'est pas
+        # ouverte, le fichier posé est rechargé.
+        signature, cle = self.interdire_signature()
+        with signature as signature, cle as cle:
+            self.passer()
+        signature.assert_not_called()
+        cle.assert_not_called()
+        self.assertEqual([d for _, d in self.lignes],
+                         ["resultat=echec etape=rechargement", "resultat=reemis"])
+        self.assertEqual(serveur.RESULTAT_REEMISSION, "reemis")
+        self.assertIsNot(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertIsInstance(self.faux.contexte_tls, ssl.SSLContext)
+        self.assertIsNot(serveur.CERTIFICAT_CHARGE, self.charge)
+        self.assertEqual(serveur.CERTIFICAT_CHARGE["empreinte"],
+                         serveur.empreinte_certificat(self.chemin_certificat))
+        self.assertGreater(serveur.CERTIFICAT_CHARGE["expire_le"],
+                           self.charge["expire_le"] + 700 * JOUR)
+        # Le disque n'a pas bougé : le neuf, et l'original octet pour octet.
+        self.assertEqual(self.octets(), neuf)
+        self.assertEqual(self.octets("certificat.precedent.pem"), self.octets_initiaux)
+        # Et c'est fini : le passage d'après n'a plus rien à faire.
+        self.passer()
+        self.assertEqual(len(self.lignes), 2)
+
+    def test_un_rechargement_qui_echoue_encore_dit_rechargement(self):
+        with self.refuser_le_rechargement():
+            self.passer()
+            neuf = self.octets()
+            self.passer()
+            self.passer()
+        self.assertEqual([d for _, d in self.lignes],
+                         ["resultat=echec etape=rechargement"] * 3)
+        self.assertEqual(serveur.RESULTAT_REEMISSION, "echec")
+        self.assertEqual(self.octets(), neuf)
+        self.assertEqual(self.octets("certificat.precedent.pem"), self.octets_initiaux)
+        self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+
+    def test_apres_un_echec_de_rechargement_un_fichier_remplace_dit_fichier_change(self):
+        # La frontière de R4 : seul le fichier que CE processus a posé est rechargé.
+        # Régénéré à la main depuis, c'est un autre fichier, jamais chargé sans
+        # examen : le chemin ordinaire le refuse, et n'y touche pas.
+        with self.refuser_le_rechargement():
+            self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=rechargement")
+        autre = banc_certificat.ancien_certificat(
+            self.cle_ca, self.cert_ca, self.cle, jours_restants=9)
+        autre_pem = autre.public_bytes(banc_certificat.serialization.Encoding.PEM)
+        self.ecrire("certificat.pem", autre_pem)
+        precedent = self.octets("certificat.precedent.pem")
+        self.lignes.clear()
+        signature, cle = self.interdire_signature()
+        with signature, cle:
+            self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=fichier-change")
+        self.assertEqual(self.octets(), autre_pem)
+        self.assertEqual(self.octets("certificat.precedent.pem"), precedent)
+        self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+
+    def test_le_rechargement_est_retente_meme_si_l_echeance_est_devenue_valide(self):
+        # « Pas encore valide » : le premier passage réémet, le rechargement échoue.
+        # Quand l'horloge a rejoint le début du certificat SERVI (l'ancien), le
+        # second déclencheur est faux et l'échéance dit « valide » : sans le
+        # rechargement placé AVANT la décision, il ne serait plus jamais retenté.
+        self.poser_pas_encore_valide(debut_jours=400, jours_restants=1200)
+        reelle = datetime.datetime.now(UTC)
+        with self.refuser_le_rechargement():
+            self.passer(reelle)
+        self.assertEqual(self.detail(), "resultat=echec etape=rechargement")
+        plus_tard = reelle + 401 * JOUR
+        self.assertEqual(serveur.echeance_certificat(
+            self.charge["expire_le"], plus_tard)[0], "valide")
+        self.assertLessEqual(self.charge["valide_depuis"], plus_tard)
+        signature, cle = self.interdire_signature()
+        with signature, cle:
+            self.passer(plus_tard)
+        self.assertEqual([d for _, d in self.lignes],
+                         ["resultat=echec etape=rechargement", "resultat=reemis"])
+        self.assertIsNot(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertEqual(serveur.CERTIFICAT_CHARGE["empreinte"],
+                         serveur.empreinte_certificat(self.chemin_certificat))
+
+    def test_sans_reemission_le_rechargement_n_est_pas_retente(self):
+        # Interrupteur à `false` : REEMISSION vaut None, rien n'est retenté, quoi
+        # que CERTIFICAT_POSE contienne (retour arrière n°1 du contrat §11).
+        with self.refuser_le_rechargement():
+            self.passer()
+        self.lignes.clear()
+        self.assertIsNotNone(serveur.CERTIFICAT_POSE)
+        with unittest.mock.patch.object(serveur, "REEMISSION", None):
+            self.passer()
+        self.assertEqual(self.lignes, [])
+        self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, self.charge)
+
     def test_exception_imprevue_devient_inattendue_sans_son_texte(self):
         with unittest.mock.patch.object(
                 certificat, "reemettre",
@@ -995,6 +1123,60 @@ class TestOrchestration(banc_certificat.Banc):
         self.passer(datetime.datetime(2019, 6, 1, 12, tzinfo=UTC))
         self.assertEchec("horloge", avant)
 
+    def test_une_horloge_revenue_avant_l_autorite_n_ouvre_pas_la_cle(self):
+        # R1 (C3-T3c) : le refus se décide sur autorite.crt seul. La clé de
+        # l'autorité signe la confiance de la tablette : une pile de BIOS morte ne
+        # doit pas la faire ouvrir quatre fois par jour pour rien.
+        ouverts = []
+        reel = builtins.open
+
+        def espion(chemin, *args, **kwargs):
+            if isinstance(chemin, (str, bytes, os.PathLike)):
+                ouverts.append(os.fspath(chemin))
+            return reel(chemin, *args, **kwargs)
+
+        avant = self.octets()
+        with unittest.mock.patch.object(builtins, "open", espion), \
+                unittest.mock.patch.object(
+                    certificat, "lire_cle_autorite",
+                    side_effect=RuntimeError("la clé ne doit pas être ouverte")):
+            self.passer(datetime.datetime(2019, 6, 1, 12, tzinfo=UTC))
+        self.assertEchec("horloge", avant)
+        self.assertNotIn(self.chemin_cle_autorite, ouverts)
+        # Témoin : l'autorité, elle, a bien été lue (la décision vient d'elle).
+        self.assertIn(self.chemin_autorite, ouverts)
+
+    def test_un_recul_de_plus_de_trois_ans_fabrique_un_certificat_que_la_garde_refuse(self):
+        # R2 (C3-T3c), caractérisation : le résiduel ASSUMÉ, décrit au guide
+        # (`horloge`) et au contrat §7 D-C2. Un certificat servi commencé il y a 100
+        # jours, un passage à une horloge reculée de 1 300 jours : « pas encore
+        # valide », donc réémis, pour 825 jours à partir de CETTE date-là. Revenue à
+        # l'heure juste, le certificat neuf a expiré depuis 476 jours, plus que
+        # la limite de la garde : `horloge` à chaque passage. Ce test rougit si la
+        # garde, son seuil ou le déclencheur changent sans que le guide suive.
+        self.poser_pas_encore_valide(debut_jours=-100, jours_restants=725)
+        reelle = datetime.datetime.now(UTC)
+        avant = self.octets()
+        # L'oracle juge sur l'heure réelle du PC : il refuserait ce certificat « du
+        # passé ». C'est la décision que ce test éprouve, pas l'oracle.
+        with unittest.mock.patch.object(certificat, "verifier_par_ssl"):
+            self.passer(reelle - 1300 * JOUR)
+        self.assertEqual(self.detail(), "resultat=reemis")
+        neuf = self.octets()
+        self.assertNotEqual(neuf, avant)
+        self.assertLess(serveur.CERTIFICAT_CHARGE["expire_le"], reelle - 365 * JOUR)
+        # L'heure juste : refus, disque intact, mémoire intacte.
+        self.lignes.clear()
+        contexte = self.faux.contexte_tls
+        charge = serveur.CERTIFICAT_CHARGE
+        self.passer(reelle)
+        self.assertEqual(self.detail(), "resultat=echec etape=horloge")
+        self.assertEqual(self.octets(), neuf)
+        self.assertEqual(self.octets("certificat.precedent.pem"), avant)
+        self.assertIs(self.faux.contexte_tls, contexte)
+        self.assertIs(serveur.CERTIFICAT_CHARGE, charge)
+        self.assertNotIn("certificat.neuf.pem", self.fichiers())
+
     def test_lire_debut_certificat_est_total_et_exact(self):
         self.assertEqual(
             serveur.lire_debut_certificat(self.chemin_certificat),
@@ -1014,6 +1196,62 @@ class TestOrchestration(banc_certificat.Banc):
         self.assertIsNone(vide["expire_le"])
         self.assertIsNone(vide["valide_depuis"])
         self.assertEqual(vide["empreinte"], "indisponible")
+
+    def corpus_de_certificats(self):
+        """Les fichiers que `charger_certificat` doit lire comme les trois lecteurs :
+        un certificat valide, et tout ce qui peut le remplacer sur un disque."""
+        valide = self.octets().decode("ascii")
+        entete = "-----BEGIN CERTIFICATE-----\n"
+        pied = "-----END CERTIFICATE-----\n"
+        return [
+            ("valide", self.chemin_certificat),
+            ("absent", os.path.join(self.dossier, "absent.pem")),
+            ("vide", self.ecrire("vide.pem", "")),
+            ("non-ascii", self.ecrire("accents.pem", "certificat é à ü\n")),
+            ("der-hostile", self.ecrire(
+                "hostile.pem", entete + "AAAAAAAAAAAAAAAA\n" + pied)),
+            ("der-tronque", self.ecrire(
+                "tronque.pem", entete + "MAMCAQE=\n" + pied)),
+            ("deux-certificats", self.ecrire("deux.pem", valide * 2)),
+            ("pas-un-pem", self.ecrire("texte.pem", "pas un certificat\n")),
+        ]
+
+    def test_charger_certificat_ouvre_le_fichier_une_fois(self):
+        # R5 (C3-T3c) : trois ouvertures du même fichier pouvaient, en théorie,
+        # donner un état chargé hybride (un remplacement entre deux lectures).
+        ouverts = []
+        reel = builtins.open
+
+        def espion(chemin, *args, **kwargs):
+            if isinstance(chemin, (str, bytes, os.PathLike)):
+                ouverts.append(os.fspath(chemin))
+            return reel(chemin, *args, **kwargs)
+
+        for nom, chemin in self.corpus_de_certificats():
+            with self.subTest(cas=nom):
+                del ouverts[:]
+                with unittest.mock.patch.object(builtins, "open", espion):
+                    serveur.charger_certificat(chemin)
+                self.assertEqual(ouverts.count(chemin), 1, ouverts)
+
+    def test_charger_certificat_equivaut_aux_trois_lecteurs(self):
+        corpus = self.corpus_de_certificats()
+        self.assertGreaterEqual(len(corpus), 6)
+        for nom, chemin in corpus:
+            with self.subTest(cas=nom):
+                attendu = dict(
+                    serveur.lire_certificat(chemin),
+                    valide_depuis=serveur.lire_debut_certificat(chemin),
+                    empreinte=serveur.empreinte_certificat(chemin))
+                self.assertEqual(serveur.charger_certificat(chemin), attendu)
+        # Ancrage : le corpus contient bien les trois sortes de retour, sans quoi
+        # l'égalité ne prouverait rien (valide, vide + « indisponible », et un DER
+        # hostile dont seule l'empreinte est lisible).
+        charges = {nom: serveur.charger_certificat(chemin) for nom, chemin in corpus}
+        self.assertIsNotNone(charges["valide"]["expire_le"])
+        self.assertEqual(charges["absent"]["empreinte"], "indisponible")
+        self.assertIsNone(charges["der-hostile"]["expire_le"])
+        self.assertNotEqual(charges["der-hostile"]["empreinte"], "indisponible")
 
     # --- le temporaire n'est jamais ouvert à travers un lien -----------------
 
@@ -1099,6 +1337,45 @@ class TestOrchestration(banc_certificat.Banc):
                 self.assertEqual(self.detail(), "resultat=echec etape=ecriture")
                 self.reemission["autorite_cert"] = self.chemin_autorite
                 self.reemission["autorite_cle"] = self.chemin_cle_autorite
+
+    def test_un_nom_derive_qui_ne_differe_que_par_la_casse_est_refuse(self):
+        # R3 (C3-T3c) : sous Windows, `Certificat.precedent.pem` et
+        # `certificat.precedent.pem` sont le même fichier. Le `normcase` de
+        # Windows est simulé partout : le test mord aussi sous Linux et macOS.
+        for casse in ("Certificat.precedent.pem", "CERTIFICAT.NEUF.PEM"):
+            with self.subTest(nom=casse):
+                self.lignes.clear()
+                chemin = self.ecrire(casse, "CLE PRIVEE FICTIVE\n")
+                self.reemission["cle"] = chemin
+                avant = self.octets()
+                with unittest.mock.patch.object(os.path, "normcase", ntpath.normcase), \
+                        unittest.mock.patch.object(
+                            certificat, "lire_cle_autorite",
+                            side_effect=RuntimeError("la clé ne doit pas être lue")):
+                    self.passer()
+                self.assertEqual(self.detail(), "resultat=echec etape=ecriture")
+                self.assertEqual(self.octets(casse), b"CLE PRIVEE FICTIVE\n")
+                self.assertEqual(self.octets(), avant)
+                self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+                os.unlink(chemin)
+
+    def test_un_nom_derive_atteint_par_un_segment_point_point_est_refuse(self):
+        # R3 : `<dossier>/sous/../certificat.precedent.pem` désigne le nom dérivé.
+        os.mkdir(os.path.join(self.dossier, "sous"))
+        detour = os.path.join(self.dossier, "sous", "..", "certificat.precedent.pem")
+        chemin = self.ecrire("certificat.precedent.pem", "CLE PRIVEE FICTIVE\n")
+        self.reemission["cle"] = detour
+        avant = self.octets()
+        with unittest.mock.patch.object(
+                certificat, "lire_cle_autorite",
+                side_effect=RuntimeError("la clé ne doit pas être lue")):
+            self.passer()
+        self.assertEqual(self.detail(), "resultat=echec etape=ecriture")
+        self.assertEqual(self.octets("certificat.precedent.pem"),
+                         b"CLE PRIVEE FICTIVE\n")
+        self.assertEqual(self.octets(), avant)
+        self.assertIs(self.faux.contexte_tls, self.ancien_contexte)
+        os.unlink(chemin)
 
     def test_un_certificat_sans_extension_pem_reste_a_cote_du_certificat(self):
         # `certificat.crt` : les noms dérivés sont `certificat.neuf.pem` et

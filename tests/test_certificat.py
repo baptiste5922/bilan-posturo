@@ -1069,6 +1069,67 @@ class TestHorloge(Banc):
                          bytes(der), self.cle_autorite, MAINTENANT)
 
 
+    # --- controler_horloge (C3-T3c, R1) : la décision sur autorite.crt seul ------
+
+    DEBUT_AUTORITE = datetime.datetime(2020, 1, 1, 0, 0, 0, tzinfo=UTC)
+
+    def test_controler_horloge_la_borne_est_le_debut_de_l_autorite(self):
+        self.assertIsNone(
+            certificat.controler_horloge(self.der_autorite, self.DEBUT_AUTORITE))
+        self.assertIsNone(certificat.controler_horloge(
+            self.der_autorite, self.DEBUT_AUTORITE + datetime.timedelta(seconds=1)))
+        self.assertIsNone(certificat.controler_horloge(self.der_autorite, MAINTENANT))
+        self.assertRefus(
+            "horloge", certificat.controler_horloge, self.der_autorite,
+            self.DEBUT_AUTORITE - datetime.timedelta(seconds=1))
+        for annee in (1970, 2000, 2019):
+            with self.subTest(annee=annee):
+                self.assertRefus(
+                    "horloge", certificat.controler_horloge, self.der_autorite,
+                    datetime.datetime(annee, 6, 1, 12, tzinfo=UTC))
+
+    def test_controler_horloge_compare_en_utc_quel_que_soit_le_fuseau(self):
+        # 2020-01-01 00:00 UTC est le 31 décembre 2019, 19 h, à UTC-5.
+        ouest = datetime.timezone(datetime.timedelta(hours=-5))
+        self.assertIsNone(certificat.controler_horloge(
+            self.der_autorite, datetime.datetime(2019, 12, 31, 19, 0, tzinfo=ouest)))
+        self.assertRefus(
+            "horloge", certificat.controler_horloge, self.der_autorite,
+            datetime.datetime(2019, 12, 31, 18, 59, 59, tzinfo=ouest))
+
+    def test_controler_horloge_refuse_un_instant_sans_fuseau(self):
+        self.assertRefus(
+            "horloge", certificat.controler_horloge, self.der_autorite,
+            datetime.datetime(2026, 12, 11, 12, 0, 0))
+
+    def test_controler_horloge_refuse_une_autorite_illisible(self):
+        der = bytearray(self.der_autorite)
+        position = bytes(der).index(b"200101000000Z")
+        der[position + 2:position + 4] = b"1x"
+        for nom, illisible in (
+                ("date-alteree", bytes(der)), ("vide", b""),
+                ("octet-en-trop", self.der_autorite + b"\x00"),
+                ("tronquee", self.der_autorite[:-1]),
+                ("pas-un-certificat", sequence(entier(1)))):
+            with self.subTest(cas=nom):
+                self.assertRefus("autorite", certificat.controler_horloge,
+                                 illisible, MAINTENANT)
+
+    def test_controler_horloge_ne_signe_rien_et_ne_lit_aucune_cle(self):
+        # La fonction ne reçoit que le DER de l'autorité : c'est tout l'objet de R1.
+        with unittest.mock.patch.object(
+                certificat, "_exponentiation_privee",
+                side_effect=RuntimeError("rien ne doit être signé")), \
+                unittest.mock.patch.object(
+                    certificat, "lire_cle_autorite",
+                    side_effect=RuntimeError("aucune clé ne doit être lue")):
+            self.assertIsNone(
+                certificat.controler_horloge(self.der_autorite, MAINTENANT))
+            self.assertRefus("horloge", certificat.controler_horloge,
+                             self.der_autorite,
+                             datetime.datetime(2019, 6, 1, tzinfo=UTC))
+
+
 class TestTemps(unittest.TestCase):
     """`_lire_temps`, sans cryptography : la date de début de l'autorité."""
 

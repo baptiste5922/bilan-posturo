@@ -573,6 +573,51 @@ def signer_pkcs1_sha256(cle, message, n_publique, e_publique,
 # Réémission
 # --------------------------------------------------------------------------
 
+def _debut_de_l_autorite(der_autorite, autorite):
+    """La date de début de l'autorité, depuis son certificat déjà découpé. Lève
+    _ErreurDer si la validité n'a pas exactement deux dates, ou si la première est
+    illisible."""
+    dates = _enfants(der_autorite, autorite.validite.debut, autorite.validite.fin)
+    if len(dates) != 2:
+        raise _ErreurDer("validité : deux dates attendues")
+    return _lire_temps(der_autorite, dates[0])
+
+
+def _controler_instant(maintenant, debut_autorite):
+    """`maintenant` ramené en UTC à la seconde, ou ReemissionRefusee("horloge") s'il
+    est sans fuseau ou antérieur au début de l'autorité. La seule définition de la
+    règle : `reemettre` et `controler_horloge` passent par ici.
+
+    Une horloge antérieure à l'autorité qui signe n'est pas une date : revenue à
+    1970 ou à 2000 (pile du BIOS), elle donnerait un certificat expiré dès que
+    l'heure est corrigée. Refusé, jamais signé. C'est `maintenant` qui est
+    comparé, et non le début reculé d'un jour : une autorité toute neuve ne doit
+    pas empêcher la première réémission d'un bac."""
+    if maintenant.tzinfo is None or maintenant.utcoffset() is None:
+        raise ReemissionRefusee("horloge")
+    maintenant = maintenant.astimezone(datetime.timezone.utc).replace(microsecond=0)
+    if maintenant < debut_autorite:
+        raise ReemissionRefusee("horloge")
+    return maintenant
+
+
+def controler_horloge(der_autorite, maintenant):
+    """Rend None si l'instant `maintenant` permet de réémettre sous cette autorité ;
+    sinon lève ReemissionRefusee : `autorite` si `autorite.crt` ne se découpe pas ou
+    n'a pas deux dates, `horloge` si l'instant est sans fuseau ou antérieur au début
+    de l'autorité.
+
+    Ne reçoit que le DER PUBLIC de l'autorité : l'appelant peut décider du refus sans
+    avoir ouvert sa clé (C3-T3c, R1). Une pile de BIOS morte ne doit pas faire lire
+    `autorite-cle.pem` quatre fois par jour pour rien."""
+    try:
+        debut_autorite = _debut_de_l_autorite(
+            der_autorite, _decouper_certificat(der_autorite))
+    except _ErreurDer:
+        raise ReemissionRefusee("autorite") from None
+    _controler_instant(maintenant, debut_autorite)
+
+
 def reemettre(der_ancien, der_autorite, cle, maintenant, aleatoire=secrets.randbits,
               aveuglement=secrets.randbelow):
     """Le DER du certificat neuf, fabriqué depuis l'ancien.
@@ -596,10 +641,7 @@ def reemettre(der_ancien, der_autorite, cle, maintenant, aleatoire=secrets.randb
     try:
         autorite = _decouper_certificat(der_autorite)
         n_autorite, e_autorite = _cle_publique_rsa(der_autorite, autorite)
-        dates = _enfants(der_autorite, autorite.validite.debut, autorite.validite.fin)
-        if len(dates) != 2:
-            raise _ErreurDer("validité : deux dates attendues")
-        debut_autorite = _lire_temps(der_autorite, dates[0])
+        debut_autorite = _debut_de_l_autorite(der_autorite, autorite)
     except _ErreurDer:
         raise ReemissionRefusee("autorite") from None
     if (der_ancien[ancien.emetteur.debut_tlv:ancien.emetteur.fin]
@@ -612,19 +654,12 @@ def reemettre(der_ancien, der_autorite, cle, maintenant, aleatoire=secrets.randb
     except _ErreurDer:
         raise ReemissionRefusee("lecture") from None
 
-    if maintenant.tzinfo is None or maintenant.utcoffset() is None:
-        raise ReemissionRefusee("horloge")
-    maintenant = maintenant.astimezone(datetime.timezone.utc).replace(microsecond=0)
+    # Défense en profondeur (C3-T3c, D-C1) : `serveur.py` appelle déjà
+    # `controler_horloge` AVANT d'ouvrir la clé de l'autorité ; un autre appelant de
+    # `reemettre` reste protégé, et c'est la même règle, définie une seule fois.
+    maintenant = _controler_instant(maintenant, debut_autorite)
     debut = maintenant - datetime.timedelta(days=JOURS_MARGE_DEBUT)
     fin = debut + datetime.timedelta(days=JOURS_CERTIFICAT_SERVEUR)
-
-    # Une horloge antérieure à l'autorité qui signe n'est pas une date : revenue à
-    # 1970 ou à 2000 (pile du BIOS), elle donnerait un certificat expiré dès que
-    # l'heure est corrigée. Refusé, jamais signé. C'est `maintenant` qui est
-    # comparé, et non le début reculé d'un jour : une autorité toute neuve ne doit
-    # pas empêcher la première réémission d'un bac.
-    if maintenant < debut_autorite:
-        raise ReemissionRefusee("horloge")
 
     for _ in range(ESSAIS_ALEATOIRE_MAX):
         serie = aleatoire(BITS_SERIE)

@@ -489,6 +489,62 @@ class ListeDerivee(unittest.TestCase):
         self.assertEqual(manquantes, [])
 
 
+def modules_importes(source):
+    """Les noms de modules que ce source importe, imports paresseux compris
+    (`ast.walk` descend dans les fonctions : `serveur.py` importe `certificat`
+    dans `_reemettre_certificat`, pas en tête)."""
+    noms = set()
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.Import):
+            noms.update(a.name.split(".")[0] for a in noeud.names)
+        elif isinstance(noeud, ast.ImportFrom) and noeud.level == 0 and noeud.module:
+            noms.add(noeud.module.split(".")[0])
+    return noms
+
+
+def fermeture_des_imports_locaux(depart):
+    """Les modules `serveur/<nom>.py` atteignables depuis `depart` par des imports,
+    de proche en proche : ce qu'un paquet doit porter pour que `serveur.py` et
+    `maj.py` tournent. DÉRIVÉE du code, jamais tenue à la main."""
+    dossier = os.path.join(PROJET, "serveur")
+    voisins = {os.path.splitext(n)[0] for n in os.listdir(dossier)
+               if n.endswith(".py")}
+    trouves, a_voir = set(), list(depart)
+    while a_voir:
+        nom = a_voir.pop()
+        if nom in trouves:
+            continue
+        trouves.add(nom)
+        with open(os.path.join(dossier, nom + ".py"), encoding="utf-8") as f:
+            a_voir.extend(sorted(modules_importes(f.read()) & voisins))
+    return trouves
+
+
+class PiecesIndispensablesDerivees(unittest.TestCase):
+
+    def test_les_modules_importes_sont_des_pieces_indispensables(self):
+        # C3-T3c : un paquet sans certificat.py serait appliqué, et la réémission
+        # tomberait en `etape=module` sans que le cabinet le sache.
+        importes = fermeture_des_imports_locaux(["serveur", "maj"])
+        # Ancrage : la fermeture voit un import de tête (licence) et l'import
+        # paresseux (certificat), sans quoi la garde ne garderait rien.
+        self.assertIn("licence", importes)
+        self.assertIn("certificat", importes)
+        for nom in sorted(importes):
+            with self.subTest(module=nom):
+                self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
+
+    def test_la_fermeture_suit_les_imports_paresseux_et_transitifs(self):
+        self.assertEqual(
+            modules_importes("import a\ndef f():\n    import b.c\n"
+                             "    from d import e\n"), {"a", "b", "d"})
+        self.assertEqual(modules_importes("from . import x\n"), set())
+        # licence.py importe paquet_signe et signature_ed25519 : atteints de proche
+        # en proche, même si l'on part de licence seule.
+        self.assertTrue({"paquet_signe", "signature_ed25519"}
+                        <= fermeture_des_imports_locaux(["licence"]))
+
+
 # ==============================================================================
 # A10, A11 — schéma modifié sur place, MAX_PATH
 # ==============================================================================
