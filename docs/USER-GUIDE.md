@@ -375,13 +375,16 @@ The stage says where it stopped: `module` (the file `serveur/certificat.py` is
 missing or broken), `lecture` (the certificate in place cannot be read as is,
 for instance if it holds two certificates), `fichier-change` (the file was
 replaced by hand since startup: the reissue never overwrites it), `horloge` (the
-PC's clock is more than a year away from the expiry date, or earlier than the authority's installation), `autorite`
+PC's clock is earlier than the authority's installation, or more than a year
+after the expiry date of the certificate in service. If the PC's clock is right,
+that certificate was made while the clock was running several years behind: put
+the old one back, "Fallback" below), `autorite`
 (`autorite.crt` unreadable or not the certificate's issuer), `cle-autorite`
 (`autorite-cle.pem` missing, encrypted, or not that authority's key),
 `signature`, `verification` (the TLS check refused the new certificate),
 `ecriture` (the file could not be replaced, for instance held by an antivirus),
-`rechargement` (the new file is in place, and the next server start will load
-it), `inattendue`. If a failure lasts more than a day, send `technique.log` to
+`rechargement` (the new file is in place; the server retries loading it on the
+next pass, and the next server start loads it anyway), `inattendue`. If a failure lasts more than a day, send `technique.log` to
 support.
 
 **A PC clock that is too fast** makes a "not yet valid" certificate: if the PC

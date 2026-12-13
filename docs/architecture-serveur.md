@@ -154,6 +154,19 @@ cas contraire : jeton de `/etat` seulement, jamais écrit dans `technique.log`.
 la phrase de `EXPLICATIONS_ECHEANCE_MANUELLE` (le geste à la main) au lieu de
 celle de la réémission automatique.
 
+*Réserves levées par C3-T3c.* **R1** : `certificat.controler_horloge(der_autorite,
+maintenant)` décide le refus « horloge » sur `autorite.crt` seul, à l'étape 6, **avant**
+`lire_cle_autorite` ; `reemettre` garde la même règle (un seul assistant privé).
+**R4** : `CERTIFICAT_POSE` retient l'empreinte du dernier fichier posé ; l'étape 1 bis
+de `_reemettre_certificat`, **avant** la décision d'échéance, recharge ce fichier
+(`_recharger_contexte`, l'ancienne étape 11) s'il diffère de `CERTIFICAT_CHARGE` **et**
+égale l'empreinte du disque, sans module, sans clé, sans signature ; un fichier
+remplacé à la main suit le chemin ordinaire (`fichier-change`). **R5** :
+`_der_du_fichier` est le seul lecteur du fichier ; `lire_certificat`,
+`lire_debut_certificat` et `empreinte_certificat` en sont des enveloppes, et
+`charger_certificat` l'ouvre **une** fois. **R2** est décrit, non corrigé : voir le
+guide (`horloge`) et `docs/contrats/C3-T3c.md` §7 D-C2.
+
 **Licence d'abonnement (C8-T1a).** Le serveur ne fait que **lire et dire** :
 la lecture signée, les états et la décision vivent dans `serveur/licence.py`
 (module voisin, stdlib seule, qui n'ouvre rien en écriture et ne parle pas au
@@ -207,10 +220,10 @@ disponibilité du port pour une relance ».
 
 ## 3. L'état global : le couplage réel du fichier
 
-Seize globales de module portent l'état partagé : dix sont posées au
-démarrage, les six autres pendant le service. Quatorze sont **lues par plusieurs
-sections à la fois** ; les deux dernières (limitation des tentatives, C6-T2)
-ne sortent pas de la section « Serveur ». C'est elles, et non la longueur, qui
+Dix-sept globales de module portent l'état partagé : dix sont posées au
+démarrage, les sept autres pendant le service. Quatorze sont **lues par plusieurs
+sections à la fois** ; les trois dernières (limitation des tentatives, C6-T2, et
+`CERTIFICAT_POSE`, C3-T3c) ne sortent pas de leur section. C'est elles, et non la longueur, qui
 rendent le fichier difficile à couper.
 
 | Globale | Posée par | Lue par |
@@ -222,6 +235,7 @@ rendent le fichier difficile à couper.
 | `DEPOTS_EN_COURS` | Arrêt concerté (`entrer_depot`/`sortir_depot`, appelés par `do_POST`) | Arrêt concerté |
 | `DERNIERE_ACTIVITE` | Arrêt concerté (`marquer_activite`, appelée par les routes, sauf `/sante` et `/licence` que la tablette interroge en fond) | Arrêt concerté |
 | `CERTIFICAT_CHARGE` | Démarrage, puis la réémission (réaffecté d'un bloc) | Page d'état, veille du certificat, réémission (fil périodique) |
+| `CERTIFICAT_POSE` | Réémission du certificat (l'empreinte du fichier qu'elle vient de poser ; jamais remise à `None`) | Réémission du certificat (le rechargement retenté, C3-T3c) |
 | `REEMISSION` | Démarrage (seulement si `reemission_automatique` vaut `true`) | Réémission du certificat (fil périodique) |
 | `RESULTAT_REEMISSION` | Démarrage (`desactivee` si le réglage est à `false`), puis la réémission du certificat (fil périodique) | Page d'état |
 | `LICENCE_MODE` | Démarrage (`inactive` par défaut, valeur inconnue comprise) | Licence d'abonnement, Page d'état |
@@ -233,7 +247,7 @@ rendent le fichier difficile à couper.
 | `DERNIER_ECHEC_AUTH` | Serveur (mêmes fonctions) | Serveur (oubli après la fenêtre) |
 
 Lecture de ce tableau : **« Démarrage » écrit, « Page d'état » lit.** Sept des
-seize globales relient ces deux sections, qui sont aux deux extrémités du
+dix-sept globales relient ces deux sections, qui sont aux deux extrémités du
 fichier. Et trois relient « Serveur » à « Arrêt concerté ». La réémission en
 ajoute une troisième paire : « Démarrage » pose `REEMISSION`, la section
 « Réémission du certificat » (dans le fil périodique) la lit et écrit

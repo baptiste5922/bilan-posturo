@@ -382,13 +382,18 @@ L'étape dit où cela s'est arrêté : `module` (le fichier `serveur/certificat.
 manque ou est cassé), `lecture` (le certificat en place n'est pas lisible tel
 quel, par exemple s'il porte deux certificats), `fichier-change` (le fichier a
 été remplacé à la main depuis le démarrage : la réémission ne l'écrase jamais),
-`horloge` (l'horloge du PC est à plus d'un an de la date d'expiration, ou antérieure à l'installation de l'autorité), `autorite`
+`horloge` (l'horloge du PC est antérieure à l'installation de l'autorité,
+ou à plus d'un an après la date d'expiration du certificat servi. Si l'horloge
+du PC est juste, c'est que ce certificat a été fabriqué pendant que l'horloge
+retardait de plusieurs années : rendre l'ancien, « Retour arrière »
+ci-dessous), `autorite`
 (`autorite.crt` illisible ou qui n'est pas l'émetteur du certificat),
 `cle-autorite` (`autorite-cle.pem` absente, chiffrée, ou qui n'est pas la clé de
 cette autorité), `signature`, `verification` (la vérification TLS a refusé le
 certificat neuf), `ecriture` (le fichier n'a pas pu être remplacé, par exemple
-tenu par un antivirus), `rechargement` (le fichier neuf est en place, et le
-prochain démarrage du serveur le chargera), `inattendue`. Si un échec dure plus
+tenu par un antivirus), `rechargement` (le fichier neuf est en place ; le
+serveur retente de le charger au passage suivant, et le prochain démarrage le
+charge de toute façon), `inattendue`. Si un échec dure plus
 d'une journée, envoyer `technique.log` au support.
 
 **Une horloge du PC en avance** fait un certificat « pas encore valide » : si

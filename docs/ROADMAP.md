@@ -760,8 +760,9 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 ### C3-T2 — Renouvellement automatique du certificat
 
 > **Livrée le 5 décembre 2026** (C3-T2a le 4, C3-T2b le 5) : les trois critères
-> d'acceptation sont tenus. Les faibles et mineurs R1 à R5 restent à traiter
-> avant le premier renouvellement réel (voir C3-T2b ci-dessous).
+> d'acceptation sont tenus. Les faibles et mineurs R1 à R5 sont **levés par C3-T3c**
+> (R2 décrite et figée par un test, non corrigée : contrat C3-T3c §7 D-C2) ; voir
+> C3-T2b ci-dessous.
 >
 > **Découpée le 4 décembre 2026 en C3-T2a et C3-T2b** (contrat
 > `docs/contrats/C3-T2.md`). La tâche dépassait un contrat dès qu'on
@@ -792,6 +793,9 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   l'expiration est renouvelé sans intervention ». Mises en échec :
 >   `docs/audits/C3-T2b-mises-en-echec.md`.
 >   Audit `docs/audits/C3-T2b.md` : CONFORME au réaudit du 5 décembre 2026.
+>   **R1 à R5 : levées par C3-T3c le 13 décembre 2026** (R2 décrite et figée par un
+>   test, non corrigée ; `serveur/certificat.py` ajouté à `PIECES_INDISPENSABLES`).
+>   Texte d'origine conservé ci-dessous.
 >   **Trois faibles versés, à traiter avant le premier renouvellement réel
 >   (fin octobre 2028 au pilote), au plus tard avec C3-T3 :**
 >   - **R1** : horloge revenue avant le début de l'autorité (pile du BIOS) — la
@@ -877,8 +881,16 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   de la racine n'est pas refusé, et ses parents sont jugés à travers lui —
 >   refuser tout lien dans le chemin de la racine, ancêtres compris. Les deux sont
 >   à éprouver aussi sur la VM de 8.11.
-> - C3-T3c (réserves du certificat R1 à R5), C3-T3d (poste nu), C3-T3e (le geste
->   unique), C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrats à écrire.
+> - **C3-T3c — Réserves du certificat : implémentée le 13 décembre 2026** (branche
+>   `c3-t3c-reserves-certificat`, contrat `docs/contrats/C3-T3c.md`, mises en échec
+>   `docs/audits/C3-T3c-mises-en-echec.md`) ; audit et revue à faire. R1 (le refus
+>   « horloge » décidé avant d'ouvrir la clé de l'autorité), R3 (la garde des noms
+>   dérivés éprouvée), R4 (un certificat posé et non rechargé est rechargé au passage
+>   suivant), R5 (`charger_certificat` en une seule ouverture) levées ; R2 (recul
+>   d'horloge de plus de trois ans) décrite dans les deux guides et figée par un test ;
+>   `serveur/certificat.py` ajouté à `PIECES_INDISPENSABLES`.
+> - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
+>   tablette, conditionnelle) : contrats à écrire.
 
 > **Deux exigences ajoutées le 3 novembre 2026 par l'audit et la revue de
 > C3-T3a :**
