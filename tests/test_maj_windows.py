@@ -102,7 +102,7 @@ class WindowsReel(unittest.TestCase):
                                    dir=os.path.join(os.environ["SystemRoot"], "Temp"))
         self.addCleanup(shutil.rmtree, dossier, True)
         script = os.path.join(dossier, "battement.py")
-        with open(script, "w") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write(SCRIPT_BATTEMENT)
         pilote = maj.PiloteTachePlanifiee(nom)
         self.assertFalse(pilote.existe())
@@ -347,7 +347,7 @@ class BattementAtomique(unittest.TestCase):
         dossier = tempfile.mkdtemp(prefix="bilan-battement-")
         self.addCleanup(shutil.rmtree, dossier, True)
         script = os.path.join(dossier, "battement.py")
-        with open(script, "w") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write(SCRIPT_BATTEMENT)
         processus = subprocess.Popen([sys.executable, script, dossier, str(self.PAUSE)],
                                      stdin=subprocess.DEVNULL)
@@ -368,7 +368,7 @@ class BattementAtomique(unittest.TestCase):
         dossier = tempfile.mkdtemp(prefix="bilan-battement-")
         self.addCleanup(shutil.rmtree, dossier, True)
         script = os.path.join(dossier, "battement.py")
-        with open(script, "w") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write(SCRIPT_BATTEMENT)
         processus = subprocess.Popen([sys.executable, script, dossier],
                                      stdin=subprocess.DEVNULL)
