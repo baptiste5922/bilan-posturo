@@ -277,62 +277,6 @@ class Tls(Hebergement):
         self.assertEqual(self.heb.requetes, [])
 
 
-# SONDE_C7T7 : jetable, retirée avant la fusion (C7-T7, étape 6).
-@unittest.skipIf(cryptography_absente(), SANS_CRYPTOGRAPHY)
-class SondeC7T7(Tls):
-
-    def essais(self, nom, conduite, nombre=50):
-        compte = {}
-        for _ in range(nombre):
-            if os.path.lexists(self.destination):
-                os.remove(self.destination)
-            exception = self.telecharger_en_clair(self.serveur_en_clair(conduite))
-            cle = "%s/%s" % (exception.code, exception.detail.split(" : ", 1)[-1][:60])
-            compte[cle] = compte.get(cle, 0) + 1
-        print("SONDE_C7T7 %s os=%s python=%s openssl=%s : %r" % (
-            nom, os.name, sys.version.split()[0], ssl.OPENSSL_VERSION, compte), file=sys.stderr)
-
-    def test_sonde(self):
-        tailles = []
-
-        def taille(connexion):
-            premier = connexion.recv(1024)
-            en_tete = premier
-            while len(en_tete) < 5:
-                en_tete += connexion.recv(1024)
-            total = 5 + int.from_bytes(en_tete[3:5], "big")
-            tailles.append((len(premier), total))
-
-        self.telecharger_en_clair(self.serveur_en_clair(taille))
-        print("SONDE_C7T7 ClientHello (premier recv, total enregistrement) : %r" % tailles,
-              file=sys.stderr)
-
-        def donnees_puis_rst(connexion):
-            connexion.recv(1024)
-            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            connexion.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-
-        def rst_sans_donnees(connexion):
-            connexion.recv(1024)
-            connexion.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-
-        def donnees_puis_fermeture_attendue(connexion):
-            connexion.recv(1024)
-            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            connexion.shutdown(socket.SHUT_WR)
-            while connexion.recv(1024):
-                pass
-
-        def donnees_puis_close_sans_linger(connexion):
-            connexion.recv(1024)
-            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
-
-        self.essais("donnees_puis_rst (mutation M3)", donnees_puis_rst)
-        self.essais("rst_sans_donnees", rst_sans_donnees)
-        self.essais("donnees_puis_close (ancien faux serveur)", donnees_puis_close_sans_linger)
-        self.essais("donnees_puis_fermeture_attendue (corrige)", donnees_puis_fermeture_attendue)
-
-
 # ==============================================================================
 # B4 — redirections
 # ==============================================================================

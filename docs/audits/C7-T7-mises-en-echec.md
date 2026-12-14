@@ -70,3 +70,42 @@ Sortie M2b :
 ```
 AssertionError: 0 != 3 : premier appliquer : code 0, 4.3 s après le dernier octet du dépôt (inactivité de 8 s) ; sortie : ''
 ```
+
+## M3 — `RESEAU_INJOIGNABLE` au lieu de `TLS_INVALIDE` (`tests/test_maj_reseau.py`)
+
+**Cause établie par la sonde de CI** (run 49339889027, commit `da497d6`, sonde
+`SONDE_C7T7` jetable, retirée ensuite : `git grep SONDE_C7T7` vide). Cinquante essais
+chacun, Windows :
+
+| Faux serveur | Windows 3.9 (OpenSSL 1.1.1n) | Windows 3.13 (OpenSSL 3.5.9) | Mac 3.14 (OpenSSL 3.0.18) |
+|---|---|---|---|
+| ClientHello, 1er `recv(1024)` / enregistrement | 517 / 517 | **1024 / 1498** | 517 / 517 |
+| données puis `SO_LINGER (1,0)` + `close()` (la mutation) | 43 `RESEAU_INJOIGNABLE` + 7 `TLS_INVALIDE` | 24 `RESEAU_INJOIGNABLE` + 26 `TLS_INVALIDE` | 50 `TLS_INVALIDE` |
+| RST sans donnée | 50 `RESEAU_INJOIGNABLE` (`ConnectionResetError` 10054) | 50 `RESEAU_INJOIGNABLE` | 50 `RESEAU_INJOIGNABLE` (errno 54) |
+| données puis `close()` seul (**l'ancien faux serveur**) | 0 sur 50 | **5 `RESEAU_INJOIGNABLE` sur 50** | 0 sur 50 |
+| données puis `shutdown(SHUT_WR)`, lecture jusqu'à la fermeture du client, puis `close()` (**le correctif**) | 50 `TLS_INVALIDE` | 50 `TLS_INVALIDE` | 50 `TLS_INVALIDE` |
+
+La cause de §3.3 est donc **établie** : sous Windows avec Python 3.13, le
+ClientHello fait 1 498 octets, au-delà du `recv(1024)` du faux serveur ; les octets
+non lus font que `close()` envoie une remise à zéro (`ConnectionResetError`,
+errno 10054), que Windows livre avant les données reçues ; le client lit alors une
+erreur de connexion, classée `RESEAU_INJOIGNABLE`. Le Mac, qui livre les données
+d'abord, ne la voit jamais (mutation M3 jouée sur le Mac, cinq fois : verte). Seul
+Windows la montre, d'où la sonde.
+
+**Correction** : le faux serveur fait `shutdown(SHUT_WR)` après sa réponse puis lit
+jusqu'à la fermeture du client, et ne ferme qu'ensuite ; le message de l'assertion
+cite `exception.detail`. Le correctif tient 50 sur 50 sur les trois systèmes.
+
+**Test permanent** : `test_une_remise_a_zero_pendant_la_poignee_de_main` fixe le
+classement d'une remise à zéro sans donnée (`RESEAU_INJOIGNABLE`), vérifié sur les
+trois systèmes (50 sur 50 ci-dessus).
+
+## Constat de CI sur la première exécution de la branche
+
+Le run 49339889027 a aussi montré un défaut de **mon** test (corrigé, commit
+suivant) : `open(script, "w")` écrit en cp1252 sous Windows, et les accents des
+commentaires du script rendaient son source illisible (`SyntaxError: Non-UTF-8
+code`). Le script est désormais écrit en UTF-8. Les deux autres jobs (Linux, macOS)
+et le lint étaient verts ; Windows 3.9 et 3.13 n'échouaient que sur les trois tests
+du battement, pour cette seule raison. Journaux gardés hors dépôt.
