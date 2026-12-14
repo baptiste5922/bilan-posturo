@@ -1,7 +1,7 @@
 # Session du 9 au 14 décembre 2026 — Ce que SYSTEM exécute, et les réserves du certificat levées
 
 **Durée approximative :** cinq jours, menés en autonomie, coupés par plusieurs mises en veille du Mac
-**Tâches concernées :** C3-T3 (contrat), C3-T3b, C3-T3c
+**Tâches concernées :** C3-T3 (contrat), C3-T3b, C3-T3c, C7-T7
 **Branches :** `c3-t3b-systeme`, `c3-t3c-reserves-certificat`, fusionnées dans `main` par avance rapide
 **Commits :** de `24fa767` (contrat C3-T3) à `8dd02f1` (`main`), 25 commits
 
@@ -43,6 +43,19 @@ Ses commandes qui agissent refusent de tourner hors de Windows et dans un dépô
 `serveur/certificat.py` entre dans les pièces indispensables de `maj.py`, sous une garde dérivée
 des imports par l'AST.
 
+**C7-T7 — trois tests de C5-T2 rendus déterministes sous Windows.** Ajoutée en fin de session,
+après la clôture, dans la limite d'usage fixée. Chaque course est reproduite à coup sûr avant
+d'être corrigée (`docs/audits/C7-T7-mises-en-echec.md`) :
+
+- le battement est écrit par `os.replace` ;
+- le dépôt figé reste muet au seul instant où le serveur juge ;
+- le faux serveur TLS attend que le client ferme. Sous Python 3.13 Windows, le ClientHello fait
+  1 498 octets, au-delà du `recv(1024)`, et la remise à zéro devançait les données.
+
+Le niveau est Allégé, et la revue a été faite dans la foulée (`docs/revues/C7-T7.md`, À LIVRER,
+trois mineurs laissés). `serveur/` n'est pas touché. Les trente exécutions de C7-T6 redeviennent
+jugeables à partir de la CI de `main` 49350050158.
+
 ## Décisions prises
 
 | Décision | Raison | Conséquence |
@@ -55,7 +68,7 @@ des imports par l'AST.
 
 ## État des tests
 
-**1 587 → 1 781 tests Python.** `tests.test_reemission` a été rejoué sur le Mac en normal et sous
+**1 587 → 1 781 tests Python, puis 1 785 avec C7-T7.** `tests.test_reemission` a été rejoué sur le Mac en normal et sous
 `-O` : 114 OK. La CI de la branche est verte sur `3ab1cfa` (run 49107072208), sur les cinq
 combinaisons, `lint` et `scripts-windows`, après relance du seul job Windows 3.13 tombé sur un
 intermittent. La CI de `main` sur `8dd02f1` est le run 49330401710.
@@ -79,14 +92,12 @@ intermittent. La CI de `main` sur `8dd02f1` est le run 49330401710.
   - La réouverture éventuelle de R2.
 - **Essais sur VM Windows.** Critère 8.11 de C3-T3b et fiche C3-T3a, avant tout envoi du paquet
   au prospect.
-- **Trois intermittents de C5-T2 sous Windows.** Battement relu vide, `DepotFige`, faux serveur
-  TLS. Ils sont consignés dans `docs/ROADMAP.md` avec une tâche à cadrer, et ils empêchent de
-  juger le critère « trente exécutions » de C7-T6.
+- **Les trente exécutions de C7-T6** sont à compter à partir de la fusion de C7-T7, qui a levé
+  les trois intermittents de C5-T2.
 
 ## Prochaine étape recommandée
 
-Trancher D1, D2 et D6 du contrat `docs/contrats/C3-T3.md`, puis `/lancer-tache C3-T3d`. En
-attendant, la tâche C7 qui rend déterministes les trois intermittents ne dépend d'aucune décision.
+Trancher D1, D2 et D6 du contrat `docs/contrats/C3-T3.md`, puis `/lancer-tache C3-T3d`.
 
 ## À savoir pour la prochaine session
 
