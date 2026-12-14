@@ -853,23 +853,80 @@ class DepotFige(BacAInactiviteCourte):
     d'arrêt AVANT l'expiration, y compris sur un exécuteur aux disques lents. Si cet
     essai échoue un jour, le capturer : ne jamais le relancer à l'aveugle."""
 
-    def test_un_depot_fige_ne_bloque_pas_les_mises_a_jour(self):
-        connexion = self.ouvrir_depot(PDF + b"x" * 1000, b"Bilan_fige.pdf")
-        connexion.send(PDF[:20])
-        silence_depuis = time.monotonic()
-        # Il se tait. Tant que le serveur le tient pour « en cours », il refuse.
-        code, _ = self.appliquer(self.trio("1.2.0"))
-        refus_apres = time.monotonic() - silence_depuis
+    # Ce que la classe affirme : un dépôt muet depuis MOINS que le délai
+    # d'inactivité compte « en cours », puis cesse de compter une fois ce délai
+    # écoulé. Elle ne doit rien affirmer de la vitesse du disque de l'exécuteur :
+    # avant C7-T7, le silence se comptait depuis l'ouverture du dépôt, et trio,
+    # contrôle, extraction et sauvegarde (parfois plus de 8 s sous Windows) s'y
+    # ajoutaient. Le dépôt envoie donc un octet juste avant la demande d'arrêt, qui
+    # est l'instant où le serveur juge ; le corps reste incomplet, il se tait.
+
+    def ouvrir_depot_fige(self):
+        corps = PDF + b"x" * 1000
+        connexion = self.ouvrir_depot(corps, b"Bilan_fige.pdf")
+        connexion.send(corps[:20])
+        return connexion, corps
+
+    def appliquer_depot_reveille(self, archive, connexion, corps, preparation_lente=0):
+        """Le premier `appliquer`, pendant lequel le dépôt envoie un octet juste avant
+        la demande d'arrêt. Rend (code, sortie, silence_depuis), `silence_depuis`
+        étant l'instant de cet octet. `preparation_lente` (secondes) ralentit
+        l'extraction pour reproduire un disque lent ; le dépôt envoie alors un octet
+        par seconde pendant ce temps (il reste actif, c'est la préparation seule qui
+        est lente), faute de quoi sa connexion expirerait avant même la demande."""
+        suivant = [20]
+        silence = {}
+
+        def octet_de_plus():
+            connexion.send(corps[suivant[0]:suivant[0] + 1])
+            suivant[0] += 1
+            silence["depuis"] = time.monotonic()
+
+        extraire_reel = maj.extraire
+        demander_arret_reel = maj.demander_arret
+
+        def extraire_lentement(*arguments, **options):
+            fin = time.monotonic() + preparation_lente
+            while time.monotonic() < fin:
+                time.sleep(1.0)
+                octet_de_plus()
+            return extraire_reel(*arguments, **options)
+
+        def demander_apres_un_octet(*arguments, **options):
+            octet_de_plus()
+            return demander_arret_reel(*arguments, **options)
+
+        with unittest.mock.patch.object(maj, "demander_arret", demander_apres_un_octet):
+            with unittest.mock.patch.object(maj, "extraire", extraire_lentement):
+                code, sortie = self.appliquer(archive)
+        return code, sortie, silence["depuis"]
+
+    def verifier_depot_fige(self, preparation_lente):
+        archive = self.trio("1.2.0")
+        connexion, corps = self.ouvrir_depot_fige()
+        code, sortie, silence_depuis = self.appliquer_depot_reveille(
+            archive, connexion, corps, preparation_lente)
         self.assertEqual(
-            code, 3, "le premier appliquer a pris %.1f s pour une inactivité de %d s"
-            % (refus_apres, self.INACTIVITE_BAC))
+            code, 3, "premier appliquer : code %r, %.1f s après le dernier octet du dépôt "
+            "(inactivité de %d s) ; sortie : %r"
+            % (code, time.monotonic() - silence_depuis, self.INACTIVITE_BAC, sortie))
         self.assertIn("MAJ_REPORTEE code=ARRET_REFUSE", self.technique())
+        archive = self.trio("1.2.0")
         # Silence complet : plus de dix secondes sans un octet, soit deux de plus
         # que le délai du bac.
         time.sleep(max(0.0, silence_depuis + self.INACTIVITE_BAC + 2.5 - time.monotonic()))
-        code, sortie = self.appliquer(self.trio("1.2.0"))
+        code, sortie = self.appliquer(archive)
         self.assertEqual(code, 0, sortie)
         self.assertEqual(self.etat_json()["resultat"], "appliquee")
+
+    def test_un_depot_fige_ne_bloque_pas_les_mises_a_jour(self):
+        self.verifier_depot_fige(preparation_lente=0)
+
+    def test_un_depot_fige_refuse_meme_apres_une_preparation_lente(self):
+        # Une préparation plus longue que le délai d'inactivité (disque lent,
+        # antivirus) ne doit rien changer : ce qui compte est le silence du dépôt
+        # au moment où le serveur décide, non la durée du travail du client.
+        self.verifier_depot_fige(preparation_lente=self.INACTIVITE_BAC + 1)
 
     def test_un_depot_lent_mais_actif_aboutit(self):
         morceau = 600
