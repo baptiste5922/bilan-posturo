@@ -30,16 +30,40 @@ import maj  # noqa: E402
 import paquet_essai as pe  # noqa: E402
 import serveur  # noqa: E402
 
+# Le battement se remplace, il ne se réécrit pas : `open(..., "w")` tronque le
+# fichier avant d'y écrire, et un lecteur arrivé entre les deux lit `""` (C7-T7,
+# M1). Le crochet `pause` (secondes, 0 en usage normal) fige le script au point
+# exact où la fenêtre s'ouvrirait, pour qu'un test la reproduise à coup sûr.
 SCRIPT_BATTEMENT = '''
 import os, sys, time
 dossier = sys.argv[1]
-with open(os.path.join(dossier, "demarre.txt"), "w") as f:
-    f.write("ok")
+pause = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
+battement = os.path.join(dossier, "battement.txt")
+temporaire = os.path.join(dossier, "battement.tmp")
+signal = os.path.join(dossier, "en-ecriture.txt")
 n = 0
+demarre = False
 while True:
     n += 1
-    with open(os.path.join(dossier, "battement.txt"), "w") as f:
+    with open(temporaire, "w") as f:
         f.write(str(n))
+    if pause > 0 and n >= 2:
+        open(signal, "w").close()
+        time.sleep(pause)
+        os.remove(signal)
+    try:
+        os.replace(temporaire, battement)
+    except PermissionError:
+        # Python ouvre sans FILE_SHARE_DELETE : un lecteur qui tient battement.txt
+        # ouvert bloque le remplacement sous Windows. Le battement suivant réessaie.
+        time.sleep(0.05)
+        continue
+    if not demarre:
+        # Après le premier battement : un lecteur qui voit demarre.txt trouve
+        # battement.txt.
+        with open(os.path.join(dossier, "demarre.txt"), "w") as f:
+            f.write("ok")
+        demarre = True
     time.sleep(0.2)
 '''
 
@@ -117,7 +141,8 @@ class WindowsReel(unittest.TestCase):
               % second_demarrer, file=sys.stderr)
         self.assertIsInstance(code_second_run, int)
         with open(os.path.join(dossier, "battement.txt")) as f:
-            self.assertTrue(f.read().strip().isdigit(), "la tâche ne bat plus")
+            lu = f.read()
+        self.assertTrue(lu.strip().isdigit(), "la tâche ne bat plus : battement lu %r" % lu)
 
         self.assertTrue(pilote.arreter_de_force())
         time.sleep(1.5)
@@ -307,6 +332,56 @@ class WindowsReel(unittest.TestCase):
     def test_paquet_essai_est_importable_sous_windows(self):
         # Le bout en bout fabrique ses paquets sans sh ni zip : il tourne ici aussi.
         self.assertTrue(callable(pe.fabriquer_trio))
+
+
+class BattementAtomique(unittest.TestCase):
+    """Le script de battement ne laisse jamais voir un fichier vide (C7-T7, M1).
+
+    Portable : un simple sous-processus, sans tâche planifiée. Le test du pilote
+    ci-dessus ne tourne que sous Windows ; la course, elle, est de tous les
+    systèmes."""
+
+    PAUSE = 1.5
+
+    def test_le_battement_n_est_jamais_relu_vide(self):
+        dossier = tempfile.mkdtemp(prefix="bilan-battement-")
+        self.addCleanup(shutil.rmtree, dossier, True)
+        script = os.path.join(dossier, "battement.py")
+        with open(script, "w") as f:
+            f.write(SCRIPT_BATTEMENT)
+        processus = subprocess.Popen([sys.executable, script, dossier, str(self.PAUSE)],
+                                     stdin=subprocess.DEVNULL)
+        self.addCleanup(processus.wait)
+        self.addCleanup(processus.kill)
+        # Le script se fige au point exact de l'ancienne fenêtre (entre le fichier
+        # temporaire écrit et le remplacement) et le signale.
+        signal = os.path.join(dossier, "en-ecriture.txt")
+        limite = time.monotonic() + 15
+        while not os.path.exists(signal) and time.monotonic() < limite:
+            time.sleep(0.02)
+        self.assertTrue(os.path.exists(signal), "le script n'a jamais atteint la pause")
+        with open(os.path.join(dossier, "battement.txt")) as f:
+            lu = f.read()
+        self.assertTrue(lu.strip().isdigit(), "battement lu pendant l'écriture : %r" % lu)
+
+    def test_demarre_n_apparait_qu_apres_le_premier_battement(self):
+        dossier = tempfile.mkdtemp(prefix="bilan-battement-")
+        self.addCleanup(shutil.rmtree, dossier, True)
+        script = os.path.join(dossier, "battement.py")
+        with open(script, "w") as f:
+            f.write(SCRIPT_BATTEMENT)
+        processus = subprocess.Popen([sys.executable, script, dossier],
+                                     stdin=subprocess.DEVNULL)
+        self.addCleanup(processus.wait)
+        self.addCleanup(processus.kill)
+        marque = os.path.join(dossier, "demarre.txt")
+        limite = time.monotonic() + 15
+        while not os.path.exists(marque) and time.monotonic() < limite:
+            time.sleep(0.005)
+        self.assertTrue(os.path.exists(marque), "le script n'a jamais démarré")
+        with open(os.path.join(dossier, "battement.txt")) as f:
+            lu = f.read()
+        self.assertTrue(lu.strip().isdigit(), "battement lu à l'apparition de demarre : %r" % lu)
 
 
 if __name__ == "__main__":
