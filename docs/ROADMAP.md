@@ -2026,6 +2026,16 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   ni ces tests n'étaient touchés. Le second a été relancé par l'implémenteur,
   contre la règle : journal non gardé. Deux intermittents de C5-T2 sous Windows,
   à corriger avant de juger le critère « trente exécutions » de C7-T6.
+  **Revu les 12 et 13 décembre 2026** : un troisième, sur la CI de `main` 49098241074
+  (Windows 3.13) : `test_maj_reseau.Tls.test_un_serveur_qui_ne_parle_pas_tls` a
+  rendu `RESEAU_INJOIGNABLE` au lieu de `TLS_INVALIDE` — le faux serveur ferme
+  juste après sa réponse, et la fermeture peut devancer la lecture du client. Puis
+  le battement vide, de nouveau, sur la CI 49107072208 de C3-T3c, et le 14 décembre sur
+  la CI de `main` 49330401710 (Windows 3.9). Journaux gardés
+  hors dépôt, seul le job relancé. **Tâche à cadrer** (C7, niveau Allégé) : rendre
+  ces trois tests de C5-T2 déterministes sous Windows — battement écrit par
+  `os.replace`, fenêtre de `DepotFige` lue sur l'horloge du serveur, faux serveur
+  TLS qui attend la fermeture du client.
 
 ---
 
