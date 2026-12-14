@@ -2036,6 +2036,8 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   ces trois tests de C5-T2 déterministes sous Windows — battement écrit par
   `os.replace`, fenêtre de `DepotFige` lue sur l'horloge du serveur, faux serveur
   TLS qui attend la fermeture du client. Ouverte ci-dessous : C7-T7.
+  **Traités par C7-T7 (14 décembre 2026)** : les trois causes sont démontrées et
+  supprimées, `docs/audits/C7-T7-mises-en-echec.md`.
 
 ### C7-T7 — Rendre déterministes trois tests de C5-T2 sous Windows
 
@@ -2053,6 +2055,21 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   reproduit l'intermittent à coup sûr (délai injecté), puis tuée par la correction ;
   aucune tolérance élargie sans mesure ; CI verte ; les trente exécutions de C7-T6
   redeviennent jugeables.
+- **Contrat :** `docs/contrats/C7-T7.md`. **Mises en échec :**
+  `docs/audits/C7-T7-mises-en-echec.md`.
+- **Fait le 14 décembre 2026** sur la branche `c7-t7-tests-deterministes` (tests seuls,
+  `git diff main -- serveur/` vide). CI : RUN_A_REMPLIR.
+  - [x] Battement : écrit par `os.replace`, première écriture avant `demarre.txt` ;
+        reproduit à coup sûr (cinq sur cinq) par une pause injectée, test portable
+        `BattementAtomique`.
+  - [x] `DepotFige` : le dépôt envoie un octet juste avant la demande d'arrêt ; test à
+        préparation ralentie. Écart au contrat : octet par seconde pendant l'extraction
+        ralentie (sinon la connexion expire avant la demande), consigné.
+  - [x] Faux serveur TLS : attend la fermeture du client. Cause établie par sonde de CI :
+        ClientHello de 1 498 octets sous Python 3.13 Windows, au-delà du `recv(1024)`.
+        Test permanent du RST sans donnée.
+  - [x] Aucune tolérance élargie, aucune borne de temps modifiée.
+  - [ ] Les trente exécutions de C7-T6 reprennent après la fusion.
 
 ---
 
