@@ -2058,7 +2058,7 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 - **Contrat :** `docs/contrats/C7-T7.md`. **Mises en échec :**
   `docs/audits/C7-T7-mises-en-echec.md`.
 - **Fait le 14 décembre 2026** sur la branche `c7-t7-tests-deterministes` (tests seuls,
-  `git diff main -- serveur/` vide). CI : RUN_A_REMPLIR.
+  `git diff main -- serveur/` vide). CI verte, sept jobs, run 49343733512 (commit `893736c`).
   - [x] Battement : écrit par `os.replace`, première écriture avant `demarre.txt` ;
         reproduit à coup sûr (cinq sur cinq) par une pause injectée, test portable
         `BattementAtomique`.
