@@ -19,6 +19,7 @@ import io
 import os
 import socket
 import ssl
+import struct
 import sys
 import tempfile
 import threading
@@ -201,9 +202,9 @@ class Tls(Hebergement):
         self.heb.routes["/essai/stable.zip"] = faux.corps(b"x")
         self.assertEqual(self.telecharger(), 1)
 
-    def test_un_serveur_qui_ne_parle_pas_tls(self):
-        # Un hébergeur mal configuré (http en clair sur le port) : TLS_INVALIDE, et
-        # jamais un repli en clair.
+    def serveur_en_clair(self, conduite):
+        """Un faux serveur qui ne parle pas TLS : `conduite(connexion)` règle ce qu'il
+        fait de chaque connexion. Rend le port. Lié à 127.0.0.1, port éphémère."""
         ecoute = socket.socket()
         ecoute.bind(("127.0.0.1", 0))
         ecoute.listen(1)
@@ -219,19 +220,51 @@ class Tls(Hebergement):
                 except OSError:
                     continue
                 with contextlib.suppress(OSError):
-                    connexion.settimeout(2)
-                    connexion.recv(1024)
-                    connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                    connexion.settimeout(5)
+                    conduite(connexion)
                 connexion.close()
 
         fil = threading.Thread(target=servir, daemon=True)
         fil.start()
         self.addCleanup(fil.join, 5)
         self.addCleanup(arret.set)
+        return port
+
+    def telecharger_en_clair(self, port):
         with self.assertRaises(maj.Refus) as contexte:
             maj._telecharger("https://127.0.0.1:%d/essai/stable.zip" % port,
                              self.destination, 1000, 10, contexte=self.contexte)
-        self.assertEqual(contexte.exception.code, "TLS_INVALIDE")
+        return contexte.exception
+
+    def test_un_serveur_qui_ne_parle_pas_tls(self):
+        # Un hébergeur mal configuré (http en clair sur le port) : TLS_INVALIDE, et
+        # jamais un repli en clair.
+        def conduite(connexion):
+            connexion.recv(1024)
+            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            # Il ne ferme qu'APRÈS le client (C7-T7, M3) : fermer tout de suite, avec
+            # des octets du client encore non lus, envoie une remise à zéro que
+            # Windows livre AVANT les données, et le client lit alors une erreur de
+            # connexion au lieu des octets « HTTP/ » que TLS refuse.
+            connexion.shutdown(socket.SHUT_WR)
+            while connexion.recv(1024):
+                pass
+
+        exception = self.telecharger_en_clair(self.serveur_en_clair(conduite))
+        self.assertEqual(exception.code, "TLS_INVALIDE", exception.detail)
+        self.assertFalse(os.path.lexists(self.destination))
+
+    def test_une_remise_a_zero_pendant_la_poignee_de_main(self):
+        # Un serveur qui coupe net (RST) sans rien dire n'est pas « un serveur qui
+        # ne parle pas TLS » : c'est un hôte injoignable. Ce test fixe ce classement,
+        # et explique pourquoi le faux serveur ci-dessus attend la fermeture du
+        # client : une remise à zéro qui devance les données donne ce résultat-ci.
+        def conduite(connexion):
+            connexion.recv(1024)
+            connexion.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+        exception = self.telecharger_en_clair(self.serveur_en_clair(conduite))
+        self.assertEqual(exception.code, "RESEAU_INJOIGNABLE", exception.detail)
         self.assertFalse(os.path.lexists(self.destination))
 
     def test_aucune_adresse_en_clair_n_est_acceptee(self):
@@ -242,6 +275,62 @@ class Tls(Hebergement):
                     maj._telecharger(adresse, self.destination, 100, 5, contexte=self.contexte)
                 self.assertEqual(contexte.exception.code, "ADRESSE_INVALIDE")
         self.assertEqual(self.heb.requetes, [])
+
+
+# SONDE_C7T7 : jetable, retirée avant la fusion (C7-T7, étape 6).
+@unittest.skipIf(cryptography_absente(), SANS_CRYPTOGRAPHY)
+class SondeC7T7(Tls):
+
+    def essais(self, nom, conduite, nombre=50):
+        compte = {}
+        for _ in range(nombre):
+            if os.path.lexists(self.destination):
+                os.remove(self.destination)
+            exception = self.telecharger_en_clair(self.serveur_en_clair(conduite))
+            cle = "%s/%s" % (exception.code, exception.detail.split(" : ", 1)[-1][:60])
+            compte[cle] = compte.get(cle, 0) + 1
+        print("SONDE_C7T7 %s os=%s python=%s openssl=%s : %r" % (
+            nom, os.name, sys.version.split()[0], ssl.OPENSSL_VERSION, compte), file=sys.stderr)
+
+    def test_sonde(self):
+        tailles = []
+
+        def taille(connexion):
+            premier = connexion.recv(1024)
+            en_tete = premier
+            while len(en_tete) < 5:
+                en_tete += connexion.recv(1024)
+            total = 5 + int.from_bytes(en_tete[3:5], "big")
+            tailles.append((len(premier), total))
+
+        self.telecharger_en_clair(self.serveur_en_clair(taille))
+        print("SONDE_C7T7 ClientHello (premier recv, total enregistrement) : %r" % tailles,
+              file=sys.stderr)
+
+        def donnees_puis_rst(connexion):
+            connexion.recv(1024)
+            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            connexion.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+        def rst_sans_donnees(connexion):
+            connexion.recv(1024)
+            connexion.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+        def donnees_puis_fermeture_attendue(connexion):
+            connexion.recv(1024)
+            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            connexion.shutdown(socket.SHUT_WR)
+            while connexion.recv(1024):
+                pass
+
+        def donnees_puis_close_sans_linger(connexion):
+            connexion.recv(1024)
+            connexion.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+
+        self.essais("donnees_puis_rst (mutation M3)", donnees_puis_rst)
+        self.essais("rst_sans_donnees", rst_sans_donnees)
+        self.essais("donnees_puis_close (ancien faux serveur)", donnees_puis_close_sans_linger)
+        self.essais("donnees_puis_fermeture_attendue (corrige)", donnees_puis_fermeture_attendue)
 
 
 # ==============================================================================
