@@ -2035,7 +2035,24 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   hors dépôt, seul le job relancé. **Tâche à cadrer** (C7, niveau Allégé) : rendre
   ces trois tests de C5-T2 déterministes sous Windows — battement écrit par
   `os.replace`, fenêtre de `DepotFige` lue sur l'horloge du serveur, faux serveur
-  TLS qui attend la fermeture du client.
+  TLS qui attend la fermeture du client. Ouverte ci-dessous : C7-T7.
+
+### C7-T7 — Rendre déterministes trois tests de C5-T2 sous Windows
+
+> **Ouverte le 14 décembre 2026**, depuis les intermittents consignés ci-dessus
+> (quatre relevés du 9 au 14 décembre, toujours sous Windows, jamais sur le code touché).
+
+- **Effort :** S
+- **Process :** Allégé — tests seuls ; `maj.py` n'est touché que si la cause y est.
+- **Dépendances :** aucune.
+- **Périmètre :** `test_maj_windows.WindowsReel.test_pilote_de_tache_planifiee_sur_une_tache_jetable`
+  (battement relu vide), `test_maj_bout_en_bout.DepotFige` (fenêtre de 8 s dépassée),
+  `test_maj_reseau.Tls.test_un_serveur_qui_ne_parle_pas_tls` (`RESEAU_INJOIGNABLE` au lieu
+  de `TLS_INVALIDE`).
+- **Critères d'acceptation :** chaque cause est démontrée par une mise en échec qui
+  reproduit l'intermittent à coup sûr (délai injecté), puis tuée par la correction ;
+  aucune tolérance élargie sans mesure ; CI verte ; les trente exécutions de C7-T6
+  redeviennent jugeables.
 
 ---
 
