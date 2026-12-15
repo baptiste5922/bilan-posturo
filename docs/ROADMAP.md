@@ -139,6 +139,21 @@ conditionne la valeur de tout le reste.
 
 ### C0-T2 — Contrat de sous-traitance et registre
 
+> **État : modèles rédigés le 15 décembre 2026**, dans `docs/juridique/`, ignoré par
+> Git (le dépôt est public : le dossier ne vit que sur le poste de l'éditeur, à
+> sauvegarder hors du dépôt). Points 1 à 4 écrits : contrat art. 28 (aucun
+> sous-traitant ultérieur par défaut, Tailscale étant sorti de la V2 ; seul candidat,
+> l'outil de séance d'assistance s'il fait transiter l'écran), registre art. 30.2 avec
+> journal des interventions, notice et phrase du prestataire de maintenance, CGV
+> (révision annuelle de C9-T3, grâce puis export refusé de C8-T1). Les reprises
+> demandées par C4-T2 (« six mois de 30 jours, moins un jour, serveur en marche »,
+> barrière au rang 1) et par C5-T2 (« seul flux sortant : du code public ») y sont.
+> **Durée des journaux : un nombre**, écrit à l'identique au contrat (art. 8) et aux
+> CGV (art. 7.2), égal à `CONSERVATION_MOIS_DEFAUT` : `tests/test_juridique.py`, mis
+> en échec par quatre mutations, sous `-O`. **Reste le point 5** : la relecture par
+> un conseil, questions prêtes dans `docs/juridique/05-questions-au-conseil.md` ; la
+> tâche se coche après.
+
 - **Effort :** M (dont une grande part hors code)
 - **Process :** Direct — hors code ; la relecture par un conseil tient lieu de revue.
 - **Dépendances :** C0-T1
@@ -2238,6 +2253,9 @@ détermine le prix du setup **et** le plafond de croissance.
 > l'abonnement ; une modification urgente hors révision se facture à part.
 > Déjà annoncée au client dans `docs/feuille-de-route-client.md`. Il reste à
 > l'écrire dans les CGV, qui naîtront avec C0-T2.
+> **Écrite le 15 décembre 2026** à l'article 2.5 du modèle de CGV
+> (`docs/juridique/04-conditions-generales.md`, hors dépôt) ; se coche avec la
+> relecture de C0-T2.
 
 - **Effort :** S
 - **Process :** Direct — décision commerciale, écrite dans les CGV.

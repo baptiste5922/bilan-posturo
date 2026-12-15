@@ -90,3 +90,8 @@ mise-a-jour/
 # installer-demarrage.ps1 à la racine du cabinet. Elle décrit l'état du disque
 # d'un client : jamais dans le dépôt. La CI la refuse aussi.
 derogation-chiffrement.txt
+
+# Modèles juridiques (C0-T2) : contrat de sous-traitance, registre de l'éditeur
+# (il nomme les clients), notice, CGV. La feuille de route les veut hors du dépôt
+# public ; tests/test_juridique.py vérifie que ce dossier reste ignoré.
+docs/juridique/
