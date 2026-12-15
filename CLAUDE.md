@@ -5,7 +5,7 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 14 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
+**Dernière mise à jour :** 15 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
 **Jalon en cours :** V2 — 40 tâches livrées, C1-T5 et C9-T2 fusionnées en attente de leur
 mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
@@ -44,7 +44,7 @@ mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 785 tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | 1 788 tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -87,7 +87,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 
 | Chantier | Intitulé | État |
 |---|---|---|
-| C0 | Cadre juridique et licence | T1 **livré** ; T2 (contrat RGPD, modèles génériques) à faire |
+| C0 | Cadre juridique et licence | T1 **livré** ; **T2 rédigée** (modèles dans `docs/juridique/`, ignoré par Git), relecture d'un conseil à faire |
 | C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b, **T7 (un seul espace d'`id`) livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
 | C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b (SYSTEM), T3c (R1-R5) livrés** (VM Windows à faire) ; T3d-e après D1, D2, D6 ; T3f, T4 |
@@ -139,8 +139,8 @@ une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
 D'ici là rien ne part au cabinet ; un correctif d'urgence part de
 `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 785 Python (sautés sur le Mac : bacs Windows) et 19 suites Node, tous verts
-au 13 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
+**Tests :** 1 788 Python (sautés sur le Mac : bacs Windows) et 19 suites Node, tous verts
+au 15 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
@@ -154,7 +154,7 @@ rapide (B-5 variante 4). Fiches A et B (`docs/essais/C5-T2-windows.md`) : VM.
 C9-T2 (`docs/essais/C9-T2-fabrication.md`) et, sur VM, un `adresse=changee` passager
 au démarrage du PC (C3-T2a). Avant le premier client hors pilote, trancher D-O1
 (son schéma) et D-O2 (sa palette) ; la collision d'`id` est fermée (C1-T7).
-**Et des gestes** : générer la clé (`docs/cle-publication.md`), choisir l'hébergeur, trancher D9 avant C5-T3.
+**Et des gestes** : faire relire `docs/juridique/` par un conseil (questions prêtes, coche C0-T2 et C9-T3) et le sauvegarder hors dépôt ; générer la clé (`docs/cle-publication.md`), choisir l'hébergeur, trancher D9 avant C5-T3.
 
 **Une grille n'entre dans un schéma client** qu'aux trois conditions de
 `docs/schema-formulaire.md`, dont un export d'essai **sur sa tablette** : refusé
@@ -169,6 +169,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-15 — Les modèles juridiques, hors du dépôt public](docs/resumes/2026-12-15-modeles-juridiques.md) :
+  C0-T2 rédigée (contrat art. 28, registre, notice, CGV) ; durée des journaux gardée par test.
 - [2026-12-14 — Ce que SYSTEM exécute, et les réserves du certificat levées](docs/resumes/2026-12-14-systeme-et-reserves-du-certificat.md) :
   C3-T3 découpée (D1-D6 à trancher) ; C3-T3b, C3-T3c, C7-T7 (intermittents C5-T2) livrées.
 - [2026-12-09 — Un seul espace d'`id`, un disque chiffré, un test PowerShell qui parle](docs/resumes/2026-12-09-ids-chiffrement-powershell.md) :
@@ -177,8 +179,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C8-T1 cadrée, C8-T1a livrée et fusionnée ; audit CONFORME au réaudit ; revue À LIVRER.
 - [2026-12-05 — Le certificat se réémet seul, sans coupure](docs/resumes/2026-12-05-reemission-du-certificat.md) :
   C3-T2b livrée, donc C3-T2 ; audit CONFORME au réaudit ; R1-R5 versés.
-- [2026-12-04 — Le certificat se surveille, et un changement d'adresse se voit](docs/resumes/2026-12-04-veille-du-certificat.md) :
-  C3-T2 découpée, D1-D3 tranchées ; C3-T2a livrée ; audit CONFORME ; C3-T2b à cadrer.
 
 ## Comment on travaille ici
 
