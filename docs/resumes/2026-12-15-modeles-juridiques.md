@@ -94,3 +94,20 @@ Côté code, rien n'est débloqué sans une décision : trancher **D1, D2, D6**,
   L'audit de C4-T2 précisait la réserve des barrières.
 - Avec moins de 10 points de marge hebdomadaire, une tâche Complet (trois
   agents) ne tient pas : choisir une tâche Direct.
+
+## Complément — le déploiement du pilote, décidé en fin de session
+
+Baptiste veut livrer le cabinet pilote **dans une semaine et demie, à distance**.
+L'état des lieux a montré que l'installateur en un geste (C3-T3d/e, D1, D2, D6) ne
+bloque pas ce déploiement : le pilote n'est pas un poste nu, c'est une **mise à
+niveau** de `d43350a`. Sept décisions, prises sur recommandation, sont consignées
+dans C1-T4b (`docs/ROADMAP.md`, D-P1 à D-P7) et dans `docs/production/cabinet-01.md`.
+En bref : Assistance rapide de Windows ; Python réinstallé pour tous les utilisateurs ;
+BitLocker vérifié ou dérogation ; retour arrière de la tablette par consigne ; mises à
+jour automatiques désactivées ; favori posé par la praticienne au téléphone ; un jour
+sans consultation le lendemain.
+
+**Prochaine étape, qui remplace celle d'au-dessus :** écrire la fiche de mise à niveau
+à distance (`d43350a` → `main`), puis la répéter sur une VM Windows portant la
+version d'août. La fiche n'a pas été écrite ce jour : plafond hebdomadaire à 85 %,
+et une procédure de production ne s'écrit pas au ras du seuil.

@@ -68,10 +68,16 @@ des bilans) ne sont jamais dans le paquet et ne se remplacent pas.
 
 ## La prochaine livraison
 
-Elle franchira d'un coup tout ce qui sépare `d43350a` de `main`. Elle ne se
-fait **qu'en présence de l'appareil**, pas avant janvier 2027 environ :
-favori de secours posé et ouvert sur la tablette, puis une semaine de bilans
-réels (C1-T4b, `docs/ROADMAP.md`). Points à préparer d'ici là :
+Elle franchira d'un coup tout ce qui sépare `d43350a` de `main`. **Décidé le
+15 décembre 2026 : à distance, vers le 26 décembre**, par Assistance rapide,
+comme une mise à niveau guidée (décisions D-P1 à D-P7 de C1-T4b,
+`docs/ROADMAP.md`) : favori de secours posé et ouvert par la praticienne avant
+la bascule, puis une semaine de bilans réels. Points à préparer d'ici là :
+- Python réinstallé « pour tous les utilisateurs » (la tâche SYSTEM est créée
+  pour la première fois : `d43350a` n'en a pas) ;
+- l'édition de Windows et BitLocker, ou la dérogation écrite ;
+- la consigne de retour arrière de la tablette : écouler la file, puis choisir
+  de nouveau le dossier d'enregistrement ;
 - le bloc `cabinet` de `config.json` (sans lui, l'export est **refusé**) ;
 - l'installation du démarrage automatique (`installer-demarrage.ps1 -Verifier`) ;
 - l'annonce à la praticienne de la purge des journaux à six mois ;

@@ -135,9 +135,9 @@ contre celle-ci et listé ce que la praticienne verra changer
 (`docs/references-visuelles/CONSTAT-2026-11-06-C1-T4a.md`).
 
 **Livrer au cabinet, c'est C1-T4b** : poser le favori de secours, l'ouvrir, puis
-une semaine de bilans réels. Il faut l'appareil, **pas avant janvier 2027**.
-D'ici là rien ne part au cabinet ; un correctif d'urgence part de
-`maintenance-cabinet-01`, jamais de `main`.
+une semaine de bilans réels. **Décidé le 15 décembre : à distance, vers le 26 décembre**,
+en mise à niveau guidée (D-P1 à D-P7, `docs/ROADMAP.md`) ; fiche et répétition sur VM d'abord.
+D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
 **Tests :** 1 788 Python (sautés sur le Mac : bacs Windows) et 19 suites Node, tous verts
 au 15 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé

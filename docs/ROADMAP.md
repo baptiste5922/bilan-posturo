@@ -463,6 +463,28 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 >   comme seconde référence de brouillon ; elle ne remplace pas celle-ci, et
 >   **G4 ne doit pas être assoupli**.
 >
+> **Décisions du 15 décembre 2026 (Baptiste) : C1-T4b se fait à distance, vers le
+> 26 décembre**, comme une **mise à niveau** du poste d'août et non comme une
+> installation sur poste nu : C3-T3d/e (D1, D2, D6) ne la bloquent pas.
+> - **D-P1 Assistance :** séance par *Assistance rapide* de Windows, ouverte par la
+>   praticienne ; outil à nommer à l'annexe 2 du contrat de C0-T2.
+> - **D-P2 Python :** réinstallé « pour tous les utilisateurs » pendant la séance
+>   (voie (i) de D2, pour le pilote seul) ; la tâche SYSTEM, absente de `d43350a`,
+>   est créée pour la première fois et C3-T3b refuse un Python de profil.
+> - **D-P3 BitLocker :** vérifier l'édition de Windows ; Famille → dérogation écrite
+>   (`-DerogationChiffrement`) ou passage à Pro, au choix de la praticienne.
+> - **D-P4 Retour arrière de la tablette :** consigne, pas de code — écouler la file
+>   avant de revenir à `d43350a`, puis choisir de nouveau le dossier d'enregistrement.
+> - **D-P5 Mises à jour automatiques :** laissées désactivées (D-M3 inchangée) ; le
+>   paquet se pose à la main ; ni clé, ni hébergeur, ni D9 requis.
+> - **D-P6 Favori de secours :** posé et ouvert par la praticienne, guidée au
+>   téléphone, **avant** la bascule.
+> - **D-P7 Date :** un jour sans consultation le lendemain ; annoncer la purge des
+>   journaux à six mois. La semaine de bilans réels suit.
+> **Reste à faire avant :** la fiche de mise à niveau à distance (`d43350a` → `main`,
+> vérifications, retour arrière), puis sa répétition sur une VM Windows portant la
+> version d'août, pilotée depuis le Mac par l'outil retenu.
+>
 > C1-T5 et C9-T2 ne dépendent plus que de C1-T4a. **Rien ne part au cabinet
 > avant C1-T4b.** Le texte d'origine est conservé ci-dessous.
 
