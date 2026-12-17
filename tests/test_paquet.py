@@ -128,6 +128,13 @@ class FabricationDuPaquet(unittest.TestCase):
         self.assertTrue(any(n.endswith("/serveur/installation.py") for n in noms),
                         "serveur/installation.py manque dans le paquet : " + ", ".join(noms))
 
+    def test_le_generateur_d_autorite_part_dans_le_paquet(self):
+        # C3-T3d1 : le poste nu (C3-T3d2) le fait lancer par installation.py, et la mise à jour
+        # l'exige parmi ses pièces indispensables.
+        noms = self._noms_dans_le_paquet()
+        self.assertTrue(any(n.endswith("/serveur/generer_autorite.py") for n in noms),
+                        "serveur/generer_autorite.py manque dans le paquet : " + ", ".join(noms))
+
     def test_le_script_ne_signe_pas_et_n_exige_aucune_cle(self):
         # D11 : la CI fabrique l'archive sans détenir la clé de publication, et
         # l'archive reste seule : manifeste et signature viennent après.
@@ -206,6 +213,9 @@ class ClientDuPaquet(unittest.TestCase):
 
     def test_module_d_installation_absent_efface_l_archive(self):
         self._piece_de_serveur_absente_efface_l_archive("installation.py")
+
+    def test_generateur_d_autorite_absent_efface_l_archive(self):
+        self._piece_de_serveur_absente_efface_l_archive("generer_autorite.py")
 
     def test_client_inexistant_refuse(self):
         resultat = self._lancer("cabinet-99")

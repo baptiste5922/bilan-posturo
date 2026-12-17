@@ -1232,8 +1232,13 @@ def defauts_du_lanceur_manuel(texte):
     """Les défauts de `demarrer-serveur.bat` : lancé en console administrateur, il ne
     prend jamais le Python du PATH (audit C3-T3b), seulement un chemin donné."""
     defauts = []
-    if "net session" not in texte:
-        defauts.append("l'élévation n'est pas détectée")
+    # C3-T3d1, F1 : l'élévation se juge sur le niveau d'intégrité du jeton, jamais par
+    # `net session`, qui exige le service Serveur (LanmanServer) : arrêté, il répondait
+    # « non élevé » à une console administrateur, et le Python du PATH repartait.
+    if "S-1-16-12288" not in texte or "S-1-16-16384" not in texte:
+        defauts.append("l'élévation n'est pas détectée sur le niveau d'intégrité du jeton")
+    if "net session" in texte:
+        defauts.append("l'élévation dépend encore du service Serveur (net session)")
     if 'if not "%~1"=="" set "PYTHON=%~1"' not in texte:
         defauts.append("le chemin du Python n'est pas pris en argument")
     if 'if not errorlevel 1 if "%~1"=="" (' not in texte or "exit /b 1" not in texte:
@@ -1406,7 +1411,9 @@ class DroitsDeLInstallateur(unittest.TestCase):
         bat = _lire_script(RACINE / "demarrer-serveur.bat").replace("\r\n", "\n")
         self.assertEqual(defauts_du_lanceur_manuel(bat), [])
         for nom, mutation in {
-            "plus de détection d'élévation": self.muter(bat, "net session", "net view"),
+            "niveau d'intégrité retiré": self.muter(bat, "S-1-16-12288", "S-1-16-8192"),
+            "net session rétabli": self.muter(
+                bat, "whoami /groups | findstr", "net session >nul 2>&1 & rem findstr"),
             "plus de refus sans argument": self.muter(
                 bat, 'if not errorlevel 1 if "%~1"=="" (', 'if not errorlevel 1 if "%~1"=="x" ('),
             "le PATH reprend la main": self.muter(
@@ -1985,6 +1992,44 @@ class LanceurManuelSousWindows(unittest.TestCase):
         self.assertEqual(code, 0, sortie)
         self.assertIn("FAUX-SERVEUR-LANCE", sortie)
 
+    def test_service_serveur_arrete_la_console_administrateur_est_encore_reconnue(self):
+        # C3-T3d1, F1. `net session` rend une erreur quand LanmanServer est arrêté : la console
+        # administrateur passait pour ordinaire et le Python du PATH repartait. Seul un lanceur
+        # jetable arrête un service ; le service est redémarré quoi qu'il arrive.
+        if os.environ.get(VARIABLE_LANCEUR_JETABLE) != "1":
+            if os.environ.get("GITHUB_ACTIONS"):
+                self.fail("%s devrait valoir 1 sur le lanceur CI : ce test ne se saute pas"
+                          % VARIABLE_LANCEUR_JETABLE)
+            self.skipTest("arrête le service Serveur : réservé à un lanceur jetable (définir %s=1)"
+                          % VARIABLE_LANCEUR_JETABLE)
+        powershell = shutil.which("powershell") or shutil.which("powershell.exe")
+        self.assertIsNotNone(powershell, "powershell.exe est introuvable")
+        self.addCleanup(subprocess.run, [
+            powershell, "-NoProfile", "-Command",
+            "Start-Service LanmanServer -ErrorAction SilentlyContinue"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=120)
+        arret = subprocess.run(
+            [powershell, "-NoProfile", "-Command",
+             "Stop-Service LanmanServer -Force -ErrorAction Stop; "
+             "(Get-Service LanmanServer).Status"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120)
+        sortie_arret = arret.stdout.decode("cp850", "replace")
+        self.assertEqual(arret.returncode, 0, sortie_arret)
+        self.assertIn("Stopped", sortie_arret)
+        # Le témoin : l'ancienne détection est bien aveugle dans cet état (sinon le test ne
+        # prouverait rien) ; la nouvelle ne l'est pas.
+        ancienne = subprocess.run(
+            [serveur.chemin_systeme32("cmd.exe"), "/c", "net session >nul 2>&1"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertNotEqual(ancienne.returncode, 0, "net session répond encore : le service Serveur "
+                            "n'est pas arrêté, le test ne prouverait rien")
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("Console administrateur", sortie)
+        self.assertNotIn("FAUX-SERVEUR-LANCE", sortie)
+
 
 # ---------------------------------------------------------------------------
 # C3-T3b : l'installation réelle, tâches SYSTEM comprises.
@@ -2264,6 +2309,27 @@ class InstallationSousWindows(unittest.TestCase):
                 self.assertIn("dossierquedescomptesordinairespeuventmodifier", _normaliser(sortie),
                               sortie)
         self.assertEqual(self.etat_du_poste(), (set(), False))
+
+    def test_une_jonction_dans_le_chemin_de_la_racine_est_refusee_meme_en_verifier(self):
+        # C3-T3d1, F2 : le bac est réel, à la racine du volume, avec des droits irréprochables ;
+        # seul le chemin par lequel on le lance passe par une jonction. Sans F2, les droits des
+        # parents jugés étaient ceux de la cible, et l'installation passait.
+        jonction = os.path.join(racine_du_volume(), "bilan-jonction-" + secrets.token_hex(4))
+        resultat = subprocess.run(
+            [serveur.chemin_systeme32("cmd.exe"), "/c", "mklink", "/J", jonction, self.dossier],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=60)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        # Retirée la première des nettoyages (ordre inverse) : rmtree ne doit pas la suivre.
+        self.addCleanup(lambda: os.path.isdir(jonction) and os.rmdir(jonction))
+        # Témoin : par son chemin réel, -Verifier accepte ce même bac.
+        code, sortie = self.installer("-Verifier")
+        self.assertEqual(code, 0, sortie)
+        commande = [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    os.path.join(jonction, "installer-demarrage.ps1"), "-Verifier",
+                    "-Python", self.python, "-DerogationChiffrement", "essai CI"]
+        code, sortie = lancer_powershell(commande, nom="jonction -Verifier")
+        self.exiger_un_refus_sans_trace(code, sortie, "unlienouunejonction")
 
     def test_des_secrets_crees_par_un_autre_compte_sont_acceptes(self):
         # M16 (audit, moyen) : `serveur.py --config` et `generer_autorite.py`, lancés sans

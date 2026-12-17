@@ -525,7 +525,7 @@ class PiecesIndispensablesDerivees(unittest.TestCase):
     def test_les_modules_importes_sont_des_pieces_indispensables(self):
         # C3-T3c : un paquet sans certificat.py serait appliqué, et la réémission
         # tomberait en `etape=module` sans que le cabinet le sache.
-        importes = fermeture_des_imports_locaux(["serveur", "maj"])
+        importes = fermeture_des_imports_locaux(["serveur", "maj", "installation"])
         # Ancrage : la fermeture voit un import de tête (licence) et l'import
         # paresseux (certificat), sans quoi la garde ne garderait rien.
         self.assertIn("licence", importes)
@@ -533,6 +533,31 @@ class PiecesIndispensablesDerivees(unittest.TestCase):
         for nom in sorted(importes):
             with self.subTest(module=nom):
                 self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
+
+    def test_les_pieces_citees_par_les_scripts_de_la_racine_sont_indispensables(self):
+        # C3-T3d1 : installer-demarrage.ps1 lance `serveur\\installation.py` pour juger les droits ;
+        # un paquet de mise à jour qui ne le porterait pas serait appliqué, et la prochaine
+        # installation échouerait au cabinet. Le motif est lu dans les scripts, jamais recopié.
+        motif = re.compile(r"serveur\\([A-Za-z0-9_]+)\.py")
+        cites = set()
+        for nom in sorted(os.listdir(PROJET)):
+            if nom.endswith((".ps1", ".bat")):
+                with open(os.path.join(PROJET, nom), encoding="utf-8-sig") as f:
+                    cites |= set(motif.findall(f.read()))
+        # Ancrage : le motif voit bien ce que les scripts lancent, sans quoi la garde ne
+        # garderait rien.
+        self.assertTrue({"serveur", "installation", "maj"} <= cites, cites)
+        for nom in sorted(cites):
+            with self.subTest(piece=nom):
+                self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
+
+    def test_les_pieces_de_l_installation_a_distance_sont_indispensables(self):
+        # generer_autorite.py ne sera cité que par la commande `certificat` d'installation.py
+        # (C3-T3d2), qui l'importe depuis son dossier ; le jour où cet import existe, la
+        # fermeture des imports le verra. D'ici là, cette ligne seule le garde.
+        for piece in ("serveur/installation.py", "serveur/generer_autorite.py"):
+            with self.subTest(piece=piece):
+                self.assertIn(piece, maj.PIECES_INDISPENSABLES)
 
     def test_la_fermeture_suit_les_imports_paresseux_et_transitifs(self):
         self.assertEqual(

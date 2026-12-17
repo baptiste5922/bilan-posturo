@@ -264,6 +264,7 @@ PIECES_INDISPENSABLES = (
     "serveur/serveur.py", "serveur/maj.py", "serveur/paquet_signe.py",
     "serveur/signature_ed25519.py", "serveur/cles_publication.json",
     "serveur/licence.py", "serveur/certificat.py",
+    "serveur/installation.py", "serveur/generer_autorite.py",
     "formulaire/version.json", "formulaire/index.html", "formulaire/index-v1.html")
 CHEMIN_CLES = "serveur/cles_publication.json"
 CHEMIN_SCHEMA = "formulaire/schema.json"

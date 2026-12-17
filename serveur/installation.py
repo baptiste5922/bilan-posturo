@@ -5,6 +5,7 @@ Contrôles et pose des droits de l'installateur du démarrage automatique (C3-T3
 Ce module n'est lancé que par `installer-demarrage.ps1`, jamais par le serveur :
 
     python serveur\\installation.py controler --python <pythonw.exe>
+    python serveur\\installation.py controler-poste --python <pythonw.exe>
     python serveur\\installation.py proteger-racine
     python serveur\\installation.py sonder-depot
     python serveur\\installation.py sonder-sante --port <N>
@@ -16,11 +17,14 @@ du praticien devient SYSTEM au redémarrage suivant, et peut détourner le
 formulaire que le serveur sert. Le module juge les droits (analyseur pur), les
 pose sur le dossier de l'application, puis les relit.
 
-Quatre commandes, quatre codes de sortie : 0 accepté, 1 refusé (un motif en
+Cinq commandes, trois codes de sortie : 0 accepté, 1 refusé (un motif en
 français, sur une ligne, jamais d'adresse IP), 2 usage.
 
 - `controler` : LECTURE SEULE. Droits du Python et de ses parents, dossier des
   bilans, lecteur, port.
+- `controler-poste` : LECTURE SEULE, sans `config.json` (C3-T3d1). Le Python et les
+  parents de la racine, liens compris : l'étape 2 de `preparer-poste.ps1`, sur un
+  poste où rien n'est encore configuré.
 - `proteger-racine` : EFFET. Pose les droits du dossier de l'application, relit.
 - `sonder-depot` : EFFET. Lancée par une tâche jetable, SOUS SYSTEM : seul
   SYSTEM sait ce que voit SYSTEM (un lecteur réseau de la session n'existe pas
@@ -61,7 +65,7 @@ import serveur  # noqa: E402
 RACINE = os.path.dirname(DOSSIER_SCRIPT)
 
 COMMANDES_A_EFFET = ("proteger-racine", "sonder-depot")
-COMMANDES_EN_LECTURE = ("controler", "sonder-sante")
+COMMANDES_EN_LECTURE = ("controler", "controler-poste", "sonder-sante")
 
 # Bornes. 16 Mio : un Python complet pèse ~1,4 Mio de droits (relevé en CI, C3-T3b,
 # étape 1) ; au-delà on ne sait plus ce qu'on lit, et on refuse.
@@ -619,6 +623,15 @@ def controler_parents_de_la_racine(racine, lire=None, proprietaire=None):
     racine du volume, ne permet à un compte ordinaire de le renommer ou de le reprendre :
     sinon un programme de sa session en poserait un autre à la place, que SYSTEM
     exécuterait au redémarrage (C3-T3b, audit : un paquet extrait sous Téléchargements)."""
+    # C3-T3d1, F2 : les droits ne se jugent que sur le chemin RÉEL. Un lien, une jonction ou un
+    # point de montage dans un ancêtre se retarget par un compte ordinaire et détourne ce que
+    # SYSTEM exécutera ; avant toute lecture de droits, qui jugeraient la cible et non le lien.
+    liens = liens_dans_le_chemin(os.path.abspath(racine))
+    if liens:
+        raise Refus(
+            "Le dossier de l'application passe par un lien ou une jonction (%s) : l'installer "
+            "par son chemin réel, à la racine d'un disque, par exemple C:\\BilanPosturo, puis "
+            "relancer l'installateur depuis là." % (os.path.basename(liens[0]) or liens[0]))
     defauts = defauts_des_parents(os.path.abspath(racine), False, lire, proprietaire)
     if defauts:
         raise Refus(
@@ -641,6 +654,16 @@ def controler(python, racine=RACINE):
     controler_lecteur(dossier_pdf)
     controler_port(config["port"], racine)
     return config
+
+
+def controler_poste(python, racine=RACINE):
+    """Le contrôle de `preparer-poste.ps1` (étape 2), sur un poste qui n'a encore ni
+    `config.json`, ni clés : le Python que SYSTEM exécutera, puis les parents de la racine
+    (liens compris, F2). Lecture seule. Lève Refus au premier échec."""
+    if not est_windows():
+        raise Refus("Ce contrôle ne s'exécute que sous Windows.")
+    controler_python(python)
+    controler_parents_de_la_racine(racine)
 
 
 def refuser_hors_cabinet(racine=RACINE):
@@ -867,6 +890,7 @@ def sonder_sante(port, racine=RACINE, delai=DELAI_SANTE, sonde=None,
 # --------------------------------------------------------------------------
 
 USAGE = ("usage : installation.py controler --python <pythonw.exe>\n"
+         "        installation.py controler-poste --python <pythonw.exe>\n"
          "        installation.py proteger-racine\n"
          "        installation.py sonder-depot\n"
          "        installation.py sonder-sante --port <N>")
@@ -884,12 +908,16 @@ def main(argv=None, racine=RACINE):
         return 2
     commande, reste = argv[0], argv[1:]
     try:
-        if commande == "controler":
+        if commande in ("controler", "controler-poste"):
             if len(reste) != 2 or reste[0] != "--python":
                 _ecrire(USAGE, sys.stderr)
                 return 2
-            controler(reste[1], racine)
-            _ecrire("Contrôles préalables : acceptés.", sys.stdout)
+            if commande == "controler":
+                controler(reste[1], racine)
+                _ecrire("Contrôles préalables : acceptés.", sys.stdout)
+            else:
+                controler_poste(reste[1], racine)
+                _ecrire("Contrôles du poste : acceptés.", sys.stdout)
         elif commande == "sonder-sante":
             if len(reste) != 2 or reste[0] != "--port" or not reste[1].isdigit():
                 _ecrire(USAGE, sys.stderr)
