@@ -41,12 +41,49 @@ jobs:
       - name: Install certificate tooling
         run: python -m pip install --upgrade pip cryptography
 
+      # Le Python embarqué épinglé (C3-T3d1) : rapatrié ET vérifié par le même outil que la
+      # fabrication du paquet, depuis outils/installateur/epingles.json (seule source de
+      # l'adresse et de l'empreinte). `PythonEmbarqueSousWindows` en a besoin ; sous GitHub
+      # Actions, son absence est un échec et non un saut.
+      - name: Fetch pinned embedded Python
+        if: runner.os == 'Windows'
+        run: python outils/installateur/fournitures.py rapatrier --vers "$env:RUNNER_TEMP\fournitures"
+
+      # TEMPORAIRE (C3-T3d1, étape 6) : relevé des droits d'un dossier créé sous C:\Program Files,
+      # avant et après `icacls /setowner /T /C` puis `icacls /reset /T /C`. Les SDDL lus ici sont
+      # recopiés en constantes dans tests/test_installation.py, puis ce pas est retiré.
+      - name: Survey rights under Program Files (temporary)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $parent = Join-Path $env:ProgramFiles "BilanPosturo"
+          $d = Join-Path $parent "essai"
+          New-Item -ItemType Directory -Path $parent | Out-Null
+          New-Item -ItemType Directory -Path $d | Out-Null
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\fournitures\python-3.14.11-embed-amd64.zip" -DestinationPath $d
+          function Releve($etiquette) {
+            foreach ($c in @($env:ProgramFiles, $parent, $d, "$d\python.exe", "$d\python314._pth", "$d\_ssl.pyd")) {
+              $f = Join-Path $env:RUNNER_TEMP "releve.txt"
+              if (Test-Path $f) { Remove-Item $f -Force }
+              icacls.exe $c /save $f | Out-Null
+              $sddl = (Get-Content -LiteralPath $f -Encoding Unicode) -join " ## "
+              Write-Host "RELEVE|$etiquette|$c|owner=$((Get-Acl -LiteralPath $c).Owner)|$sddl"
+            }
+          }
+          Releve "avant"
+          icacls.exe $d /setowner "*S-1-5-32-544" /T /C /Q | Out-Null
+          icacls.exe $d /reset /T /C /Q | Out-Null
+          Releve "apres"
+          Remove-Item -LiteralPath $parent -Recurse -Force
+
       # BILAN_CI_WINDOWS_JETABLE (C3-T3b) : seul un lanceur jetable peut recevoir de
       # vraies tâches SYSTEM et une règle de pare-feu. `windows-latest` l'est ; un poste
       # de développement ne l'a jamais, et la classe InstallationSousWindows s'y saute.
+      # BILAN_FOURNITURES (C3-T3d1) : le dossier rempli par le pas précédent.
       - name: Run tests
         env:
           BILAN_CI_WINDOWS_JETABLE: ${{ runner.os == 'Windows' && '1' || '' }}
+          BILAN_FOURNITURES: ${{ runner.os == 'Windows' && format('{0}\fournitures', runner.temp) || '' }}
         run: python -W error::ResourceWarning -m unittest discover -s tests -v
 
       # La file d'attente des dépôts vit dans le navigateur : les tests
@@ -135,7 +172,7 @@ jobs:
         run: python -m pip install --upgrade pip pyflakes
 
       - name: Check for unused imports and undefined names
-        run: python -m pyflakes serveur/ tests/ outils/atelier/ outils/signer-paquet.py
+        run: python -m pyflakes serveur/ tests/ outils/atelier/ outils/signer-paquet.py outils/installateur/
 
       - name: Check that no secret is committed
         run: |
