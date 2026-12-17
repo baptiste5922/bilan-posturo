@@ -930,7 +930,9 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   d'horloge de plus de trois ans) décrite dans les deux guides et figée par un test ;
 >   `serveur/certificat.py` ajouté à `PIECES_INDISPENSABLES`.
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
->   tablette, conditionnelle) : contrats à écrire. **À trancher avec C3-T3d/e (ou
+>   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
+>   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
+>   C3-T3d et C3-T3e ne sont plus bloquées. **À trancher avec C3-T3d/e (ou
 >   C5-T3) :** `serveur/installation.py` n'est pas dans `PIECES_INDISPENSABLES` ; ni
 >   `serveur.py` ni `maj.py` ne l'importent, donc la garde dérivée des imports (C3-T3c)
 >   ne le verra jamais. Un cabinet mis à jour garderait un `installation.py` ancien,
