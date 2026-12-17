@@ -929,6 +929,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   suivant), R5 (`charger_certificat` en une seule ouverture) levées ; R2 (recul
 >   d'horloge de plus de trois ans) décrite dans les deux guides et figée par un test ;
 >   `serveur/certificat.py` ajouté à `PIECES_INDISPENSABLES`.
+> - **C3-T3d1 — Reliquats et Python embarqué : implémentée sur la branche
+>   `c3-t3d1-reliquats-python-embarque`, en attente d'audit, de revue et de fusion**
+>   (contrat `docs/contrats/C3-T3d.md`, avancement `docs/essais/C3-T3d1-avancement.md`, mises
+>   en échec `docs/audits/C3-T3d1-mises-en-echec.md`). F1 et F2 de C3-T3b traitées ;
+>   `installation.py` et `generer_autorite.py` dans `PIECES_INDISPENSABLES` ; Python 3.14.11
+>   embarqué épinglé (`outils/installateur/epingles.json`) ; `preparer-poste.ps1` étapes 0 à 2 ;
+>   `serveur.py` insère son dossier dans `sys.path`. **Règle de calendrier : ne pas fusionner
+>   d1 entre la répétition sur VM de la mise à niveau du pilote et cette mise à niveau.**
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
 >   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
