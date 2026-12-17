@@ -26,8 +26,10 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -148,12 +150,23 @@ def telecharger(url, destination, schemas=SCHEMAS_ADMIS, ouvrir=None):
         raise OSError("schéma refusé")
     ouvrir = ouvrir or urllib.request.urlopen
     total = 0
-    with ouvrir(url, timeout=DELAI_TELECHARGEMENT) as reponse, open(destination, "wb") as sortie:
-        for bloc in iter(lambda: reponse.read(1024 * 1024), b""):
-            total += len(bloc)
-            if total > TAILLE_MAXIMALE:
-                raise OSError("fichier trop gros")
-            sortie.write(bloc)
+    try:
+        with ouvrir(url, timeout=DELAI_TELECHARGEMENT) as reponse, \
+                open(destination, "wb") as sortie:
+            for bloc in iter(lambda: reponse.read(1024 * 1024), b""):
+                total += len(bloc)
+                if total > TAILLE_MAXIMALE:
+                    raise OSError("fichier trop gros")
+                sortie.write(bloc)
+    except urllib.error.URLError as erreur:
+        if isinstance(erreur.reason, ssl.SSLCertVerificationError):
+            # La vérification reste ACTIVE : on dit seulement pourquoi elle échoue. Le Python
+            # de python.org pour macOS n'a aucune autorité de confiance tant que son
+            # « Install Certificates.command » n'a pas été lancé (relevé le 17 décembre 2026).
+            raise OSError("certificat TLS non vérifiable par ce Python : sous macOS, lancer "
+                          "« Install Certificates.command » (dossier Applications/Python 3.x) "
+                          "ou utiliser /usr/bin/python3")
+        raise
 
 
 def rapatrier(dossier, epingles, ecrire=print, schemas=SCHEMAS_ADMIS, ouvrir=None):

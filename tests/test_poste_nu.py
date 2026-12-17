@@ -159,7 +159,7 @@ class FormeDesEpingles(unittest.TestCase):
             elif isinstance(noeud, ast.ImportFrom):
                 importes.add((noeud.module or "").split(".")[0])
         self.assertEqual(
-            importes - {"argparse", "hashlib", "json", "os", "re", "sys", "tempfile", "urllib"},
+            importes - {"argparse", "hashlib", "json", "os", "re", "ssl", "sys", "tempfile", "urllib"},
             set())
         # Jamais `assert` : il s'évaporerait sous `python -O`.
         self.assertEqual([n.lineno for n in ast.walk(arbre) if isinstance(n, ast.Assert)], [])
@@ -314,6 +314,23 @@ class RapatrierEtVerifier(unittest.TestCase):
             code, sortie = self.lancer(serveur, "verifier", "--dans", self.cache)
         self.assertEqual(code, 1)
         self.assertEqual(sortie.count("MANQUE"), 2)
+
+    def test_une_autorite_inconnue_dit_quoi_faire_sans_desactiver_la_verification(self):
+        import ssl
+        import urllib.error
+
+        def ouvrir(url, timeout=None):
+            raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "unable to get local issuer"))
+        with self.assertRaises(OSError) as ctx:
+            fournitures.telecharger("https://www.python.org/x", os.path.join(self.travail, "x"),
+                                    ouvrir=ouvrir)
+        self.assertIn("Install Certificates.command", str(ctx.exception))
+        # Un autre échec réseau garde son message d'origine.
+        def ouvrir_autre(url, timeout=None):
+            raise urllib.error.URLError("connexion refusée")
+        with self.assertRaises(urllib.error.URLError):
+            fournitures.telecharger("https://www.python.org/x", os.path.join(self.travail, "x"),
+                                    ouvrir=ouvrir_autre)
 
     def test_un_serveur_qui_refuse_rend_1_sans_fichier(self):
         with ServeurDeFournitures({}) as serveur:
