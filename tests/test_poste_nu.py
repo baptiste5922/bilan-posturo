@@ -384,6 +384,71 @@ class ModeleDeLaGarde(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# Le mode isolé du `._pth`, éprouvé partout par `python -I`
+# ---------------------------------------------------------------------------
+
+class ServeurEnModeIsole(unittest.TestCase):
+    """C3-T3d1, 8.d1.5 : `python -I` n'ajoute pas le dossier du script à `sys.path` et ignore
+    `PYTHONPATH`, comme le `._pth` du Python embarqué. Les trois scripts doivent y trouver leurs
+    voisins ; ce test le joue sur les trois systèmes et sous toutes les versions de la CI, là où
+    `PythonEmbarqueSousWindows` n'a lieu que sous Windows avec le vrai Python épinglé.
+
+    Dans un bac copié par `git ls-files -z` : jamais depuis le dépôt, dont la racine porte les
+    données réelles d'un cabinet."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bac = os.path.realpath(tempfile.mkdtemp(prefix="bilan-isole-"))
+        liste = subprocess.run(["git", "ls-files", "-z", "--", "serveur"], cwd=str(RACINE),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if liste.returncode != 0:
+            raise AssertionError("git ls-files a échoué : "
+                                 + liste.stderr.decode("utf-8", "replace"))
+        for brut in liste.stdout.split(b"\0"):
+            if not brut:
+                continue
+            source = RACINE / os.fsdecode(brut)
+            if source.is_file():
+                cible = Path(cls.bac) / os.fsdecode(brut)
+                cible.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(str(source), str(cible))
+        cls.addClassCleanup(shutil.rmtree, cls.bac, ignore_errors=True)
+        cls.piege = tempfile.mkdtemp(prefix="bilan-piege-")
+        cls.addClassCleanup(shutil.rmtree, cls.piege, ignore_errors=True)
+        for nom in ("json.py", "paquet_signe.py"):
+            with open(os.path.join(cls.piege, nom), "w") as f:
+                f.write("import sys\nsys.stdout.write('PIEGE\\n')\n")
+
+    def lancer(self, script, *arguments, **environnement):
+        resultat = subprocess.run(
+            [sys.executable, "-I", "-B", os.path.join(self.bac, "serveur", script)]
+            + list(arguments), cwd=self.bac, env=dict(os.environ, **environnement),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        return resultat.returncode, resultat.stdout.decode("utf-8", "replace")
+
+    def test_le_mode_isole_ne_met_pas_le_dossier_du_script_dans_sys_path(self):
+        # Le témoin : sans lui, la réussite des trois scripts ne prouverait rien.
+        sonde = os.path.join(self.bac, "sonde_chemin.py")
+        with open(sonde, "w") as f:
+            f.write("import sys\nprint(sys.path)\n")
+        resultat = subprocess.run(
+            [sys.executable, "-I", "-B", sonde], cwd=self.bac, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(resultat.returncode, 0)
+        self.assertNotIn(self.bac, resultat.stdout.decode("utf-8", "replace"))
+
+    def test_les_trois_scripts_trouvent_leurs_voisins_en_mode_isole(self):
+        cas = (("serveur.py", ["--option-inconnue"]), ("maj.py", ["--option-inconnue"]),
+               ("installation.py", []))
+        for script, arguments in cas:
+            with self.subTest(script=script):
+                code, sortie = self.lancer(script, *arguments, PYTHONPATH=self.piege)
+                self.assertNotIn("ModuleNotFoundError", sortie, sortie)
+                self.assertNotIn("PIEGE", sortie)
+                self.assertEqual(code, 2, sortie)
+
+
+# ---------------------------------------------------------------------------
 # Le vrai Python embarqué, sous Windows seulement
 # ---------------------------------------------------------------------------
 
