@@ -481,6 +481,18 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 >   téléphone, **avant** la bascule.
 > - **D-P7 Date :** un jour sans consultation le lendemain ; annoncer la purge des
 >   journaux à six mois. La semaine de bilans réels suit.
+> **Précisions du 17 décembre 2026 (Baptiste), après la revue de la fiche**
+> (`docs/revues/C1-T4b-fiche.md`) :
+> - **D-P1 :** l'Assistance rapide n'aide pas depuis un Mac (Microsoft Learn) ;
+>   Baptiste aide depuis une **VM Windows** sur son Mac, compte Microsoft à l'appui.
+> - **D-P2 :** Python **3.14.11** de python.org, « pour tous les utilisateurs » (la
+>   3.13 n'a plus d'installeur Windows) ; la CI passe de 3.9 + 3.13 à **3.9 + 3.14**
+>   sur les trois systèmes **avant** la répétition, après la fusion de C3-T3d d1.
+> - **D-P4 :** au retour de niveau 2, file vide et aucun bilan en cours, puis
+>   **effacer les données du site** dans le navigateur de la tablette et choisir de
+>   nouveau le dossier ; à mesurer pendant la répétition (P9 de la fiche).
+> - **Gel :** la répétition et le jour J se jouent sur **le même SHA**, nommé en tête
+>   de la fiche ; C3-T3d d1 se fusionne avant la répétition, d2 et d3 après le jour J.
 > **Reste à faire avant :** la fiche de mise à niveau à distance (`d43350a` → `main`,
 > vérifications, retour arrière), puis sa répétition sur une VM Windows portant la
 > version d'août, pilotée depuis le Mac par l'outil retenu.
