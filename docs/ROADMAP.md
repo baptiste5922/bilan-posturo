@@ -910,14 +910,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   Audits : `docs/audits/C3-T3b.md`, `docs/audits/C3-T3b-mises-en-echec.md`.
 >   Audit **NON CONFORME** au premier tour (1 élevé : les parents du dossier de
 >   l'application n'étaient pas contrôlés ; 3 moyens, 3 faibles), **CONFORME** au
->   réaudit du 11 décembre 2026 (CI verte 48816083043). **Deux faibles restent, à
->   traiter au plus tard avec C3-T3d :** (F1) `demarrer-serveur.bat` juge
->   l'élévation par `net session`, qui échoue aussi service Serveur arrêté : une
->   console élevée passe alors pour non élevée et lance le Python du PATH — juger
->   sur le jeton ; (F2) un lien, une jonction ou un point de montage dans le chemin
->   de la racine n'est pas refusé, et ses parents sont jugés à travers lui —
->   refuser tout lien dans le chemin de la racine, ancêtres compris. Les deux sont
->   à éprouver aussi sur la VM de 8.11.
+>   réaudit du 11 décembre 2026 (CI verte 48816083043). **Deux faibles restaient, et
+>   C3-T3d1 les a traités (18 décembre 2026) :** (F1) `demarrer-serveur.bat` jugeait
+>   l'élévation par `net session`, qui échoue aussi service Serveur désactivé : une
+>   console élevée passait alors pour non élevée et lançait le Python du PATH — il juge
+>   désormais le niveau d'intégrité du jeton ; (F2) un lien, une jonction ou un point de
+>   montage dans le chemin de la racine n'était pas refusé — `controler_parents_de_la_racine`
+>   le refuse, ancêtres compris, avant toute lecture de droits. **Restent à éprouver sur la
+>   VM de 8.11** (fiche `docs/essais/C3-T3d-windows.md`, §3 et §4), pas à coder.
 > - **C3-T3c — Réserves du certificat : livrée et fusionnée dans `main` le 13 décembre
 >   2026** (branche `c3-t3c-reserves-certificat`, contrat `docs/contrats/C3-T3c.md`, mises en
 >   échec `docs/audits/C3-T3c-mises-en-echec.md`, M1 à M14). Audit `docs/audits/C3-T3c.md` :
@@ -929,22 +929,33 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   suivant), R5 (`charger_certificat` en une seule ouverture) levées ; R2 (recul
 >   d'horloge de plus de trois ans) décrite dans les deux guides et figée par un test ;
 >   `serveur/certificat.py` ajouté à `PIECES_INDISPENSABLES`.
-> - **C3-T3d1 — Reliquats et Python embarqué : implémentée sur la branche
->   `c3-t3d1-reliquats-python-embarque`, en attente d'audit, de revue et de fusion**
+> - **C3-T3d1 — Reliquats et Python embarqué : livrée sur la branche
+>   `c3-t3d1-reliquats-python-embarque`, audit CONFORME (`docs/audits/C3-T3d1.md`), revue
+>   `docs/revues/C3-T3d1.md` : à livrer après corrections mineures (reprises le 18 décembre) ;
+>   à fusionner AVANT la répétition sur VM du pilote**
 >   (contrat `docs/contrats/C3-T3d.md`, avancement `docs/essais/C3-T3d1-avancement.md`, mises
 >   en échec `docs/audits/C3-T3d1-mises-en-echec.md`). F1 et F2 de C3-T3b traitées ;
 >   `installation.py` et `generer_autorite.py` dans `PIECES_INDISPENSABLES` ; Python 3.14.11
 >   embarqué épinglé (`outils/installateur/epingles.json`) ; `preparer-poste.ps1` étapes 0 à 2 ;
 >   `serveur.py` insère son dossier dans `sys.path`. **Règle de calendrier : ne pas fusionner
 >   d1 entre la répétition sur VM de la mise à niveau du pilote et cette mise à niveau.**
+>   La coche de C3-T3d attend d2 et d3. **Reliquats de la revue, à traiter avec d2 (non
+>   corrigés en d1) :** (M4) toute la CI Windows dépend de python.org (pas « Fetch pinned
+>   embedded Python » : `rapatrier` sans cache ni reprise ; un à-coup réseau rougit les deux jobs
+>   Windows avant « Run tests »), à régler par un `actions/cache` sur
+>   `hashFiles('outils/installateur/epingles.json')` ou une relance unique du pas, **avant**
+>   que d2 y ajoute les roues de `cryptography` ; (remarque de l'implémenteur) les autres
+>   classes Windows des tests lancent encore Windows PowerShell 5.1 avec le `PSModulePath` de
+>   PowerShell 7 hérité ; seuls les lancements de `preparer-poste.ps1` et du test F1 le retirent
+>   (`environnement_windows_powershell`) : à étendre dès qu'un script y utilise un cmdlet de
+>   `Microsoft.PowerShell.Utility`.
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
 >   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
->   C3-T3d et C3-T3e ne sont plus bloquées. **À trancher avec C3-T3d/e (ou
->   C5-T3) :** `serveur/installation.py` n'est pas dans `PIECES_INDISPENSABLES` ; ni
->   `serveur.py` ni `maj.py` ne l'importent, donc la garde dérivée des imports (C3-T3c)
->   ne le verra jamais. Un cabinet mis à jour garderait un `installation.py` ancien,
->   que l'installateur seul appelle, jusqu'au prochain geste manuel.
+>   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**
+>   `serveur/installation.py` et `generer_autorite.py` sont dans `PIECES_INDISPENSABLES`, et un
+>   test les tient par les scripts de la racine (ni `serveur.py` ni `maj.py` ne les importent,
+>   donc la garde dérivée des imports de C3-T3c ne les verrait pas).
 
 > **Deux exigences ajoutées le 3 novembre 2026 par l'audit et la revue de
 > C3-T3a :**

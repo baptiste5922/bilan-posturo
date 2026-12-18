@@ -1350,7 +1350,10 @@ class PreparationDuPoste(unittest.TestCase):
         mutations = {
             "BOM retiré": self.texte.encode("utf-8"),
             "fins de ligne LF": self.texte.replace(crlf, "\n").encode("utf-8-sig"),
-            "accent": self.muter("Etape 0 : prealables.", "Etape 0 : pr\u00e9alables."),
+            "accent dans le message affiché": self.muter(
+                'Write-Host "Etape 0 : prealables."', 'Write-Host "Etape 0 : pr\u00e9alables."'),
+            "accent dans l'en-tête": self.muter(
+                "Etape 0 : prealables. Les pieces", "Etape 0 : pr\u00e9alables. Les pieces"),
             "#Requires retiré": self.muter("#Requires -RunAsAdministrator", "#Requires -Version 5"),
             "ErrorActionPreference retiré": self.muter('$ErrorActionPreference = "Stop"', "$x = 1"),
             "racine ailleurs": self.muter("$racine = $PSScriptRoot", "$racine = (Get-Location).Path"),

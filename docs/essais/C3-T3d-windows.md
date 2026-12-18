@@ -39,7 +39,14 @@ neuve : en prendre une autre.
 
 ## 2. Étapes 0 à 2 (critère 8.d1.5, jeu réel)
 
-Console PowerShell **administrateur**, dans `C:\BilanPosturo-essai` :
+Console **Windows PowerShell (5.1)** ouverte en administrateur depuis le menu Démarrer (clic droit,
+« Exécuter en tant qu'administrateur »), **pas PowerShell 7** (`pwsh`), ni un `powershell` tapé
+depuis lui : un Windows PowerShell 5.1 lancé depuis pwsh 7 hérite du `PSModulePath` de pwsh, ne
+charge plus `Microsoft.PowerShell.Utility` et perd `Get-FileHash`. L'étape 1 échoue alors, avant
+toute écriture, avec « Get-FileHash : The term 'Get-FileHash' is not recognized » (mesuré en CI,
+run 50057781939). Vérifier : `$PSVersionTable.PSVersion` doit afficher la version majeure 5.
+
+Dans `C:\BilanPosturo-essai` :
 
 ```powershell
 .\preparer-poste.ps1 -ArreterApres 2
@@ -61,16 +68,41 @@ Attendu, dans l'ordre : `Etape 0`, `Etape 1` (« Python embarque pose »), `Etap
 
 ## 3. F1 : la console administrateur est reconnue sans le service Serveur
 
-Console administrateur :
+**Pourquoi le service est désactivé, et pas seulement arrêté.** Le service « Server »
+(`LanmanServer`) démarre sur déclencheur : `net session` le relance, et réussit. Un simple
+`Stop-Service` ne reproduit donc pas la panne (mesuré en CI : code 0 après l'arrêt). Le cas réel
+est un poste durci où le service est **désactivé**. Seule la désactivation prouve F1 : l'ancienne
+détection (`net session`) y refusait la console administrateur, la nouvelle (niveau d'intégrité du
+jeton) l'accepte.
+
+Console administrateur. Relever d'abord le type de démarrage d'origine, à noter :
 
 ```powershell
+$origine = (Get-Service LanmanServer).StartType
+$origine                 # normalement Automatic : le noter
+```
+
+Puis désactiver, arrêter, et vérifier le **témoin** (l'ancienne détection est aveugle) :
+
+```powershell
+Set-Service LanmanServer -StartupType Disabled
 Stop-Service LanmanServer -Force
-net session          # doit échouer : « Le service Serveur n'est pas démarré »
+(Get-Service LanmanServer).Status   # Stopped
+net session                         # TEMOIN : doit ECHOUER (le service ne peut plus demarrer)
 cmd /c demarrer-serveur.bat
 ```
 
-Attendu : « Console administrateur : donner le chemin complet du python.exe controle », **pas** de
-démarrage du serveur avec le Python du PATH. Puis `Start-Service LanmanServer`.
+Si `net session` **réussit**, le service n'est pas inutilisable : l'essai ne prouve rien, ne pas
+conclure. Attendu pour le lanceur : « Console administrateur : donner le chemin complet du
+python.exe controle », **pas** de démarrage du serveur avec le Python du PATH.
+
+**Restauration, quoi qu'il arrive** (même si une étape a échoué) :
+
+```powershell
+Set-Service LanmanServer -StartupType $origine
+Start-Service LanmanServer
+(Get-Service LanmanServer).StartType, (Get-Service LanmanServer).Status   # d'origine, Running
+```
 
 ## 4. F2 : une jonction dans le chemin est refusée
 

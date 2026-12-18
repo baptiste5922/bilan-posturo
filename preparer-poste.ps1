@@ -19,8 +19,13 @@
       Etape 2 : fait juger ce Python, et les parents du dossier de l'application, par
                 serveur\installation.py controler-poste (lecture seule).
 
-    A lancer UNE FOIS, depuis une console PowerShell ouverte en administrateur :
+    A lancer UNE FOIS, depuis une console WINDOWS PowerShell (5.1) ouverte en administrateur
+    depuis le menu Demarrer, PAS depuis PowerShell 7 (pwsh) :
         .\preparer-poste.ps1
+
+    Pourquoi : un Windows PowerShell 5.1 lance depuis pwsh 7 herite du PSModulePath de ce
+    dernier, ne charge plus Microsoft.PowerShell.Utility et perd Get-FileHash ; l'etape 1
+    echoue alors, avant toute ecriture (mesure de la CI, run 50057781939).
 
     Ce script ne telecharge rien, ne touche ni a l'adresse reseau du PC ni a la box, et ne
     demande ni mot de passe ni identifiant.
@@ -61,7 +66,7 @@ function Arreter-Si([int]$etape) {
 
 # --- Etape 0 : les prealables ---------------------------------------------
 
-Write-Host "Etape 0 : preAlables."
+Write-Host "Etape 0 : prealables."
 $serveurPy = Join-Path $racine "serveur\serveur.py"
 $installationPy = Join-Path $racine "serveur\installation.py"
 $fichierEpingles = Join-Path $racine "fournitures\epingles.json"
