@@ -6,7 +6,7 @@ chaque cas avec un **témoin** (non muté, vert), sous `python3.14` et `python3.
 **Windows** ont été jouées le 18 décembre par une branche jetable poussée puis supprimée
 (`c3-t3d1-mutations-jetables`, commit `5d2eb61`, **jamais fusionnée**) qui porte cinq mutations à
 la fois (M-d1.1, M-d1.2, M-d1.4, M-d1.5b, M-d1.6, sur les fichiers où chacune est isolée) :
-**run 50243093335**. Le témoin est le même code sans mutation : **run %%TEMOIN%%** (vert).
+**run 50243093335**. Le témoin est le même code sans mutation : **run 50245975895 (commit `b100d85`)** (vert).
 Chaque test Windows ci-dessous est « ok » au témoin et « FAIL » sous mutation.
 
 Deux découvertes de la CI, consignées parce qu'elles auraient fait mentir un test :
