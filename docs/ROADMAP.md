@@ -2141,6 +2141,31 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   - [x] Aucune tolérance élargie, aucune borne de temps modifiée.
   - [ ] Les trente exécutions de C7-T6 reprennent après la fusion.
 
+### C7-T8 — Un certificat écrit deux fois ne doit jamais se lire
+
+> **Ouverte le 18 décembre 2026**, depuis un intermittent capturé sur la branche de
+> C3-T3d1 (run `50253779975`, commit `07b01bc`, ubuntu 3.9 et macOS 3.13 à la fois),
+> vert à la relance des deux seuls jobs touchés. Sans lien avec d1 : ni
+> `serveur/serveur.py` ni `tests/test_reemission.py` n'y étaient modifiés.
+
+- **Effort :** S
+- **Process :** Allégé + audit — le correctif touche `serveur.py`, lecteur du certificat.
+- **Dépendances :** aucune.
+- **Constat :** `TestOrchestration.test_lire_debut_certificat_est_total_et_exact`,
+  sous-cas « PEM doublé », reçoit une date (début de validité) au lieu de `None`.
+  `_der_du_fichier` (`serveur/serveur.py`) passe par `ssl.PEM_cert_to_DER_cert`, qui
+  décode le base64 sans contrôle strict : les lettres de `END CERTIFICATE` / `BEGIN
+  CERTIFICATE` sont des caractères base64 valides, et selon la longueur du DER
+  (modulo 3, qui varie d'un certificat de test à l'autre) le préfixe du premier
+  certificat est décodé et lu. L'intermittence vient du test, le défaut du lecteur :
+  `charger_certificat` peut lire un fichier mal formé comme un certificat.
+- **Travail :** rendre la lecture du PEM stricte (un seul bloc, base64 validé), dans
+  la bibliothèque standard ; rendre le test déterministe en couvrant les trois
+  restes modulo 3, chacun mis en échec par une mutation avec témoin, sous `-O`.
+- **Critères d'acceptation :** un PEM doublé, quel que soit son reste modulo 3, rend
+  `None` pour les trois lecteurs (`lire_debut_certificat`, `lire_certificat`,
+  `charger_certificat`) ; aucun certificat valide du corpus n'est refusé.
+
 ---
 
 ## C8 — Mécanisme de licence d'abonnement
