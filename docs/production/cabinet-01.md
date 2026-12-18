@@ -85,4 +85,5 @@ la bascule, puis une semaine de bilans réels. Points à préparer d'ici là :
   l'en-tête de sa première page (C2-T2 ; sans `cabinet.logo`, c'est le défaut
   `images/favicon.jpeg`). Sinon, `journal.log` dit pourquoi (ligne `LOGO`).
   Refaire à cette occasion la preuve d'inertie de la fiche de secours à 760 px,
-  avec le vrai logo.
+  avec le vrai logo : §0.4 de `docs/production/mise-a-niveau-cabinet-01.md`, sur le
+  Mac avant la répétition, consignée dans un constat sous `docs/references-visuelles/`.

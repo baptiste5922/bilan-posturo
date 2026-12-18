@@ -712,7 +712,8 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
   standard hors `installation.py`, `generer_autorite.py` et `serveur.py --identite`, que
   le pilote n'appelle pas. **Fusionner d1 avant la répétition sur VM, ou après la mise à
   niveau, jamais entre les deux** : la fiche du pilote doit être jouée sur le SHA qui
-  part.
+  part. Règle de gel : §0.1 de `docs/production/mise-a-niveau-cabinet-01.md` (étiquette
+  `candidat-cabinet-01`).
 - **Au pilote, si F1 gêne** : `demarrer-serveur.bat "<chemin complet de python.exe>"`
   part toujours, quelle que soit la détection. **Si F2 refuse** : le refus arrive avant
   tout effet, la tâche existante tourne ; installer depuis le chemin réel du dossier.

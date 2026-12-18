@@ -493,6 +493,15 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 >   nouveau le dossier ; à mesurer pendant la répétition (P9 de la fiche).
 > - **Gel :** la répétition et le jour J se jouent sur **le même SHA**, nommé en tête
 >   de la fiche ; C3-T3d d1 se fusionne avant la répétition, d2 et d3 après le jour J.
+> **Fiche corrigée le 18 décembre** (`docs/production/mise-a-niveau-cabinet-01.md`, revues
+> `docs/revues/C1-T4b-fiche.md` et `-fiche-2.md` : jouable en répétition) :
+> - **Étiquette et gel :** étiquette légère `candidat-cabinet-01`, son SHA en tête de la
+>   fiche ; paquet fabriqué une fois depuis ce SHA ; rien ne se fusionne entre la répétition
+>   et le jour J (§0.1 de la fiche).
+> - **D-P6 se lit ainsi :** le favori se pose **après** le démarrage du nouveau serveur et
+>   avant le premier bilan réel, `index-v1.html` n'existant pas dans `d43350a` (§9).
+> - **P13 était fausse :** la preuve d'inertie à 760 px n'a jamais été faite ; elle se fait
+>   sur le Mac avant la répétition (§0.4), et bloque le jour J.
 > **Reste à faire avant :** la fiche de mise à niveau à distance (`d43350a` → `main`,
 > vérifications, retour arrière), puis sa répétition sur une VM Windows portant la
 > version d'août, pilotée depuis le Mac par l'outil retenu.
