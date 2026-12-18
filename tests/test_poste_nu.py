@@ -45,7 +45,8 @@ sys.path.insert(0, str(RACINE / "outils" / "installateur"))
 
 import fournitures  # noqa: E402
 from test_scripts_installation import (  # noqa: E402
-    VARIABLE_LANCEUR_JETABLE, _normaliser, dossier_jetable_sous_le_volume, lancer_powershell)
+    VARIABLE_LANCEUR_JETABLE, _normaliser, dossier_jetable_sous_le_volume,
+    environnement_windows_powershell, lancer_powershell)
 
 VARIABLE_FOURNITURES = "BILAN_FOURNITURES"
 
@@ -561,7 +562,8 @@ class PosteNu(object):
     def preparer(cls, bac, *arguments):
         commande = [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                     os.path.join(bac, "preparer-poste.ps1")] + list(arguments)
-        code, sortie = lancer_powershell(commande, nom="preparer-poste " + " ".join(arguments))
+        code, sortie = lancer_powershell(commande, nom="preparer-poste " + " ".join(arguments),
+                                         env=environnement_windows_powershell())
         brut = sortie.lower()
         if "requires" in brut and "administrat" in brut:
             raise AssertionError("le lanceur n'est pas administrateur : #Requires "
@@ -759,7 +761,8 @@ class PreparationRefuseeSousWindows(PosteNu, unittest.TestCase):
         avant = sorted(os.listdir(bac))
         commande = [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                     os.path.join(jonction, "preparer-poste.ps1"), "-ArreterApres", "2"]
-        code, sortie = lancer_powershell(commande, nom="preparer-poste par une jonction")
+        code, sortie = lancer_powershell(commande, nom="preparer-poste par une jonction",
+                                         env=environnement_windows_powershell())
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("unlienouunejonction", _normaliser(sortie), sortie)
         self.assertEqual(sorted(os.listdir(bac)), avant)

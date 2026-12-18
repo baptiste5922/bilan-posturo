@@ -49,33 +49,6 @@ jobs:
         if: runner.os == 'Windows'
         run: python outils/installateur/fournitures.py rapatrier --vers "$env:RUNNER_TEMP\fournitures"
 
-      # TEMPORAIRE (C3-T3d1, étape 6) : relevé des droits d'un dossier créé sous C:\Program Files,
-      # avant et après `icacls /setowner /T /C` puis `icacls /reset /T /C`. Les SDDL lus ici sont
-      # recopiés en constantes dans tests/test_installation.py, puis ce pas est retiré.
-      - name: Survey rights under Program Files (temporary)
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          $parent = Join-Path $env:ProgramFiles "BilanPosturo"
-          $d = Join-Path $parent "essai"
-          New-Item -ItemType Directory -Path $parent | Out-Null
-          New-Item -ItemType Directory -Path $d | Out-Null
-          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\fournitures\python-3.14.11-embed-amd64.zip" -DestinationPath $d
-          function Releve($etiquette) {
-            foreach ($c in @($env:ProgramFiles, $parent, $d, "$d\python.exe", "$d\python314._pth", "$d\_ssl.pyd")) {
-              $f = Join-Path $env:RUNNER_TEMP "releve.txt"
-              if (Test-Path $f) { Remove-Item $f -Force }
-              icacls.exe $c /save $f | Out-Null
-              $sddl = (Get-Content -LiteralPath $f -Encoding Unicode) -join " ## "
-              Write-Host "RELEVE|$etiquette|$c|owner=$((Get-Acl -LiteralPath $c).Owner)|$sddl"
-            }
-          }
-          Releve "avant"
-          icacls.exe $d /setowner "*S-1-5-32-544" /T /C /Q | Out-Null
-          icacls.exe $d /reset /T /C /Q | Out-Null
-          Releve "apres"
-          Remove-Item -LiteralPath $parent -Recurse -Force
-
       # BILAN_CI_WINDOWS_JETABLE (C3-T3b) : seul un lanceur jetable peut recevoir de
       # vraies tâches SYSTEM et une règle de pare-feu. `windows-latest` l'est ; un poste
       # de développement ne l'a jamais, et la classe InstallationSousWindows s'y saute.

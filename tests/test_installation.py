@@ -118,6 +118,24 @@ SORTIE_ARBRE = (
     "bilan-py-1a462ffd\\LICENSE.txt\r\nD:AI(A;ID;0x1200a9;;;BU)(A;ID;FA;;;BA)"
     "(A;ID;FA;;;SY)\r\n")
 
+_TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+# Exécution 50057781939 (C3-T3d1, étape 6) : ce que reçoit un dossier créé par un administrateur
+# sous `C:\Program Files`, relevé par `icacls /save` AVANT puis APRÈS
+# `icacls <d> /setowner *S-1-5-32-544 /T /C` et `icacls <d> /reset /T /C` : les deux relevés sont
+# identiques, octet pour octet. Propriétaire BUILTIN\Administrators dès la création ; aucune
+# entrée du compte créateur ; SY, BA et le TrustedInstaller en contrôle total (hérités de
+# `Program Files`), BU et les paquets d'application en lecture et exécution seulement.
+VECTEUR_DOSSIER_SOUS_PROGRAM_FILES = (
+    "BilanPosturo\r\nD:AI(A;ID;FA;;;" + _TRUSTED_INSTALLER + ")(A;CIIOID;GA;;;" + _TRUSTED_INSTALLER
+    + ")(A;ID;FA;;;SY)(A;OICIIOID;GA;;;SY)(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)"
+    "(A;ID;0x1200a9;;;BU)(A;OICIIOID;GXGR;;;BU)(A;OICIIOID;GA;;;CO)(A;ID;0x1200a9;;;AC)"
+    "(A;OICIIOID;GXGR;;;AC)(A;ID;0x1200a9;;;S-1-15-2-2)(A;OICIIOID;GXGR;;;S-1-15-2-2)\r\n")
+# Exécution 50057781939 : les fichiers extraits de l'archive du Python embarqué (python.exe,
+# python314._pth, _ssl.pyd) : trois relevés identiques entre eux, avant comme après.
+VECTEUR_FICHIER_DU_PYTHON_EMBARQUE = (
+    "python.exe\r\nD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)(A;ID;0x1200a9;;;AC)"
+    "(A;ID;0x1200a9;;;S-1-15-2-2)\r\n")
+
 BA = serveur.SID_ADMINISTRATEURS
 SY = serveur.SID_SYSTEME
 UN_UTILISATEUR = "S-1-5-21-1111111111-2222222222-3333333333-1001"
@@ -348,7 +366,29 @@ class AnalyseDesDroits(unittest.TestCase):
                 if not ligne.startswith("#"):
                     break
                 commentaire.append(ligne)
-            self.assertRegex(" ".join(commentaire), r"Exécution 485\d{8}", nom)
+            self.assertRegex(" ".join(commentaire), r"Exécution \d{11}", nom)
+
+
+class DossierCreeSousProgramFiles(unittest.TestCase):
+    """C3-T3d1, étape 6 : les droits relevés en CI d'un dossier de `Program Files\\BilanPosturo`
+    et de ce qu'on y extrait sont jugés sans défaut, dans les trois portées. Le témoin : le
+    même descripteur avec une entrée du compte créateur ou des utilisateurs authentifiés."""
+
+    def test_le_dossier_et_ses_fichiers_n_ont_aucun_droit_en_trop(self):
+        for nom, vecteur in (("dossier", VECTEUR_DOSSIER_SOUS_PROGRAM_FILES),
+                             ("fichier", VECTEUR_FICHIER_DU_PYTHON_EMBARQUE)):
+            for portee in ("arbre", "parent", "volume"):
+                with self.subTest(element=nom, portee=portee):
+                    self.assertEqual(installation.droits_en_trop(sddl_de(vecteur), portee), [])
+
+    def test_une_entree_du_createur_ou_des_utilisateurs_authentifies_est_vue(self):
+        sddl = sddl_de(VECTEUR_DOSSIER_SOUS_PROGRAM_FILES)
+        for compte, droits in (("AU", "0x1301bf"), (UN_UTILISATEUR, "FA")):
+            for portee in ("arbre", "parent"):
+                with self.subTest(compte=compte, portee=portee):
+                    trouves = installation.droits_en_trop(
+                        sddl + "(A;;%s;;;%s)" % (droits, compte), portee)
+                    self.assertEqual(comptes(trouves), [compte])
 
 
 class DecoupageDeLaSortieIcacls(unittest.TestCase):

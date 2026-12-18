@@ -1700,8 +1700,9 @@ def _normaliser(sortie):
 DELAI_POWERSHELL = 300
 
 
-def lancer_powershell(commande, delai=None, nom="powershell"):
-    """Lance `commande` ; rend (code de retour, sortie décodée).
+def lancer_powershell(commande, delai=None, nom="powershell", env=None):
+    """Lance `commande` ; rend (code de retour, sortie décodée). `env` : l'environnement
+    du processus, celui du test par défaut (voir `environnement_windows_powershell`).
 
     Sur expiration, échoue en nommant la sortie partielle capturée avant
     l'arrêt : sans elle, on ne sait pas ce que PowerShell faisait (C7-T6).
@@ -1711,7 +1712,7 @@ def lancer_powershell(commande, delai=None, nom="powershell"):
     try:
         resultat = subprocess.run(
             commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=delai)
+            stdin=subprocess.DEVNULL, timeout=delai, env=env)
     except subprocess.TimeoutExpired as exc:
         partielle = exc.stdout if exc.stdout is not None else exc.output
         if isinstance(partielle, bytes):
@@ -1724,6 +1725,17 @@ def lancer_powershell(commande, delai=None, nom="powershell"):
         sys.stderr.write("DUREE_POWERSHELL {} : {:.1f} s\n".format(
             nom, time.monotonic() - debut))
     return resultat.returncode, resultat.stdout.decode("utf-8", errors="replace")
+
+
+def environnement_windows_powershell(environnement=None):
+    """L'environnement qu'une console administrateur du cabinet donne à Windows PowerShell 5.1 :
+    sans `PSModulePath`. Le pas « Run tests » de la CI tourne sous PowerShell 7, dont le
+    `PSModulePath` met `C:\\Program Files\\PowerShell\\7\\Modules` en tête : un 5.1 qui en
+    hérite y trouve un `Microsoft.PowerShell.Utility` réservé à l'édition Core, le refuse, et
+    `Get-FileHash` devient « not recognized » (run 50057781939, C3-T3d1). Retirer la variable
+    rend au 5.1 ses chemins par défaut ; rien d'autre de l'environnement ne bouge."""
+    source = os.environ if environnement is None else environnement
+    return {nom: valeur for nom, valeur in source.items() if nom.upper() != "PSMODULEPATH"}
 
 
 class LanceurPowershell(unittest.TestCase):
@@ -1749,6 +1761,22 @@ class LanceurPowershell(unittest.TestCase):
         with self.assertRaises(AssertionError) as ctx:
             lancer_powershell(faux, delai=2)
         self.assertIn("rien n'avait encore été écrit", str(ctx.exception))
+
+    def test_l_environnement_passe_au_processus(self):
+        faux = [sys.executable, "-c",
+                "import os; print(os.environ.get('PSMODULEPATH', 'ABSENT'), "
+                "os.environ.get('TEMOIN', 'ABSENT'))"]
+        env = environnement_windows_powershell(
+            dict(os.environ, PSModulePath="C:\\PS7\\Modules", TEMOIN="present"))
+        code, sortie = lancer_powershell(faux, nom="essai-env", env=env)
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("ABSENT present", sortie)
+
+    def test_psmodulepath_est_retire_quelle_que_soit_la_casse(self):
+        for nom in ("PSModulePath", "PSMODULEPATH", "psmodulepath"):
+            with self.subTest(nom=nom):
+                env = environnement_windows_powershell({nom: "x", "PATH": "p"})
+                self.assertEqual(env, {"PATH": "p"})
 
     def test_duree_ecrite_et_resultat_rendu(self):
         faux = [sys.executable, "-c", "print('ok'); raise SystemExit(3)"]
@@ -2165,28 +2193,40 @@ class LanceurManuelSousWindows(unittest.TestCase):
         self.assertIn("FAUX-SERVEUR-LANCE", sortie)
 
     def test_service_serveur_arrete_la_console_administrateur_est_encore_reconnue(self):
-        # C3-T3d1, F1. `net session` rend une erreur quand LanmanServer est arrêté : la console
-        # administrateur passait pour ordinaire et le Python du PATH repartait. Seul un lanceur
-        # jetable arrête un service ; le service est redémarré quoi qu'il arrive.
+        # C3-T3d1, F1. `net session` rend une erreur quand LanmanServer est inutilisable : la
+        # console administrateur passait pour ordinaire et le Python du PATH repartait. Un
+        # service seulement ARRÊTÉ ne suffit pas : « Server » démarre sur déclencheur (tube
+        # nommé srvsvc), et `net session` le relance (run 50057781939 : code 0 après
+        # Stop-Service). Le cas réel est le service DÉSACTIVÉ, durci par un poste verrouillé :
+        # on le désactive donc avant de l'arrêter. Seul un lanceur jetable le permet ; le type
+        # de démarrage d'origine est rétabli, puis le service redémarré, quoi qu'il arrive.
         if os.environ.get(VARIABLE_LANCEUR_JETABLE) != "1":
             if os.environ.get("GITHUB_ACTIONS"):
                 self.fail("%s devrait valoir 1 sur le lanceur CI : ce test ne se saute pas"
                           % VARIABLE_LANCEUR_JETABLE)
-            self.skipTest("arrête le service Serveur : réservé à un lanceur jetable (définir %s=1)"
+            self.skipTest("désactive le service Serveur : réservé à un lanceur jetable (définir %s=1)"
                           % VARIABLE_LANCEUR_JETABLE)
         powershell = shutil.which("powershell") or shutil.which("powershell.exe")
         self.assertIsNotNone(powershell, "powershell.exe est introuvable")
+        env = environnement_windows_powershell()
+        origine = subprocess.run(
+            [powershell, "-NoProfile", "-Command", "(Get-Service LanmanServer).StartType"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120, env=env).stdout.decode("cp850", "replace").strip()
+        self.assertIn(origine, ("Automatic", "Manual", "Boot", "System"), origine)
         self.addCleanup(subprocess.run, [
             powershell, "-NoProfile", "-Command",
-            "Start-Service LanmanServer -ErrorAction SilentlyContinue"],
+            "Set-Service LanmanServer -StartupType %s -ErrorAction SilentlyContinue; "
+            "Start-Service LanmanServer -ErrorAction SilentlyContinue" % origine],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=120)
+            timeout=120, env=env)
         arret = subprocess.run(
             [powershell, "-NoProfile", "-Command",
+             "Set-Service LanmanServer -StartupType Disabled -ErrorAction Stop; "
              "Stop-Service LanmanServer -Force -ErrorAction Stop; "
              "(Get-Service LanmanServer).Status"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=120)
+            timeout=120, env=env)
         sortie_arret = arret.stdout.decode("cp850", "replace")
         self.assertEqual(arret.returncode, 0, sortie_arret)
         self.assertIn("Stopped", sortie_arret)
@@ -2196,7 +2236,7 @@ class LanceurManuelSousWindows(unittest.TestCase):
             [serveur.chemin_systeme32("cmd.exe"), "/c", "net session >nul 2>&1"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         self.assertNotEqual(ancienne.returncode, 0, "net session répond encore : le service Serveur "
-                            "n'est pas arrêté, le test ne prouverait rien")
+                            "n'est pas désactivé, le test ne prouverait rien")
         code, sortie = self.lancer()
         self.assertEqual(code, 1, sortie)
         self.assertIn("Console administrateur", sortie)
