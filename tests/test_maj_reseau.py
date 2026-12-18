@@ -756,16 +756,24 @@ class Entete(test_maj.Installation):
         # Un manifeste neuf servi avec l'archive ancienne (l'hébergement statique n'a
         # pas de remplacement atomique d'un trio) : ARCHIVE_DIFFERENTE au moment
         # d'appliquer, jamais une version à moitié posée.
-        ancienne = self.trio("1.2.0")
-        neuve = self.trio("1.3.0")
-        self.heb.publier(neuve)
-        with open(ancienne, "rb") as f:
+        #
+        # La réception est plafonnée à la taille que le manifeste annonce : une archive
+        # servie PLUS longue donne REPONSE_TROP_GRANDE, un report, et non ce refus. Le
+        # test ne doit donc pas parier sur la taille relative des deux versions : sous
+        # Windows, Python 3.14 compresse avec zlib-ng, et l'archive 1.2.0 y sortait plus
+        # longue que la 1.3.0 (CI du 18 décembre 2026, run 50266299649). On publie le
+        # manifeste de la plus longue et l'on sert l'autre ; la précondition est écrite.
+        servie, publiee = sorted((self.trio("1.2.0"), self.trio("1.3.0")),
+                                 key=os.path.getsize)
+        self.assertLessEqual(os.path.getsize(servie), os.path.getsize(publiee))
+        self.heb.publier(publiee)
+        with open(servie, "rb") as f:
             self.heb.routes[self.CHEMIN] = faux.corps(f.read())
         self.ecrire_config(mise_a_jour={
             "client": "cabinet-01", "adresse": self.heb.adresse(), "plage": "00:00-23:59"})
         arbre = self.arbre()
         code = self.passer(datetime.datetime(2026, 11, 16, 12, 0, 0))
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 1, "technique.log :\n" + self.technique())
         self.assertIn("MAJ_REFUSEE code=ARCHIVE_DIFFERENTE", self.technique())
         self.assertEqual(self.arbre(), arbre)
         self.assertEqual(self.demandes, [])
