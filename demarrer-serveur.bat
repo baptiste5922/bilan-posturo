@@ -14,7 +14,9 @@ title Bilan posturologique - serveur
 set "PYTHON=python"
 if not "%~1"=="" set "PYTHON=%~1"
 
-net session >nul 2>&1
+REM Niveau d'integrite eleve ou systeme du jeton (SID non traduits) : une propriete du
+REM jeton, qui ne depend d'aucun service (l'ancienne detection exigeait le service Serveur).
+whoami /groups | findstr /c:"S-1-16-12288" /c:"S-1-16-16384" >nul 2>&1
 if not errorlevel 1 if "%~1"=="" (
     echo.
     echo Console administrateur : donner le chemin complet du python.exe controle

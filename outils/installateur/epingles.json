@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "python": {
+    "version": "3.14.11",
+    "fichier": "python-3.14.11-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+    "sha256": "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+    "pth": "python314._pth"
+  },
+  "roues": []
+}

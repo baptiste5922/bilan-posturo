@@ -91,6 +91,12 @@ import unicodedata
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+# Le dossier du script en tête de sys.path, comme maj.py (C3-T3d1) : le `._pth` du Python
+# embarqué isole l'interpréteur, sans le dossier du script ; sans cela, SYSTEM s'arrêterait là.
+DOSSIER_DU_SCRIPT = os.path.dirname(os.path.abspath(__file__))
+if not sys.path or sys.path[0] != DOSSIER_DU_SCRIPT:
+    sys.path.insert(0, DOSSIER_DU_SCRIPT)
+
 # Module voisin, bibliothèque standard seule : le serveur lui emprunte la forme
 # d'un numéro de version et la lecture JSON stricte (C5-T2a), pour que ni la page
 # d'état ni la demande d'arrêt ne lisent autrement que le client de mise à jour.

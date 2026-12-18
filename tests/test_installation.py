@@ -118,6 +118,24 @@ SORTIE_ARBRE = (
     "bilan-py-1a462ffd\\LICENSE.txt\r\nD:AI(A;ID;0x1200a9;;;BU)(A;ID;FA;;;BA)"
     "(A;ID;FA;;;SY)\r\n")
 
+_TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+# Exécution 50057781939 (C3-T3d1, étape 6) : ce que reçoit un dossier créé par un administrateur
+# sous `C:\Program Files`, relevé par `icacls /save` AVANT puis APRÈS
+# `icacls <d> /setowner *S-1-5-32-544 /T /C` et `icacls <d> /reset /T /C` : les deux relevés sont
+# identiques, octet pour octet. Propriétaire BUILTIN\Administrators dès la création ; aucune
+# entrée du compte créateur ; SY, BA et le TrustedInstaller en contrôle total (hérités de
+# `Program Files`), BU et les paquets d'application en lecture et exécution seulement.
+VECTEUR_DOSSIER_SOUS_PROGRAM_FILES = (
+    "BilanPosturo\r\nD:AI(A;ID;FA;;;" + _TRUSTED_INSTALLER + ")(A;CIIOID;GA;;;" + _TRUSTED_INSTALLER
+    + ")(A;ID;FA;;;SY)(A;OICIIOID;GA;;;SY)(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)"
+    "(A;ID;0x1200a9;;;BU)(A;OICIIOID;GXGR;;;BU)(A;OICIIOID;GA;;;CO)(A;ID;0x1200a9;;;AC)"
+    "(A;OICIIOID;GXGR;;;AC)(A;ID;0x1200a9;;;S-1-15-2-2)(A;OICIIOID;GXGR;;;S-1-15-2-2)\r\n")
+# Exécution 50057781939 : les fichiers extraits de l'archive du Python embarqué (python.exe,
+# python314._pth, _ssl.pyd) : trois relevés identiques entre eux, avant comme après.
+VECTEUR_FICHIER_DU_PYTHON_EMBARQUE = (
+    "python.exe\r\nD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)(A;ID;0x1200a9;;;AC)"
+    "(A;ID;0x1200a9;;;S-1-15-2-2)\r\n")
+
 BA = serveur.SID_ADMINISTRATEURS
 SY = serveur.SID_SYSTEME
 UN_UTILISATEUR = "S-1-5-21-1111111111-2222222222-3333333333-1001"
@@ -348,7 +366,29 @@ class AnalyseDesDroits(unittest.TestCase):
                 if not ligne.startswith("#"):
                     break
                 commentaire.append(ligne)
-            self.assertRegex(" ".join(commentaire), r"Exécution 485\d{8}", nom)
+            self.assertRegex(" ".join(commentaire), r"Exécution \d{11}", nom)
+
+
+class DossierCreeSousProgramFiles(unittest.TestCase):
+    """C3-T3d1, étape 6 : les droits relevés en CI d'un dossier de `Program Files\\BilanPosturo`
+    et de ce qu'on y extrait sont jugés sans défaut, dans les trois portées. Le témoin : le
+    même descripteur avec une entrée du compte créateur ou des utilisateurs authentifiés."""
+
+    def test_le_dossier_et_ses_fichiers_n_ont_aucun_droit_en_trop(self):
+        for nom, vecteur in (("dossier", VECTEUR_DOSSIER_SOUS_PROGRAM_FILES),
+                             ("fichier", VECTEUR_FICHIER_DU_PYTHON_EMBARQUE)):
+            for portee in ("arbre", "parent", "volume"):
+                with self.subTest(element=nom, portee=portee):
+                    self.assertEqual(installation.droits_en_trop(sddl_de(vecteur), portee), [])
+
+    def test_une_entree_du_createur_ou_des_utilisateurs_authentifies_est_vue(self):
+        sddl = sddl_de(VECTEUR_DOSSIER_SOUS_PROGRAM_FILES)
+        for compte, droits in (("AU", "0x1301bf"), (UN_UTILISATEUR, "FA")):
+            for portee in ("arbre", "parent"):
+                with self.subTest(compte=compte, portee=portee):
+                    trouves = installation.droits_en_trop(
+                        sddl + "(A;;%s;;;%s)" % (droits, compte), portee)
+                    self.assertEqual(comptes(trouves), [compte])
 
 
 class DecoupageDeLaSortieIcacls(unittest.TestCase):
@@ -840,6 +880,44 @@ class ControlesEnLectureSeule(unittest.TestCase):
             self.racine, self.lire_selon(lambda c, r: sddl_de(VECTEUR_COPIE_PROTEGEE)),
             lambda c: BA)
 
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_un_lien_dans_un_ancetre_de_la_racine_est_refuse(self):
+        # C3-T3d1, F2 : les droits d'un parent ne valent que si le chemin est réel. Un lien
+        # posé dans le chemin se retarget par un compte ordinaire, et SYSTEM suivrait l'autre
+        # cible. `self.racine` est déjà résolu (faire_racine) : sous macOS, /var est lui-même
+        # un lien, et le témoin ci-dessous n'aurait aucun sens sans cela.
+        dehors = os.path.realpath(tempfile.mkdtemp(prefix="bilan-lien-"))
+        self.addCleanup(shutil.rmtree, dehors, ignore_errors=True)
+        lien = os.path.join(dehors, "raccourci")
+        os.symlink(self.racine, lien)
+        racine_par_le_lien = lien  # le chemin de l'application passe par le lien
+        lecture = self.lire_selon(lambda c, r: sddl_de(VECTEUR_COPIE_PROTEGEE))
+        # Des droits irréprochables partout : seul le lien peut faire refuser.
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.controler_parents_de_la_racine(racine_par_le_lien, lecture, lambda c: BA)
+        message = str(ctx.exception)
+        self.assertIn("raccourci", message)
+        self.assertIn("lien", message)
+        self.assertIn("C:\\BilanPosturo", message)
+        self.assertNotIn("\n", message)
+        self.assertNotIn(dehors, message)
+        # Un lien dans un ANCÊTRE (pas le dernier segment) est refusé aussi.
+        os.makedirs(os.path.join(self.racine, "sous", "app"))
+        profond = os.path.join(lien, "sous", "app")
+        with self.assertRaises(installation.Refus):
+            installation.controler_parents_de_la_racine(profond, lecture, lambda c: BA)
+        # Témoin : le chemin réel, mêmes droits, est accepté.
+        installation.controler_parents_de_la_racine(self.racine, lecture, lambda c: BA)
+
+    def test_le_controle_des_liens_precede_toute_lecture_de_droits(self):
+        # F2 refuse avant d'interroger icacls : ce qu'on y lirait serait la cible du lien.
+        with unittest.mock.patch.object(installation, "liens_dans_le_chemin",
+                                        return_value=[os.path.join(self.racine, "lien")]):
+            with self.assertRaises(installation.Refus):
+                installation.controler_parents_de_la_racine(
+                    self.racine, lambda c, r: self.fail("aucun droit n'est lu"),
+                    lambda c: self.fail("aucun propriétaire n'est lu"))
+
     def test_les_parents_de_la_racine_ont_un_proprietaire_sur(self):
         with self.assertRaises(installation.Refus):
             installation.controler_parents_de_la_racine(
@@ -1325,6 +1403,117 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("usage", erreur)
                 self.assertEqual(sortie, "")
+
+
+class ControlerLePoste(unittest.TestCase):
+    """C3-T3d1, `controler-poste` : l'étape 2 de `preparer-poste.ps1`, sur un poste qui n'a ni
+    `config.json`, ni clés. Lecture seule : le Python, puis les parents de la racine (F2)."""
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        # Un poste nu : rien n'est encore configuré.
+        os.remove(os.path.join(self.racine, "config.json"))
+
+    def lancer(self, argv):
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+            code = installation.main(argv, self.racine)
+        return code, sortie.getvalue(), erreur.getvalue()
+
+    def espions(self, python=None, parents=None):
+        appels = []
+
+        def espion(nom, effet):
+            def appel(*arguments, **options):
+                appels.append((nom, arguments))
+                if effet is not None:
+                    raise effet
+            return appel
+        patchs = [
+            unittest.mock.patch.object(installation, "est_windows", lambda: True),
+            unittest.mock.patch.object(installation, "controler_python", espion("python", python)),
+            unittest.mock.patch.object(installation, "controler_parents_de_la_racine",
+                                       espion("parents-racine", parents)),
+            unittest.mock.patch.object(installation, "lire_config", side_effect=AssertionError(
+                "controler-poste n'exige pas config.json")),
+        ]
+        for patch in patchs:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return appels
+
+    def test_la_commande_est_en_lecture_seule(self):
+        self.assertIn("controler-poste", installation.COMMANDES_EN_LECTURE)
+        self.assertNotIn("controler-poste", installation.COMMANDES_A_EFFET)
+
+    def test_le_python_puis_les_parents_sans_config_json(self):
+        appels = self.espions()
+        code, sortie, _ = self.lancer(["controler-poste", "--python", "/p/pythonw.exe"])
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual([nom for nom, _ in appels], ["python", "parents-racine"])
+        self.assertEqual(appels[0][1], ("/p/pythonw.exe",))
+        self.assertEqual(appels[1][1], (self.racine,))
+        self.assertIn("Contrôles du poste", sortie)
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "config.json")))
+
+    def test_un_refus_du_python_arrete_avant_les_parents(self):
+        appels = self.espions(python=installation.Refus("Python modifiable"))
+        code, sortie, _ = self.lancer(["controler-poste", "--python", "/p/pythonw.exe"])
+        self.assertEqual(code, 1)
+        self.assertIn("REFUS : Python modifiable", sortie)
+        self.assertEqual([nom for nom, _ in appels], ["python"])
+
+    def test_un_refus_des_parents_est_rendu(self):
+        self.espions(parents=installation.Refus("lien dans le chemin"))
+        code, sortie, _ = self.lancer(["controler-poste", "--python", "/p/pythonw.exe"])
+        self.assertEqual(code, 1)
+        self.assertIn("REFUS : lien dans le chemin", sortie)
+
+    def test_hors_windows_la_commande_refuse(self):
+        for nom in ("lancer_icacls", "lire_droits_windows", "controler_python"):
+            patch = unittest.mock.patch.object(
+                installation, nom, side_effect=AssertionError(nom + " appelé"))
+            patch.start()
+            self.addCleanup(patch.stop)
+        with unittest.mock.patch.object(installation, "est_windows", lambda: False):
+            code, sortie, _ = self.lancer(["controler-poste", "--python", "pythonw.exe"])
+        self.assertEqual(code, 1)
+        self.assertIn("Windows", sortie)
+        self.assertEqual(sortie.count("\n"), 1)
+
+    def test_usage(self):
+        for argv in (["controler-poste"], ["controler-poste", "--python"],
+                     ["controler-poste", "--autre", "x"],
+                     ["controler-poste", "--python", "x", "en-trop"]):
+            with self.subTest(argv=argv):
+                code, sortie, erreur = self.lancer(argv)
+                self.assertEqual(code, 2)
+                self.assertIn("controler-poste", erreur)
+                self.assertEqual(sortie, "")
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_un_lien_dans_le_chemin_de_la_racine_est_refuse_par_la_vraie_commande(self):
+        # F2 par `main` : seuls `est_windows` et le contrôle du Python sont simulés ; le
+        # contrôle des parents est le vrai, et refuse avant toute lecture de droits.
+        dehors = os.path.realpath(tempfile.mkdtemp(prefix="bilan-lien-"))
+        self.addCleanup(shutil.rmtree, dehors, ignore_errors=True)
+        lien = os.path.join(dehors, "raccourci")
+        os.symlink(self.racine, lien)
+        for nom in ("lancer_icacls", "lire_droits_windows"):
+            patch = unittest.mock.patch.object(
+                installation, nom, side_effect=AssertionError(nom + " appelé"))
+            patch.start()
+            self.addCleanup(patch.stop)
+        with unittest.mock.patch.object(installation, "est_windows", lambda: True), \
+                unittest.mock.patch.object(installation, "controler_python", lambda p: None):
+            sortie, erreur = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+                code = installation.main(["controler-poste", "--python", "/p/pythonw.exe"], lien)
+        self.assertEqual(code, 1, sortie.getvalue())
+        self.assertIn("raccourci", sortie.getvalue())
+        self.assertIn("lien", sortie.getvalue())
+        self.assertNotIn(dehors, sortie.getvalue())
 
 
 class ProgrammeDeSonde(unittest.TestCase):

@@ -254,6 +254,14 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
    chemin » et redémarre le service dans un `addCleanup`. *Bon si* : sous la mutation
    « `net session` rétabli », ce test rougit en CI ; sans elle, il passe.
 
+   > **Note du 18 décembre 2026 (C3-T3d1, run 50057781939) : prémisse réfutée.** Arrêter
+   > `LanmanServer` ne fait **pas** échouer `net session` : le service démarre sur déclencheur et
+   > `net session` le relance (code 0 après `Stop-Service`). Le cas réel est le service
+   > **désactivé** : le test `LanceurManuelSousWindows` (et la fiche d'essai
+   > `docs/essais/C3-T3d-windows.md` §3) fait `Set-Service -StartupType Disabled` avant
+   > `Stop-Service`, lit le type d'origine d'abord, et le rétablit puis redémarre le service.
+   > Le texte ci-dessus est conservé tel qu'écrit le 17 décembre.
+
 2. **F2.** En tête de `controler_parents_de_la_racine` (`installation.py:617`), avant
    toute lecture de droits : `liens = liens_dans_le_chemin(os.path.abspath(racine))` ;
    s'il en trouve, `Refus` qui nomme le dernier segment du premier lien (jamais le

@@ -165,6 +165,8 @@ rm -rf "$PAQUET"
 # Depuis C3-T3b, serveur/installation.py y figure aussi : installer-demarrage.ps1 le lance
 # pour juger les droits du Python, poser ceux du dossier et sonder /sante, et refuse
 # d'installer sans lui. Un paquet qui n'en porterait pas échouerait chez le client.
+# Depuis C3-T3d1, serveur/generer_autorite.py y figure aussi : la commande `certificat` du poste
+# nu (C3-T3d2) l'importe, et maj.py l'exige désormais parmi ses pièces indispensables.
 # Les trois scripts Windows y figurent aussi : l'archive est jugée sur ce qu'elle contient.
 for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
                    "$PAQUET/demarrer-serveur.bat" "$PAQUET/installer-demarrage.ps1" \
@@ -174,7 +176,8 @@ for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
                    "$PAQUET/formulaire/version.json" \
                    "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
                    "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py" \
-                   "$PAQUET/serveur/licence.py" "$PAQUET/serveur/installation.py"; do
+                   "$PAQUET/serveur/licence.py" "$PAQUET/serveur/installation.py" \
+                   "$PAQUET/serveur/generer_autorite.py"; do
     if ! unzip -l "$PAQUET.zip" "$obligatoire" > /dev/null 2>&1; then
         # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
         # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet

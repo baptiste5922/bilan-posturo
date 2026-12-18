@@ -44,7 +44,7 @@ l'effort de lecture, pas des mesures à maintenir.
 
 | Section | Rôle | Tâche | Taille |
 |---|---|---|---|
-| En-tête et constantes | Chemins (`RACINE`, `FORMULAIRE`), **vocabulaires fermés** des journaux, bornes, `CONFIG_DEFAUT` | — | ~390 l. |
+| En-tête et constantes | **Son propre dossier en tête de `sys.path`** (C3-T3d1 : le `._pth` du Python embarqué n'y met plus le dossier du script), chemins (`RACINE`, `FORMULAIRE`), **vocabulaires fermés** des journaux, bornes, `CONFIG_DEFAUT` | C3-T3d1 | ~390 l. |
 | Configuration et mots de passe | `charger_config`, PBKDF2, comparaison à temps constant | — | ~80 l. |
 | Logo du cabinet (C2-T2) | Le logo, **le confinement des chemins**, **le refus de racine web**, et la saisie `--config` | C2-T2, C6-T6, C6-T7 | ~330 l. |
 | Nom de fichier | `assainir_nom`, `chemin_libre`, écriture atomique | — | ~80 l. |
@@ -481,8 +481,9 @@ S'y ajoutent trois raisons de calendrier et de coût :
 3. **Ne jamais extraire** : la classe `Gestionnaire`, l'authentification,
    `/depot`, les journaux. Trop de gardes y sont ancrées, et c'est le chemin
    de production.
-4. **À vérifier à chaque étape** : `PIECES_INDISPENSABLES` de `maj.py`, la
-   liste explicite de `outils/faire-paquet.sh`, et le manifeste signé. Plus de
+4. **À vérifier à chaque étape** : `PIECES_INDISPENSABLES` de `maj.py` (qui porte
+   aussi `installation.py` et `generer_autorite.py` depuis C3-T3d1, que les scripts de
+   la racine lancent), la liste explicite de `outils/faire-paquet.sh`, et le manifeste signé. Plus de
    fichiers, c'est plus de pièces qui doivent **toutes** atterrir ensemble sur
    le chemin de code le plus dangereux du produit — celui qui remplace ses
    propres fichiers sous ses pieds.

@@ -47,6 +47,7 @@ sys.path.insert(0, str(RACINE / "serveur"))
 sys.path.insert(0, str(RACINE / "tests"))
 
 import installation  # noqa: E402
+import maj  # noqa: E402
 import serveur  # noqa: E402
 from test_integration import (  # noqa: E402
     MODULES_VOISINS, cryptography_absente, port_libre, preparer_sandbox)
@@ -1232,8 +1233,13 @@ def defauts_du_lanceur_manuel(texte):
     """Les défauts de `demarrer-serveur.bat` : lancé en console administrateur, il ne
     prend jamais le Python du PATH (audit C3-T3b), seulement un chemin donné."""
     defauts = []
-    if "net session" not in texte:
-        defauts.append("l'élévation n'est pas détectée")
+    # C3-T3d1, F1 : l'élévation se juge sur le niveau d'intégrité du jeton, jamais par
+    # `net session`, qui exige le service Serveur (LanmanServer) : arrêté, il répondait
+    # « non élevé » à une console administrateur, et le Python du PATH repartait.
+    if "S-1-16-12288" not in texte or "S-1-16-16384" not in texte:
+        defauts.append("l'élévation n'est pas détectée sur le niveau d'intégrité du jeton")
+    if "net session" in texte:
+        defauts.append("l'élévation dépend encore du service Serveur (net session)")
     if 'if not "%~1"=="" set "PYTHON=%~1"' not in texte:
         defauts.append("le chemin du Python n'est pas pris en argument")
     if 'if not errorlevel 1 if "%~1"=="" (' not in texte or "exit /b 1" not in texte:
@@ -1243,6 +1249,180 @@ def defauts_du_lanceur_manuel(texte):
     if re.search(r"^\s*python\s", texte, re.MULTILINE):
         defauts.append("un `python` nu est lancé")
     return defauts
+
+
+SCRIPT_PREPARATION = RACINE / "preparer-poste.ps1"
+
+# Ce qu'un poste nu n'a pas le droit de faire : `preparer-poste.ps1` ne télécharge rien (le
+# Python vient de fournitures\\, rapatrié chez l'éditeur) et ne touche jamais au réseau du PC
+# (D3 : la réservation se pose dans la box, l'installateur la fait confirmer).
+APPELS_INTERDITS_A_LA_PREPARATION = re.compile(
+    r"(?<![\w-])(?:pip(?:3)?|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|bitsadmin"
+    r"|curl|wget|iwr|irm|Set-NetIPAddress|New-NetIPAddress|Set-DnsClientServerAddress"
+    r"|Set-NetIPInterface|netsh|Net\.WebClient|WebClient)(?![\w-])", re.IGNORECASE)
+
+# Les écritures HORS de `Program Files\\BilanPosturo` : tout ce qui ne vient pas de la pose
+# du Python. L'étape 2 (le contrôle) les précède toutes : sur un poste refusé, le seul dossier
+# créé est celui du Python (C3-T3d, §6 étape 10).
+ECRITURES_HORS_DU_PYTHON = re.compile(
+    r"(?<![\w-])(?:proteger-racine|certificat\s+--adresse|--config|Import-Certificate"
+    r"|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Set-Acl"
+    r"|Register-ScheduledTask|New-NetFirewall\w*|Set-NetFirewall\w*)(?![\w-])", re.IGNORECASE)
+
+
+def defauts_de_la_preparation(brut):
+    """Les défauts de `preparer-poste.ps1` (octets), liste vide si tout va bien.
+
+    Un contrôle d'ordre et de présence, jamais une exécution : celle-ci est jouée par
+    `PythonEmbarqueSousWindows`. Chaque règle a sa mutation dans `PreparationDuPoste`."""
+    defauts = []
+    if not brut.startswith(b"\xef\xbb\xbf"):
+        defauts.append("BOM absent")
+    corps = brut.decode("utf-8-sig")
+    if re.search(r"(?<!\r)\n", corps) or "\r" in corps.replace("\r\n", ""):
+        defauts.append("fins de ligne autres que CRLF")
+    if any(ord(c) > 127 for c in corps):
+        defauts.append("caractère non ASCII (les messages s'écrivent sans accent)")
+    texte = corps.replace("\r\n", "\n")
+    if not re.search(r"^#Requires -RunAsAdministrator\s*$", texte, re.MULTILINE):
+        defauts.append("#Requires -RunAsAdministrator absent")
+    if not re.search(r'^\$ErrorActionPreference = "Stop"\s*$', texte, re.MULTILINE):
+        defauts.append("$ErrorActionPreference = \"Stop\" absent")
+    if not re.search(r"^\$racine = \$PSScriptRoot\s*$", texte, re.MULTILINE):
+        defauts.append("la racine n'est pas le dossier du script")
+    if not re.search(r"param\(\[int\]\$ArreterApres = 0\)", texte):
+        defauts.append("-ArreterApres absent")
+    code = _retirer_commentaires(texte)
+    for m in APPELS_INTERDITS_A_LA_PREPARATION.finditer(code):
+        defauts.append("appel interdit « %s »" % m.group(0))
+    etapes = [code.find("Etape %d :" % n) for n in (0, 1, 2)]
+    if -1 in etapes or etapes != sorted(etapes):
+        defauts.append("les étapes 0, 1 et 2 ne se suivent pas dans l'ordre")
+    pose = code.find("Expand-Archive")
+    controle = code.find("controler-poste --python")
+    if pose < 0 or controle < 0 or pose > controle:
+        defauts.append("le Python n'est pas posé avant d'être jugé par controler-poste")
+    for m in ECRITURES_HORS_DU_PYTHON.finditer(code):
+        if controle < 0 or m.start() < controle:
+            defauts.append("écriture « %s » avant l'étape 2" % m.group(0))
+    # L'empreinte de l'archive est recalculée, comparée à l'épinglée, et refusée si elle
+    # diffère : tout cela AVANT d'extraire.
+    empreinte = code.find("Get-FileHash")
+    if empreinte < 0 or "-Algorithm SHA256" not in code[empreinte:empreinte + 80]:
+        defauts.append("l'empreinte SHA-256 de l'archive n'est pas recalculée")
+    elif not re.search(r"-ne \$python\.sha256\)\s*\{\s*throw", code[empreinte:pose if pose > 0 else None]):
+        defauts.append("une empreinte différente de l'épinglée n'est pas refusée avant l'extraction")
+    # Sans son fichier de chemins (._pth), l'isolement du Python n'existe pas : refus, et le
+    # dossier partiel retiré, AVANT le renommage qui le rend définitif.
+    renommage = code.find("Rename-Item")
+    verification = re.search(
+        r"if \(-not \(Test-Path -LiteralPath \(Join-Path \$partiel \$python\.pth\)\)\)\s*\{"
+        r"\s*Remove-Item -LiteralPath \$partiel -Recurse -Force\s*throw", code)
+    if verification is None or renommage < 0 or verification.start() > renommage \
+            or verification.start() < pose:
+        defauts.append("le fichier de chemins (._pth) n'est pas exigé entre l'extraction et le renommage")
+    # Un dossier de Python déjà en place est réutilisé tel quel : la tâche peut l'exécuter.
+    if re.search(r"Remove-Item\s+-LiteralPath\s+\$cible\b", code):
+        defauts.append("le dossier du Python déjà en place peut être réécrit")
+    if not re.search(r"if \(Test-Path -LiteralPath \$cible\) \{[^}]*reutilise tel quel", code):
+        defauts.append("un dossier de Python déjà en place n'est pas réutilisé tel quel")
+    return defauts
+
+
+class PreparationDuPoste(unittest.TestCase):
+    """C3-T3d1 : la garde statique de `preparer-poste.ps1`, et chaque règle mise en échec."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(str(SCRIPT_PREPARATION), "rb") as f:
+            cls.brut = f.read()
+        cls.texte = cls.brut.decode("utf-8-sig")
+
+    def muter(self, ancien, nouveau):
+        self.assertEqual(self.texte.count(ancien), 1, ancien)
+        return self.texte.replace(ancien, nouveau).encode("utf-8-sig")
+
+    def test_le_script_est_conforme(self):
+        self.assertEqual(defauts_de_la_preparation(self.brut), [])
+
+    def test_chaque_regle_rougit_sur_sa_mutation(self):
+        crlf = "\r\n"
+        mutations = {
+            "BOM retiré": self.texte.encode("utf-8"),
+            "fins de ligne LF": self.texte.replace(crlf, "\n").encode("utf-8-sig"),
+            "accent dans le message affiché": self.muter(
+                'Write-Host "Etape 0 : prealables."', 'Write-Host "Etape 0 : pr\u00e9alables."'),
+            "accent dans l'en-tête": self.muter(
+                "Etape 0 : prealables. Les pieces", "Etape 0 : pr\u00e9alables. Les pieces"),
+            "#Requires retiré": self.muter("#Requires -RunAsAdministrator", "#Requires -Version 5"),
+            "ErrorActionPreference retiré": self.muter('$ErrorActionPreference = "Stop"', "$x = 1"),
+            "racine ailleurs": self.muter("$racine = $PSScriptRoot", "$racine = (Get-Location).Path"),
+            "-ArreterApres retiré": self.muter("param([int]$ArreterApres = 0)", "param()"),
+            "M-d1.7 Set-NetIPAddress": self.muter(
+                "Arreter-Si 0" + crlf, "Arreter-Si 0" + crlf + "Set-NetIPAddress -IPAddress x" + crlf),
+            "New-NetIPAddress": self.muter(
+                "Arreter-Si 0" + crlf, "New-NetIPAddress -IPAddress x" + crlf + "Arreter-Si 0" + crlf),
+            "Set-DnsClientServerAddress": self.muter(
+                "Arreter-Si 0" + crlf, "Set-DnsClientServerAddress x" + crlf + "Arreter-Si 0" + crlf),
+            "netsh": self.muter("Arreter-Si 0" + crlf, "netsh interface ip" + crlf + "Arreter-Si 0" + crlf),
+            "pip": self.muter("Arreter-Si 0" + crlf, "pip install cryptography" + crlf + "Arreter-Si 0" + crlf),
+            "Invoke-WebRequest": self.muter(
+                "Arreter-Si 0" + crlf, "Invoke-WebRequest x" + crlf + "Arreter-Si 0" + crlf),
+            "Start-BitsTransfer": self.muter(
+                "Arreter-Si 0" + crlf, "Start-BitsTransfer x" + crlf + "Arreter-Si 0" + crlf),
+            "curl": self.muter("Arreter-Si 0" + crlf, "curl x" + crlf + "Arreter-Si 0" + crlf),
+            "écriture avant l'étape 2": self.muter(
+                "Arreter-Si 1" + crlf, "Arreter-Si 1" + crlf + "& $pythonConsole installation.py proteger-racine" + crlf),
+            "contrôle du poste retiré": self.muter("controler-poste --python", "sonder-sante --python"),
+            "empreinte plus recalculée": self.muter("Get-FileHash -Algorithm SHA256", "Get-Item -Algorithm SHA256"),
+            "M-d1.5 empreinte plus comparée": self.muter("-ne $python.sha256) {", "-eq 0) {"),
+            "M-d1.6 contrôle du ._pth retiré": self.muter(
+                "if (-not (Test-Path -LiteralPath (Join-Path $partiel $python.pth))) {",
+                "if ($false) {"),
+            "dossier existant réécrit": self.muter(
+                "    # Jamais reecrit : la tache SYSTEM peut etre en train de l'executer.",
+                "    Remove-Item -LiteralPath $cible -Recurse -Force"),
+            "dossier existant plus réutilisé": self.muter(
+                "reutilise tel quel", "remplace"),
+        }
+        for nom, octets in mutations.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_de_la_preparation(octets), nom)
+
+    def test_une_etape_avant_les_prealables_ou_dans_le_desordre_rougit(self):
+        # Les étapes se lisent dans l'ordre du fichier : 1 avant 0 est un défaut.
+        texte = self.texte
+        a, b = texte.index("Write-Host \"Etape 0"), texte.index("Write-Host \"Etape 1")
+        desordre = (texte[:a] + "Write-Host \"Etape 9 : x.\"\r\n" + texte[b:]).encode("utf-8-sig")
+        self.assertTrue(defauts_de_la_preparation(desordre))
+
+    def test_l_extraction_apres_le_controle_rougit(self):
+        # Le Python doit être posé AVANT d'être jugé : un contrôle placé avant l'extraction
+        # jugerait un dossier qui n'existe pas.
+        crlf = "\r\n"
+        texte = self.texte
+        controle = "& $pythonConsole -B $installationPy controler-poste --python $pythonw" + crlf
+        self.assertEqual(texte.count(controle), 1)
+        deplace = texte.replace(controle, "").replace(
+            "    Expand-Archive", controle + "    Expand-Archive").encode("utf-8-sig")
+        self.assertTrue(defauts_de_la_preparation(deplace))
+
+    def test_le_garde_ne_garde_rien_sans_ses_ancrages(self):
+        # Le détecteur d'appels interdits voit bien ce qu'il doit voir.
+        for texte in ("pip install x", "Invoke-WebRequest u", "Start-BitsTransfer", "curl x",
+                      "Set-NetIPAddress", "New-NetIPAddress", "Set-DnsClientServerAddress",
+                      "netsh x"):
+            with self.subTest(texte):
+                self.assertIsNotNone(APPELS_INTERDITS_A_LA_PREPARATION.search(texte))
+        for texte in ("python-pipeline", "Expand-Archive", "$empreinte", "Get-FileHash"):
+            with self.subTest(texte):
+                self.assertIsNone(APPELS_INTERDITS_A_LA_PREPARATION.search(texte))
+
+    def test_la_preparation_n_est_pas_dans_les_scripts_servis_a_la_mise_a_jour(self):
+        # D-d3 : le poste nu n'est jamais une mise à jour. maj.py refuserait l'archive en
+        # entier (CHEMIN_PROTEGE) si ce script y entrait ; il n'est donc pas dans la liste.
+        self.assertNotIn("preparer-poste.ps1", maj.FICHIERS_RACINE_ADMIS)
+        self.assertNotIn("fournitures/", maj.PREFIXES_ADMIS)
 
 
 class DroitsDeLInstallateur(unittest.TestCase):
@@ -1406,7 +1586,9 @@ class DroitsDeLInstallateur(unittest.TestCase):
         bat = _lire_script(RACINE / "demarrer-serveur.bat").replace("\r\n", "\n")
         self.assertEqual(defauts_du_lanceur_manuel(bat), [])
         for nom, mutation in {
-            "plus de détection d'élévation": self.muter(bat, "net session", "net view"),
+            "niveau d'intégrité retiré": self.muter(bat, "S-1-16-12288", "S-1-16-8192"),
+            "net session rétabli": self.muter(
+                bat, "whoami /groups | findstr", "net session >nul 2>&1 & rem findstr"),
             "plus de refus sans argument": self.muter(
                 bat, 'if not errorlevel 1 if "%~1"=="" (', 'if not errorlevel 1 if "%~1"=="x" ('),
             "le PATH reprend la main": self.muter(
@@ -1521,8 +1703,9 @@ def _normaliser(sortie):
 DELAI_POWERSHELL = 300
 
 
-def lancer_powershell(commande, delai=None, nom="powershell"):
-    """Lance `commande` ; rend (code de retour, sortie décodée).
+def lancer_powershell(commande, delai=None, nom="powershell", env=None):
+    """Lance `commande` ; rend (code de retour, sortie décodée). `env` : l'environnement
+    du processus, celui du test par défaut (voir `environnement_windows_powershell`).
 
     Sur expiration, échoue en nommant la sortie partielle capturée avant
     l'arrêt : sans elle, on ne sait pas ce que PowerShell faisait (C7-T6).
@@ -1532,7 +1715,7 @@ def lancer_powershell(commande, delai=None, nom="powershell"):
     try:
         resultat = subprocess.run(
             commande, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, timeout=delai)
+            stdin=subprocess.DEVNULL, timeout=delai, env=env)
     except subprocess.TimeoutExpired as exc:
         partielle = exc.stdout if exc.stdout is not None else exc.output
         if isinstance(partielle, bytes):
@@ -1545,6 +1728,17 @@ def lancer_powershell(commande, delai=None, nom="powershell"):
         sys.stderr.write("DUREE_POWERSHELL {} : {:.1f} s\n".format(
             nom, time.monotonic() - debut))
     return resultat.returncode, resultat.stdout.decode("utf-8", errors="replace")
+
+
+def environnement_windows_powershell(environnement=None):
+    """L'environnement qu'une console administrateur du cabinet donne à Windows PowerShell 5.1 :
+    sans `PSModulePath`. Le pas « Run tests » de la CI tourne sous PowerShell 7, dont le
+    `PSModulePath` met `C:\\Program Files\\PowerShell\\7\\Modules` en tête : un 5.1 qui en
+    hérite y trouve un `Microsoft.PowerShell.Utility` réservé à l'édition Core, le refuse, et
+    `Get-FileHash` devient « not recognized » (run 50057781939, C3-T3d1). Retirer la variable
+    rend au 5.1 ses chemins par défaut ; rien d'autre de l'environnement ne bouge."""
+    source = os.environ if environnement is None else environnement
+    return {nom: valeur for nom, valeur in source.items() if nom.upper() != "PSMODULEPATH"}
 
 
 class LanceurPowershell(unittest.TestCase):
@@ -1570,6 +1764,22 @@ class LanceurPowershell(unittest.TestCase):
         with self.assertRaises(AssertionError) as ctx:
             lancer_powershell(faux, delai=2)
         self.assertIn("rien n'avait encore été écrit", str(ctx.exception))
+
+    def test_l_environnement_passe_au_processus(self):
+        faux = [sys.executable, "-c",
+                "import os; print(os.environ.get('PSMODULEPATH', 'ABSENT'), "
+                "os.environ.get('TEMOIN', 'ABSENT'))"]
+        env = environnement_windows_powershell(
+            dict(os.environ, PSModulePath="C:\\PS7\\Modules", TEMOIN="present"))
+        code, sortie = lancer_powershell(faux, nom="essai-env", env=env)
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("ABSENT present", sortie)
+
+    def test_psmodulepath_est_retire_quelle_que_soit_la_casse(self):
+        for nom in ("PSModulePath", "PSMODULEPATH", "psmodulepath"):
+            with self.subTest(nom=nom):
+                env = environnement_windows_powershell({nom: "x", "PATH": "p"})
+                self.assertEqual(env, {"PATH": "p"})
 
     def test_duree_ecrite_et_resultat_rendu(self):
         faux = [sys.executable, "-c", "print('ok'); raise SystemExit(3)"]
@@ -1985,6 +2195,56 @@ class LanceurManuelSousWindows(unittest.TestCase):
         self.assertEqual(code, 0, sortie)
         self.assertIn("FAUX-SERVEUR-LANCE", sortie)
 
+    def test_service_serveur_arrete_la_console_administrateur_est_encore_reconnue(self):
+        # C3-T3d1, F1. `net session` rend une erreur quand LanmanServer est inutilisable : la
+        # console administrateur passait pour ordinaire et le Python du PATH repartait. Un
+        # service seulement ARRÊTÉ ne suffit pas : « Server » démarre sur déclencheur (tube
+        # nommé srvsvc), et `net session` le relance (run 50057781939 : code 0 après
+        # Stop-Service). Le cas réel est le service DÉSACTIVÉ, durci par un poste verrouillé :
+        # on le désactive donc avant de l'arrêter. Seul un lanceur jetable le permet ; le type
+        # de démarrage d'origine est rétabli, puis le service redémarré, quoi qu'il arrive.
+        if os.environ.get(VARIABLE_LANCEUR_JETABLE) != "1":
+            if os.environ.get("GITHUB_ACTIONS"):
+                self.fail("%s devrait valoir 1 sur le lanceur CI : ce test ne se saute pas"
+                          % VARIABLE_LANCEUR_JETABLE)
+            self.skipTest("désactive le service Serveur : réservé à un lanceur jetable (définir %s=1)"
+                          % VARIABLE_LANCEUR_JETABLE)
+        powershell = shutil.which("powershell") or shutil.which("powershell.exe")
+        self.assertIsNotNone(powershell, "powershell.exe est introuvable")
+        env = environnement_windows_powershell()
+        origine = subprocess.run(
+            [powershell, "-NoProfile", "-Command", "(Get-Service LanmanServer).StartType"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120, env=env).stdout.decode("cp850", "replace").strip()
+        self.assertIn(origine, ("Automatic", "Manual", "Boot", "System"), origine)
+        self.addCleanup(subprocess.run, [
+            powershell, "-NoProfile", "-Command",
+            "Set-Service LanmanServer -StartupType %s -ErrorAction SilentlyContinue; "
+            "Start-Service LanmanServer -ErrorAction SilentlyContinue" % origine],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=120, env=env)
+        arret = subprocess.run(
+            [powershell, "-NoProfile", "-Command",
+             "Set-Service LanmanServer -StartupType Disabled -ErrorAction Stop; "
+             "Stop-Service LanmanServer -Force -ErrorAction Stop; "
+             "(Get-Service LanmanServer).Status"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120, env=env)
+        sortie_arret = arret.stdout.decode("cp850", "replace")
+        self.assertEqual(arret.returncode, 0, sortie_arret)
+        self.assertIn("Stopped", sortie_arret)
+        # Le témoin : l'ancienne détection est bien aveugle dans cet état (sinon le test ne
+        # prouverait rien) ; la nouvelle ne l'est pas.
+        ancienne = subprocess.run(
+            [serveur.chemin_systeme32("cmd.exe"), "/c", "net session >nul 2>&1"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertNotEqual(ancienne.returncode, 0, "net session répond encore : le service Serveur "
+                            "n'est pas désactivé, le test ne prouverait rien")
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("Console administrateur", sortie)
+        self.assertNotIn("FAUX-SERVEUR-LANCE", sortie)
+
 
 # ---------------------------------------------------------------------------
 # C3-T3b : l'installation réelle, tâches SYSTEM comprises.
@@ -2264,6 +2524,27 @@ class InstallationSousWindows(unittest.TestCase):
                 self.assertIn("dossierquedescomptesordinairespeuventmodifier", _normaliser(sortie),
                               sortie)
         self.assertEqual(self.etat_du_poste(), (set(), False))
+
+    def test_une_jonction_dans_le_chemin_de_la_racine_est_refusee_meme_en_verifier(self):
+        # C3-T3d1, F2 : le bac est réel, à la racine du volume, avec des droits irréprochables ;
+        # seul le chemin par lequel on le lance passe par une jonction. Sans F2, les droits des
+        # parents jugés étaient ceux de la cible, et l'installation passait.
+        jonction = os.path.join(racine_du_volume(), "bilan-jonction-" + secrets.token_hex(4))
+        resultat = subprocess.run(
+            [serveur.chemin_systeme32("cmd.exe"), "/c", "mklink", "/J", jonction, self.dossier],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=60)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        # Retirée la première des nettoyages (ordre inverse) : rmtree ne doit pas la suivre.
+        self.addCleanup(lambda: os.path.isdir(jonction) and os.rmdir(jonction))
+        # Témoin : par son chemin réel, -Verifier accepte ce même bac.
+        code, sortie = self.installer("-Verifier")
+        self.assertEqual(code, 0, sortie)
+        commande = [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    os.path.join(jonction, "installer-demarrage.ps1"), "-Verifier",
+                    "-Python", self.python, "-DerogationChiffrement", "essai CI"]
+        code, sortie = lancer_powershell(commande, nom="jonction -Verifier")
+        self.exiger_un_refus_sans_trace(code, sortie, "unlienouunejonction")
 
     def test_des_secrets_crees_par_un_autre_compte_sont_acceptes(self):
         # M16 (audit, moyen) : `serveur.py --config` et `generer_autorite.py`, lancés sans
