@@ -649,7 +649,11 @@ class PythonEmbarqueSousWindows(PosteNu, unittest.TestCase):
     def test_ce_que_le_pth_met_dans_sys_path_est_consigne(self):
         # Pas une garde : la mesure qui dit si le dossier du script entre dans sys.path
         # (audit C3-T3d1, M-d1.4). Écrite sur stderr, lue dans le journal de la CI.
-        sonde = os.path.join(self.bac, "sonde_chemin.py")
+        # La sonde vit hors du bac : `test_rien_n_est_ecrit_dans_le_bac_a_ce_stade` liste le bac,
+        # et l'ordre alphabétique des tests la lui montrerait (run 50243015097).
+        dossier_sonde = tempfile.mkdtemp(prefix="bilan-sonde-")
+        self.addCleanup(shutil.rmtree, dossier_sonde, ignore_errors=True)
+        sonde = os.path.join(dossier_sonde, "sonde_chemin.py")
         with open(sonde, "w") as f:
             f.write("import sys\nprint('SYS_PATH', sys.path, 'isole', sys.flags.isolated, "
                     "'safe_path', getattr(sys.flags, 'safe_path', None))\n")
