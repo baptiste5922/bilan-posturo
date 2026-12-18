@@ -25,7 +25,7 @@ nouvelle signature. Rien d'ici n'est appelé par le serveur : c'est le lot A.
     python3 -O -m unittest tests.test_certificat
 
 Les tests qui fabriquent un certificat, ou qui comparent à `cryptography`, en ont
-besoin : sans lui ils sont sautés, et la CI (Python 3.9 et 3.13) juge. Le reste
+besoin : sans lui ils sont sautés, et la CI (Python 3.9 et 3.14) juge. Le reste
 (lecteur, clé, signature, vocabulaire) n'en a pas besoin : il tourne sur une clé
 bâtie sur deux nombres premiers de Mersenne, publics, qui ne servent qu'ici.
 

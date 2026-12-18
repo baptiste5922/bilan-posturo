@@ -18,7 +18,7 @@ le démarrage tel qu'il est.
     python3 -O -m unittest tests.test_veille_certificat
 
 Les tests qui fabriquent un certificat ont besoin de `cryptography` : sans lui
-ils sont sautés, et la CI (Python 3.9 et 3.13) juge. Le serveur, lui, n'en a
+ils sont sautés, et la CI (Python 3.9 et 3.14) juge. Le serveur, lui, n'en a
 jamais besoin.
 
 Bibliothèque standard seule, hors ce point. Pas d'`assert` nu : il s'évaporerait

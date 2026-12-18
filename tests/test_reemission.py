@@ -26,7 +26,7 @@ ce fichier éprouve la décision, la bascule et la trace.
     python3 -O -m unittest tests.test_reemission
 
 Les tests qui fabriquent un certificat en ont besoin de `cryptography` : sans lui
-ils sont sautés, et la CI (Python 3.9 et 3.13) juge. Le serveur, lui, n'en a jamais
+ils sont sautés, et la CI (Python 3.9 et 3.14) juge. Le serveur, lui, n'en a jamais
 besoin. Pas d'`assert` nu : il s'évaporerait sous -O. Aucun fichier réel du
 cabinet n'est lu : tout naît dans un dossier jetable.
 """

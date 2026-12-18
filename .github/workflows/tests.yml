@@ -17,8 +17,11 @@ jobs:
         # ubuntu-24.04 et non ubuntu-latest : constaté le 17 novembre 2026, « latest » est
         # Ubuntu 26.04, pour laquelle setup-python n'a pas de Python 3.9 (le plancher du
         # projet). À rouvrir quand 3.9 sera servi sur 26.04 ou que le plancher montera.
+        # 3.14 et non 3.13 depuis le 18 décembre 2026 (D-P2) : c'est la version posée
+        # au cabinet (Python 3.14.11, « pour tous les utilisateurs », et embarqué par
+        # C3-T3d) ; la 3.13 n'a plus d'installeur Windows. 3.9 reste le plancher.
         os: [ubuntu-24.04, windows-latest, macos-latest]
-        python: ['3.9', '3.13']
+        python: ['3.9', '3.14']
         exclude:
           - os: macos-latest
             python: '3.9'
@@ -139,7 +142,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.14'
 
       - name: Install linters
         run: python -m pip install --upgrade pip pyflakes
