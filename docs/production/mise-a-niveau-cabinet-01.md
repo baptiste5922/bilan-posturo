@@ -6,7 +6,7 @@
 > Jamais encore déroulée : la répétition sur VM (annexe B) la juge avant le jour J.
 > Seconde revue (`docs/revues/C1-T4b-fiche-2.md`) : M1 et m1 à m9 repris.
 
-**SHA joué (`candidat-cabinet-01`) :** `<SHA à reporter après étiquetage>` — le même à la
+**SHA joué (`candidat-cabinet-01`) :** `25364a6a0c5ef764b765e89654df090cb20822b4` — le même à la
 répétition et au jour J (§0.1).
 
 Fiche d'exécution de **C1-T4b** : faire passer le PC et la tablette du cabinet pilote de
@@ -128,13 +128,13 @@ git rev-parse candidat-cabinet-01
 Étiquette **légère**, sans message : `git rev-parse` rend directement le SHA du commit, et
 aucun message d'étiquette n'échappe à la garde de confidentialité (CLAUDE.md).
 
-**SHA candidat :** `<SHA à reporter après étiquetage>` (répété en tête de la fiche).
+**SHA candidat :** `25364a6a0c5ef764b765e89654df090cb20822b4` (répété en tête de la fiche).
 
 **Contrôle, avant la répétition et de nouveau le matin du jour J** (`SHA=` le SHA noté
 ci-dessus, écrit à la main) :
 
 ```sh
-SHA=<SHA à reporter après étiquetage>
+SHA=25364a6a0c5ef764b765e89654df090cb20822b4
 git fetch origin --tags
 test "$(git rev-parse candidat-cabinet-01)" = "$SHA" && echo "étiquette conforme"
 git diff --stat "$SHA" origin/main -- . ':(exclude)docs' ':(exclude)CLAUDE.md' ':(exclude)README.md'   # doit être vide
@@ -157,7 +157,7 @@ l'archive porte des dates de fichiers, deux fabrications n'ont pas la même empr
 même archive sert à la répétition et au jour J ; la garder hors du dépôt.
 
 ```sh
-SHA=<SHA à reporter après étiquetage>
+SHA=25364a6a0c5ef764b765e89654df090cb20822b4
 test "$(git rev-parse candidat-cabinet-01)" = "$SHA" || echo "ÉTIQUETTE DÉPLACÉE : ARRÊTER"
 BAC=$(mktemp -d)
 git archive --format=tar "$SHA" | tar -x -C "$BAC"
