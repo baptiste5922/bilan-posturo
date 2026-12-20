@@ -1273,7 +1273,7 @@ Python peut alors être désinstallé (facultatif). Reste au chantier C1-T4 : re
 | P10 | Voie du paquet : lien court lu au téléphone, tapé par elle (§0.2) ; à défaut, clé USB postée. | **oui** | choix de Baptiste |
 | P11 | Le mot de passe actuel du formulaire, qu'elle doit retaper au §7. | **oui** | demander avant J |
 | P12 | `dossier_pdf` : relatif, absolu, lecteur réseau (refusé), sous `formulaire\` (refusé). | séance | §1.8 |
-| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | **oui** | §0.4 |
+| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre au SHA candidat, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) |
 | P14 | Le réseau du PC classé « Privé ». | séance | §1.10 |
 | P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | **oui** | page de la version, avant la répétition ; B-9 |
 | P16 | Espace disque : « deux fois le dossier, plus 1 Go » est une estimation. | non | B-29 |
