@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -2099,6 +2100,16 @@ class ProgrammeDeSonde(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.racine, "formulaire", "bilans")))
 
 
+# LibreSSL (le Python d'Apple) refuse toute chaîne dont l'autorité porte une contrainte de noms IP,
+# même la plus simple (mesuré le 20 décembre 2026, C3-T3d2) : une autorité neuve du cabinet en
+# porte une, donc ces épreuves, qui font parler un vrai client TLS à un vrai serveur, ne jugent
+# rien sous LibreSSL. La CI (OpenSSL, trois systèmes) les juge ; le cabinet y est (Python de
+# python.org).
+SOUS_OPENSSL = unittest.skipIf(
+    ssl.OPENSSL_VERSION.startswith("LibreSSL"),
+    "LibreSSL ne juge pas les contraintes de noms IP : la CI (OpenSSL) les juge")
+
+
 @unittest.skipIf(cryptography_absente(), "cryptography requis pour fabriquer les certificats")
 class SondeDeSante(unittest.TestCase):
     """`/sante` jugé avec l'autorité du cabinet seule : un vrai serveur, deux autorités."""
@@ -2122,6 +2133,7 @@ class SondeDeSante(unittest.TestCase):
         shutil.rmtree(cls.dossier, ignore_errors=True)
         shutil.rmtree(cls.etranger, ignore_errors=True)
 
+    @SOUS_OPENSSL
     def test_l_autorite_du_cabinet_est_acceptee(self):
         self.assertEqual(installation.une_sonde_de_sante(self.port, self.dossier), (True, ""))
         installation.sonder_sante(self.port, self.dossier, delai=5)
@@ -2178,6 +2190,7 @@ class SondeDeSante(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(motif, "silence")
 
+    @SOUS_OPENSSL
     def test_le_port_du_serveur_de_cette_installation_est_accepte_au_controle(self):
         # La réinstallation, serveur en marche : le port est tenu, mais par NOUS.
         self.assertFalse(installation.port_est_libre(self.port))
@@ -2187,6 +2200,7 @@ class SondeDeSante(unittest.TestCase):
         with self.assertRaises(installation.Refus):
             installation.controler_port(self.port, self.etranger)
 
+    @SOUS_OPENSSL
     def test_la_commande(self):
         sortie = io.StringIO()
         with contextlib.redirect_stdout(sortie):
