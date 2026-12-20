@@ -66,6 +66,26 @@ Mac ni les parties pures ne pouvaient voir :
 
 ## Lignes Windows
 
-À compléter avec les numéros des exécutions de la CI (voir le compte rendu de livraison) : les
-épreuves `CertificatSousWindows` et `PreparationRefuseeSousWindows` ne tournent que sur
-`windows-latest`.
+Trois branches jetables, chacune porteuse d'**une** mutation de `preparer-poste.ps1`, poussées
+puis **supprimées sans jamais être fusionnées** (`c3-t3d2-mutation-w1` à `w3`, runs 50666775872,
+50666778628, 50666781474). Le témoin est le même code sans mutation : **run 50667461717**, commit
+`10e2cf4`, sept jobs verts (quatre `test` hors Windows et les deux `test` Windows, `lint`,
+`scripts-windows`). La garde statique rougit sur les trois, sur tous les systèmes : seule la colonne
+Windows dit ce que **fait** la mutation.
+
+| Mutation | Épreuves Windows qui rougissent (3.14 et 3.9) |
+|---|---|
+| **W1 = M-d2.15 (contrat : M-d2.6)** — étape 7 : la seconde protection ne fait plus rien | `CertificatSousWindows.test_les_cles_et_la_configuration_sont_reservees_a_system_et_aux_administrateurs` (sous-épreuves `cle.pem`, `autorite-cle.pem`) : les clés neuves héritent de droits de lecture pour les utilisateurs |
+| **W2 = M-d2.14 (contrat : M-d2.7)** — `Cert:\CurrentUser\Root` | `CertificatSousWindows` tout entière, en `setUpClass` : l'étape 8 refuse (l'autorité n'est pas dans le magasin du PC) |
+| **W3** — étape 5 : la première protection ne fait plus rien | onze épreuves de `CertificatSousWindows` : `certificat` refuse de fabriquer sur une racine non protégée (`autorite.crt` n'existe pas), et `test_le_dossier_des_fournitures_n_est_pas_modifiable_par_un_compte_ordinaire` ainsi que le test des droits de `config.json` rougissent |
+
+**Numérotation.** Le contrat nomme M-d2.6 l'étape 7 retirée et M-d2.7 le `CurrentUser\Root` ; ce
+tableau-ci les range en M-d2.15 et M-d2.14 parce que M-d2.6 à M-d2.7 y ont servi à autre chose
+pendant le travail. Les sept mutations du contrat (M-d2.1 à M-d2.7) sont toutes jouées.
+
+## Découverte en marge : LibreSSL
+
+Trois épreuves de `SondeDeSante` (`tests/test_installation.py`), qui n'ont rien à voir avec
+`certificat`, rougissaient sous le Python d'Apple dès que `generer_autorite` fabriquait une
+autorité contrainte : même cause, même condition de saut (`SOUS_OPENSSL`). Sous OpenSSL (CI, trois
+systèmes) elles sont vertes.
