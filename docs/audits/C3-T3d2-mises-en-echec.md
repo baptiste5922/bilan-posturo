@@ -89,3 +89,53 @@ Trois épreuves de `SondeDeSante` (`tests/test_installation.py`), qui n'ont rien
 `certificat`, rougissaient sous le Python d'Apple dès que `generer_autorite` fabriquait une
 autorité contrainte : même cause, même condition de saut (`SOUS_OPENSSL`). Sous OpenSSL (CI, trois
 systèmes) elles sont vertes.
+
+## Reprise de l'audit (20 décembre 2026) : `fournitures\` et les clés neuves
+
+Les deux constats de `docs/audits/C3-T3d2.md` sont corrigés ; chaque correction a ses mutations,
+jouées dans une copie jetable par `git ls-files -z` (dépôt neuf sans origine), avec témoin, sous
+3.14, 3.14 `-O`, 3.9.6, 3.9.6 `-O` (chaque ligne du tableau sur les quatre ; **aucune anomalie** au final : trois lignes
+comptées d'abord en anomalie ont été reprises, une mutation mal écrite et deux épreuves qui ne
+mordaient pas, renforcées).
+
+| Id | Mutation | Épreuve qui rougit (4 interpréteurs) |
+|---|---|---|
+| N1 | `certificat` ne juge plus `fournitures\` | `test_un_proprietaire_ordinaire_de_fournitures_est_refuse_avant_toute_lecture`, `test_un_compte_ordinaire_qui_peut_ecrire_dans_fournitures_est_refuse` |
+| N1b | la racine n'est plus jugée avec `fournitures\` | `test_une_racine_que_l_on_peut_reprendre_est_refusee` |
+| N1c | les parents de la racine ne sont plus jugés | `test_un_parent_que_l_on_peut_reprendre_est_refuse_avant_toute_lecture` |
+| N2 | `proteger-racine` ne met plus `fournitures\` dans son plan | `ProtegerRacine.test_fournitures_est_protege_et_relu_quand_il_existe` |
+| N3 | la relecture finale de `proteger-racine` ignore `fournitures\` | `test_la_relecture_refuse_un_fournitures_qui_reste_a_un_compte_ordinaire` |
+| N3b | le parcours de `fournitures\` ne cherche plus de lien | `test_un_lien_dans_fournitures_est_refuse` |
+| N4 | `reserver_les_cles` n'est plus appelée | `test_les_cles_sont_reservees_avant_que_le_generateur_n_y_ecrive` et deux autres |
+| N5 | l'échec d'`icacls` sur une clé n'est plus un refus | `test_les_droits_d_une_cle_non_poses_refusent_avant_toute_ecriture` |
+| N6 | la relecture des droits d'une clé neuve est retirée | `test_des_droits_relus_trop_larges_refusent_avant_toute_ecriture` |
+| N7 | une clé vide compte comme produite | `test_une_cle_vide_n_est_pas_une_cle_produite` |
+| N8 | la clé de l'autorité est créée même si le certificat existe seul | `test_une_autorite_a_moitie_posee_ne_cree_pas_de_cle_de_plus` |
+| N9 | le plan des clés ne coupe plus l'héritage | `test_les_cles_sont_reservees_avant_que_le_generateur_n_y_ecrive` (2) |
+| N10 | `preparer-poste.ps1` : borne haute de `172.16/12` ramenée de 31 à 30 | `test_les_plages_privees_du_script_sont_celles_du_generateur` |
+| N11 | le générateur refuse une clé d'autorité vide | `test_les_cles_reservees_a_l_avance_par_installation_sont_acceptees_par_le_generateur` et sa voisine |
+| N12 | `CertificatSousWindows` sans son `skipUnless` | `ClassesWindowsSauteesAilleurs` |
+
+**Lignes Windows** : quatre branches jetables (`c3-t3d2-mutation-wn1`, `wn2`, `wn3`, `w1`), poussées
+puis supprimées, jamais fusionnées ; runs 50677994497, 50678006298, 50678018256 et 50678030529.
+Témoin : run **50677888309**, commit `439321e`, sept jobs verts.
+
+| Mutation | Épreuves Windows qui rougissent (3.14 et 3.9) |
+|---|---|
+| **WN1** `certificat` ne juge plus `fournitures\` | `test_certificat_refuse_un_fournitures_dont_le_proprietaire_est_ordinaire` (propriétaire posé explicitement : le groupe Utilisateurs). Sans la garde, `certificat` regénère même le certificat pour l'adresse d'essai : `test_le_certificat_couvre_l_adresse…` et `test_une_seconde_preparation…` rougissent par contrecoup. |
+| **WN2** `reserver_les_cles` ne pose plus de droits | `CertificatSousWindows.test_une_cle_nait_reservee_a_system_et_aux_administrateurs` (clé non protégée) |
+| **WN3** `proteger-racine` ne protège plus `fournitures\` | `test_le_dossier_des_fournitures_n_est_pas_modifiable_par_un_compte_ordinaire` : désormais **capable de rougir**, car le bac est d'abord rendu à un compte ordinaire (`laisser_fournitures_a_un_compte_ordinaire`) ; et `certificat` refuse ensuite (défense en profondeur), d'où l'échec de l'étape 6 |
+| **W1** (rejouée) étape 7 retirée | **garde statique seule** (`test_le_script_est_conforme`, `test_chaque_regle_de_l_adresse_et_du_certificat_rougit_pour_sa_raison`). Les épreuves Windows sur `cle.pem` ne rougissent plus : la clé naît désormais réservée, la seconde protection ne change plus ses droits. C'est le gain voulu ; la seconde protection reste pour le reste de la racine. |
+
+**Trois défauts de plus relevés par la CI en chemin**, que ni le Mac ni les parties pures ne
+pouvaient voir, tous corrigés avant la livraison :
+
+1. **`reserver_les_cles` faisait refuser le vrai générateur** : une clé d'autorité vide, sans
+   certificat, passait pour une « autorité incomplète » (run 50673716019 et suivants, étape 6). Le faux
+   générateur des tests purs ne le sait pas. `generer_autorite.cle_de_l_autorite_presente` exige
+   désormais une clé non vide, et un test fait jouer ensemble `reserver_les_cles` et le vrai
+   générateur en processus fils (N11).
+2. Une fonction insérée entre `@unittest.skipUnless` et sa classe avait retiré le saut de
+   `CertificatSousWindows` hors Windows (run 50675647864, Linux et macOS). Garde dérivée : N12.
+3. Les quatre branches jetables d'une première série, jouées sur le défaut n° 1, ont été supprimées
+   sans être lues : leurs rougeurs auraient été dues à un code cassé et non à leur mutation.
