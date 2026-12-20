@@ -648,6 +648,24 @@ class GenererAutorite(unittest.TestCase):
 
 
 @SANS_CRYPTOGRAPHY
+class ClassesWindowsSauteesAilleurs(unittest.TestCase):
+    """Un décorateur `skipUnless` posé sur autre chose que sa classe ne saute rien : sur un
+    lanceur Linux ou macOS de la CI, `setUpClass` échoue alors (relevé le 20 décembre 2026,
+    C3-T3d2 : une fonction insérée entre le décorateur et sa classe). Cette garde est jouée
+    HORS Windows, là où l'erreur se voit ; sous Windows elle n'a rien à dire."""
+
+    def test_toute_classe_sous_windows_est_sautee_hors_windows(self):
+        if os.name == "nt":
+            self.skipTest("hors Windows seulement")
+        classes = [c for n, c in sorted(globals().items())
+                   if isinstance(c, type) and issubclass(c, unittest.TestCase)
+                   and n.endswith("SousWindows")]
+        self.assertGreaterEqual(len(classes), 3)           # les classes du fichier, au moins
+        for classe in classes:
+            with self.subTest(classe.__name__):
+                self.assertTrue(getattr(classe, "__unittest_skip__", False))
+
+
 class GenerateurEnProcessusAPart(unittest.TestCase):
     """C3-T3d2 : `installation.lancer_le_generateur`, le vrai, sur les trois systèmes. Le dossier
     des roues est vide (le `cryptography` du Python d'essai suffit) : ce qui s'éprouve ici est le
@@ -1161,11 +1179,11 @@ def adresses_privees_de_l_interface(powershell):
     return adresses
 
 
-@unittest.skipUnless(os.name == "nt", "magasin de certificats et Program Files : Windows seulement")
 def serveur_sid_administrateurs():
     return installation.serveur.SID_ADMINISTRATEURS
 
 
+@unittest.skipUnless(os.name == "nt", "magasin de certificats et Program Files : Windows seulement")
 class CertificatSousWindows(PosteNu, unittest.TestCase):
     """C3-T3d2, critère 8.d2.4 : les étapes 0 à 9 de `preparer-poste.ps1`, pour de bon, sur un
     lanceur jetable. Le Python embarqué épinglé fabrique l'autorité avec les roues épinglées ;
