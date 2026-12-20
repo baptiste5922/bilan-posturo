@@ -2177,7 +2177,8 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 - **Contrat :** `docs/contrats/C7-T8.md`. **Mises en échec :**
   `docs/audits/C7-T8-mises-en-echec.md`.
 - **Fait le 20 décembre 2026** sur la branche `c7-t8-pem-strict`, **non fusionnée** : gel
-  jusqu'à la mise à niveau du pilote (C1-T4b), critère A13. CI : voir ci-dessous.
+  jusqu'à la mise à niveau du pilote (C1-T4b), critère A13. CI verte, sept jobs, run
+  50655072269 (commit `619900e`).
   - [x] `_der_du_pem` (`serveur/serveur.py`) : un seul bloc `CERTIFICATE`, base64 strict,
         mêmes règles de cadre que `certificat.der_unique`, sans valider le DER ; plus aucun
         appel au décodeur laxiste de `ssl` dans `serveur/`.
