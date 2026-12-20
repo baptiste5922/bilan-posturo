@@ -53,8 +53,16 @@ FIRST INSTALLATION — in this order
 
        Android — Settings, Security, Encryption & credentials,
                  Install from storage, CA certificate
-       Windows — Import-Certificate -FilePath autorite.crt
-                 -CertStoreLocation Cert:\CurrentUser\Root
+       Windows — in a PowerShell console opened AS ADMINISTRATOR
+                 (the PC-wide store, no dialog box, whichever
+                 account uses it):
+                 Import-Certificate -FilePath autorite.crt
+                 -CertStoreLocation Cert:\LocalMachine\Root
+
+   The cabinet authority only certifies the local network: a
+   public address is refused at step 6, and an authority created
+   from now on is worthless for any Internet site, even if its key
+   were stolen.
 
 8. Start:
 

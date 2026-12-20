@@ -1270,6 +1270,81 @@ ECRITURES_HORS_DU_PYTHON = re.compile(
     r"|Register-ScheduledTask|New-NetFirewall\w*|Set-NetFirewall\w*)(?![\w-])", re.IGNORECASE)
 
 
+ETAPES_DE_LA_PREPARATION = (0, 1, 2, 3, 5, 6, 7, 8, 9)
+APPEL_DE_LA_PROTECTION = "$installationPy proteger-racine"
+APPEL_DU_CERTIFICAT = "$installationPy certificat --adresse $adressePc"
+APPEL_DE_LA_PROTECTION_PS = "& $pythonConsole -B $installationPy proteger-racine"
+# Une valeur de l'étape 3 (adresse, MAC, passerelle) dans un message de refus : elle finirait dans
+# une capture d'écran envoyée au support (D-d11 : à l'écran seulement, jamais dans un refus).
+VARIABLES_DE_L_ADRESSE = re.compile(r"\$(?:adresse|adressePc|mac|passerelle|octets|choix)\b", re.IGNORECASE)
+
+
+def defauts_de_l_adresse_et_du_certificat(code, controle):
+    """Les règles des étapes 3 et 5 à 9 (C3-T3d2), jugées sur `code` (commentaires retirés) ;
+    `controle` est la position de l'appel de l'étape 2. Chacune a sa mutation dans
+    `PreparationDuPoste`."""
+    defauts = []
+    # Le magasin de la MACHINE, jamais celui d'un utilisateur : le compte qui installe n'est pas
+    # forcément celui du praticien, et l'import utilisateur ouvre une boîte de dialogue.
+    if "CurrentUser" in code:
+        defauts.append("l'autorité est posée dans le magasin d'un utilisateur (CurrentUser)")
+    if "Cert:\\LocalMachine\\Root" not in code:
+        defauts.append("l'autorité n'est pas posée dans Cert:\\LocalMachine\\Root")
+    # Ordre 5 -> 6 -> 7 -> 8 : la racine est protégée AVANT qu'une clé n'y soit écrite, puis
+    # de nouveau pour que les clés neuves soient réservées à SYSTEM et aux administrateurs.
+    protections = [m.start() for m in re.finditer(re.escape(APPEL_DE_LA_PROTECTION), code)]
+    certificat = code.find(APPEL_DU_CERTIFICAT)
+    magasin = code.find("Import-Certificate")
+    if len(protections) != 2:
+        defauts.append("la racine doit être protégée deux fois (avant et après les clés)")
+    elif certificat < 0 or magasin < 0 or not protections[0] < certificat < protections[1] < magasin:
+        defauts.append("l'ordre protection, certificat, protection, magasin n'est pas respecté")
+    # Rien n'écrit entre l'étape 3 et la protection : c'est ce qui borne la fenêtre où un compte
+    # ordinaire peut encore remplacer ce que SYSTEM exécutera (audit C3-T3d1, observation 1).
+    # L'étape 4 (d3) créera config.json et sera la seule écriture admise dans cet intervalle.
+    fin_etape_3 = code.find("Arreter-Si 3")
+    if protections and fin_etape_3 >= 0:
+        entre = code[fin_etape_3:protections[0]]
+        for m in ECRITURES_HORS_DU_PYTHON.finditer(entre):
+            if "--config" not in m.group(0):
+                defauts.append("écriture « %s » entre l'étape 3 et la protection de la racine"
+                               % m.group(0))
+    # La réservation est confirmée par le praticien ou déclarée par la CI, jamais supposée.
+    if not re.search(r'if \(\$ReservationFaite\) \{[^}]*\} else \{\s*\$reponse = Read-Host[^}]*'
+                     r'-ne "oui"\)\s*\{\s*throw', code):
+        defauts.append("la réservation de l'adresse n'est pas confirmée")
+    # L'étape 3 ne choisit qu'une interface en service avec une passerelle, et refuse l'ambiguïté.
+    if "Get-NetIPConfiguration" not in code:
+        defauts.append("l'adresse n'est pas relevée")
+    if not re.search(r'Where-Object \{[^}]*\$_\.NetAdapter\.Status -eq "Up"[^}]*\$_\.IPv4DefaultGateway', code):
+        defauts.append("la passerelle (interface en service) n'est pas exigée")
+    for condition, motif in (("$interfaces.Count -eq 0", "l'absence d'interface n'est pas refusée"),
+                             ("$choix.Count -eq 0", "une adresse désignée introuvable n'est pas refusée"),
+                             ("$choix.Count -gt 1", "plusieurs interfaces ne sont pas refusées")):
+        if not re.search(re.escape(condition) + r"\)\s*\{\s*throw", code):
+            defauts.append(motif)
+    for exigence, motif in (("$octets[0] -eq 10", "les plages privées ne sont pas jugées"),
+                            ("PrefixOrigin", "une adresse posée à la main n'est pas signalée"),
+                            ("NextHop", "la passerelle n'est pas affichée"),
+                            ("MacAddress", "l'adresse MAC n'est pas affichée")):
+        if exigence not in code:
+            defauts.append(motif)
+    for ligne in code.split("\n"):
+        if re.match(r"\s*throw\b", ligne) and VARIABLES_DE_L_ADRESSE.search(ligne):
+            defauts.append("une valeur de l'étape 3 dans un refus : " + ligne.strip()[:60])
+    # L'autorité n'est dite posée qu'une fois relue par son empreinte.
+    if "Thumbprint" not in code or not re.search(
+            r"-not \(Test-Path -LiteralPath \(Join-Path \$magasin \$empreinteAutorite\)\)\)\s*\{\s*throw",
+            code):
+        defauts.append("la présence de l'autorité dans le magasin n'est pas vérifiée par l'empreinte")
+    # « Pour la tablette » : le certificat PUBLIC et sa consigne, jamais une clé.
+    if "Pour la tablette" not in code or "CommonDesktopDirectory" not in code:
+        defauts.append("le dossier Pour la tablette est absent")
+    if re.search(r"\.pem|autorite-cle|cle\.pem|PRIVATE", code, re.IGNORECASE):
+        defauts.append("une clé est nommée dans le script : le dossier Pour la tablette n'en porte jamais")
+    return defauts
+
+
 def defauts_de_la_preparation(brut):
     """Les défauts de `preparer-poste.ps1` (octets), liste vide si tout va bien.
 
@@ -1290,14 +1365,17 @@ def defauts_de_la_preparation(brut):
         defauts.append("$ErrorActionPreference = \"Stop\" absent")
     if not re.search(r"^\$racine = \$PSScriptRoot\s*$", texte, re.MULTILINE):
         defauts.append("la racine n'est pas le dossier du script")
-    if not re.search(r"param\(\[int\]\$ArreterApres = 0\)", texte):
-        defauts.append("-ArreterApres absent")
+    if not re.search(r'param\(\[int\]\$ArreterApres = 0, \[string\]\$Adresse = "", '
+                     r"\[switch\]\$ReservationFaite\)", texte):
+        defauts.append("-ArreterApres, -Adresse ou -ReservationFaite absent")
     code = _retirer_commentaires(texte)
     for m in APPELS_INTERDITS_A_LA_PREPARATION.finditer(code):
         defauts.append("appel interdit « %s »" % m.group(0))
-    etapes = [code.find("Etape %d :" % n) for n in (0, 1, 2)]
+    # L'étape 4 (identité) est livrée par d3 : elle prendra sa place entre la 3 et la 5.
+    etapes = [code.find("Etape %d :" % n) for n in ETAPES_DE_LA_PREPARATION]
     if -1 in etapes or etapes != sorted(etapes):
-        defauts.append("les étapes 0, 1 et 2 ne se suivent pas dans l'ordre")
+        defauts.append("les étapes %s ne se suivent pas dans l'ordre"
+                       % ", ".join(str(n) for n in ETAPES_DE_LA_PREPARATION))
     pose = code.find("Expand-Archive")
     controle = code.find("controler-poste --python")
     if pose < 0 or controle < 0 or pose > controle:
@@ -1305,6 +1383,7 @@ def defauts_de_la_preparation(brut):
     for m in ECRITURES_HORS_DU_PYTHON.finditer(code):
         if controle < 0 or m.start() < controle:
             defauts.append("écriture « %s » avant l'étape 2" % m.group(0))
+    defauts += defauts_de_l_adresse_et_du_certificat(code, controle)
     # L'empreinte de l'archive est recalculée, comparée à l'épinglée, et refusée si elle
     # diffère : tout cela AVANT d'extraire.
     empreinte = code.find("Get-FileHash")
@@ -1357,7 +1436,9 @@ class PreparationDuPoste(unittest.TestCase):
             "#Requires retiré": self.muter("#Requires -RunAsAdministrator", "#Requires -Version 5"),
             "ErrorActionPreference retiré": self.muter('$ErrorActionPreference = "Stop"', "$x = 1"),
             "racine ailleurs": self.muter("$racine = $PSScriptRoot", "$racine = (Get-Location).Path"),
-            "-ArreterApres retiré": self.muter("param([int]$ArreterApres = 0)", "param()"),
+            "-ArreterApres retiré": self.muter(
+                'param([int]$ArreterApres = 0, [string]$Adresse = "", [switch]$ReservationFaite)',
+                "param()"),
             "M-d1.7 Set-NetIPAddress": self.muter(
                 "Arreter-Si 0" + crlf, "Arreter-Si 0" + crlf + "Set-NetIPAddress -IPAddress x" + crlf),
             "New-NetIPAddress": self.muter(
@@ -1388,6 +1469,77 @@ class PreparationDuPoste(unittest.TestCase):
         for nom, octets in mutations.items():
             with self.subTest(nom):
                 self.assertTrue(defauts_de_la_preparation(octets), nom)
+
+    def echanger(self, premier, second):
+        """Le texte du script où la PREMIÈRE occurrence de `premier` et l'unique occurrence de
+        `second` ont échangé leur place, en octets."""
+        self.assertEqual(self.texte.count(second), 1, second)
+        echange = self.texte.replace(premier, "@@PREMIER@@", 1).replace(second, premier, 1) \
+            .replace("@@PREMIER@@", second, 1)
+        return echange.encode("utf-8-sig")
+
+    def test_chaque_regle_de_l_adresse_et_du_certificat_rougit_pour_sa_raison(self):
+        """C3-T3d2 : chaque mutation doit faire apparaître le défaut QUI LUI correspond, pas un
+        défaut quelconque : sans cela, une règle qui ne mord plus resterait cachée derrière une
+        autre (le piège le plus coûteux du dépôt)."""
+        crlf = "\r\n"
+        etape_7 = ('Write-Host "Etape 7 : protection des cles."' + crlf
+                   + "& $pythonConsole -B $installationPy proteger-racine")
+        etape_5 = ('Write-Host "Etape 5 : protection du dossier de l\'application."' + crlf
+                   + "& $pythonConsole -B $installationPy proteger-racine")
+        certificat = "& $pythonConsole -B $installationPy certificat --adresse $adressePc"
+        # Les deux appels échangés : le certificat est fabriqué avant la première protection.
+        # (la méthode vit dans la classe : un échange se fait sur le texte, pas sur des octets)
+        mutations = {
+            "M-d2.7 CurrentUser\\Root": (self.muter(
+                'Cert:\\LocalMachine\\Root"', 'Cert:\\CurrentUser\\Root"'), "CurrentUser"),
+            "plus de LocalMachine": (self.muter(
+                'Cert:\\LocalMachine\\Root"', 'Cert:\\Machine\\Root"'), "LocalMachine"),
+            "M-d2.6 étape 7 retirée": (self.muter(etape_7, 'Write-Host "Etape 7 : protection des cles."'),
+                                       "protégée deux fois"),
+            "étape 5 retirée": (self.muter(etape_5, 'Write-Host "Etape 5 : protection du dossier de l\'application."'),
+                                "protégée deux fois"),
+            "certificat avant la première protection": (
+                self.echanger(APPEL_DE_LA_PROTECTION_PS, certificat), "ordre protection"),
+            "écriture entre l'étape 3 et la protection": (self.muter(
+                "Arreter-Si 3" + crlf, "Arreter-Si 3" + crlf + "Set-Content x y" + crlf),
+                "entre l'étape 3"),
+            "réservation jamais demandée": (self.muter("Read-Host", "Write-Host"),
+                                            "réservation"),
+            "-ReservationFaite retiré": (self.muter(
+                "if ($ReservationFaite) {", "if ($false) {"), "réservation"),
+            "interface sans passerelle admise": (self.muter(
+                "$_.IPv4DefaultGateway -and ", ""), "passerelle"),
+            "plusieurs interfaces admises": (self.muter(
+                "$choix.Count -gt 1", "$choix.Count -gt 99"), "plusieurs interfaces"),
+            "aucune interface admise": (self.muter(
+                "$interfaces.Count -eq 0", "$interfaces.Count -eq 99"), "absence d'interface"),
+            "plages privées non jugées": (self.muter(
+                "$octets[0] -eq 10", "$octets[0] -eq 99"), "plages privées"),
+            "adresse manuelle non signalée": (self.muter("PrefixOrigin", "Prefixe"), "à la main"),
+            "MAC non affichée": (self.muter("MacAddress", "Mac"), "MAC"),
+            "adresse dans un refus": (self.muter(
+                'throw "Reservation non confirmee : la faire',
+                'throw "Reservation non confirmee pour $adressePc : la faire'), "dans un refus"),
+            "passerelle dans un refus": (self.muter(
+                'throw "L\'adresse designee par -Adresse',
+                'throw "$passerelle : L\'adresse designee par -Adresse'), "dans un refus"),
+            "empreinte du magasin non vérifiée": (self.muter(
+                "if (-not (Test-Path -LiteralPath (Join-Path $magasin $empreinteAutorite))) {",
+                "if ($false) {"), "empreinte"),
+            "une clé dans Pour la tablette": (self.muter(
+                'Copy-Item -LiteralPath $fichierAutorite -Destination',
+                'Copy-Item -LiteralPath (Join-Path $racine "cle.pem") -Destination'), "clé"),
+            "dossier Pour la tablette retiré": (self.muter(
+                'Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Pour la tablette"',
+                'Join-Path $racine "tablette"'), "Pour la tablette"),
+            "-Adresse retiré": (self.muter('[string]$Adresse = "", ', ""), "-Adresse"),
+        }
+        for nom, (octets, fragment) in mutations.items():
+            with self.subTest(nom):
+                trouves = defauts_de_la_preparation(octets)
+                self.assertTrue(any(fragment in d for d in trouves),
+                                "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
 
     def test_une_etape_avant_les_prealables_ou_dans_le_desordre_rougit(self):
         # Les étapes se lisent dans l'ordre du fichier : 1 avant 0 est un défaut.
@@ -1705,12 +1857,17 @@ DELAI_POWERSHELL = 300
 
 def lancer_powershell(commande, delai=None, nom="powershell", env=None):
     """Lance `commande` ; rend (code de retour, sortie décodée). `env` : l'environnement
-    du processus, celui du test par défaut (voir `environnement_windows_powershell`).
+    du processus ; par défaut celui d'une console administrateur du cabinet, c'est-à-dire
+    celui du test SANS `PSModulePath` (voir `environnement_windows_powershell`) : un Windows
+    PowerShell 5.1 lancé par le pas de PowerShell 7 de la CI en hériterait, et perdrait les
+    cmdlets de `Microsoft.PowerShell.Utility` (C3-T3d2, reliquat de C3-T3d1 : toutes les
+    classes Windows, pas seulement celles de `preparer-poste.ps1`).
 
     Sur expiration, échoue en nommant la sortie partielle capturée avant
     l'arrêt : sans elle, on ne sait pas ce que PowerShell faisait (C7-T6).
     """
     delai = DELAI_POWERSHELL if delai is None else delai
+    env = environnement_windows_powershell() if env is None else env
     debut = time.monotonic()
     try:
         resultat = subprocess.run(
@@ -1774,6 +1931,21 @@ class LanceurPowershell(unittest.TestCase):
         code, sortie = lancer_powershell(faux, nom="essai-env", env=env)
         self.assertEqual(code, 0, sortie)
         self.assertIn("ABSENT present", sortie)
+
+    def test_sans_environnement_donne_psmodulepath_est_retire_par_defaut(self):
+        # Toutes les classes Windows passent par ici : aucune ne doit hériter du PSModulePath de
+        # PowerShell 7, dont la CI lance « Run tests ». Le témoin : un environnement explicite
+        # est rendu tel quel.
+        faux = [sys.executable, "-c",
+                "import os; print(next((v for k, v in os.environ.items() "
+                "if k.upper() == 'PSMODULEPATH'), 'ABSENT'), os.environ.get('TEMOIN', 'ABSENT'))"]
+        with unittest.mock.patch.dict(os.environ, {"PSModulePath": "C:\\PS7\\Modules",
+                                                   "TEMOIN": "present"}):
+            code, sortie = lancer_powershell(faux, nom="essai-defaut")
+            self.assertEqual(code, 0, sortie)
+            self.assertIn("ABSENT present", sortie)
+            code, sortie = lancer_powershell(faux, nom="essai-explicite", env=dict(os.environ))
+            self.assertIn("C:\\PS7\\Modules present", sortie)
 
     def test_psmodulepath_est_retire_quelle_que_soit_la_casse(self):
         for nom in ("PSModulePath", "PSMODULEPATH", "psmodulepath"):

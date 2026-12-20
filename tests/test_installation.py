@@ -15,6 +15,8 @@ tests/test_scripts_installation.py.
   ControlesEnLectureSeule           — python, lecteur, port, racine web ;
   PlanDeProtection / ProtegerRacine — les appels à icacls, jamais posés ici ;
   CommandesAEffetRefuseesHorsCabinet— hors Windows, et jamais depuis un dépôt ;
+  CertificatDuPosteNu               — `certificat --adresse` (C3-T3d2) : roues épinglées,
+                                      extraction, dossier jugé, effacement ;
   SondeDeSante                      — un vrai serveur en bac à sable, deux autorités ;
   GardesDuModule                    — bibliothèque standard, pas d'`assert`, cp1252.
 
@@ -28,7 +30,10 @@ sans quoi ils sont sautés (la CI juge). Pas d'`assert` nu : il s'évaporerait s
 
 import ast
 import contextlib
+import datetime
+import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -38,6 +43,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import zipfile
 
 DOSSIER_TESTS = os.path.dirname(os.path.abspath(__file__))
 PROJET = os.path.dirname(DOSSIER_TESTS)
@@ -1323,6 +1329,12 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
             code = installation.main(argv, racine or self.racine)
         return code, sortie.getvalue(), erreur.getvalue()
 
+    @staticmethod
+    def commande_complete(commande):
+        """La commande avec les arguments qu'elle exige : un refus de la garde doit arriver
+        avant l'usage, pas à sa place."""
+        return [commande] + (["--adresse", "192.168.1.13"] if commande == "certificat" else [])
+
     def interdire_les_effets(self):
         # Tout appel au système échoue bruyamment : un refus ne lance rien.
         for nom in ("lancer_icacls", "lire_droits_windows"):
@@ -1332,7 +1344,8 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def test_la_liste_des_commandes_a_effet(self):
-        self.assertEqual(set(installation.COMMANDES_A_EFFET), {"proteger-racine", "sonder-depot"})
+        self.assertEqual(set(installation.COMMANDES_A_EFFET),
+                         {"proteger-racine", "sonder-depot", "certificat"})
         self.assertFalse(set(installation.COMMANDES_A_EFFET)
                          & set(installation.COMMANDES_EN_LECTURE))
 
@@ -1341,7 +1354,7 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
         with unittest.mock.patch.object(installation, "est_windows", lambda: False):
             for commande in installation.COMMANDES_A_EFFET:
                 with self.subTest(commande):
-                    code, sortie, _ = self.lancer([commande])
+                    code, sortie, _ = self.lancer(self.commande_complete(commande))
                     self.assertEqual(code, 1)
                     self.assertIn("Windows", sortie)
                     self.assertEqual(sortie.count("\n"), 1)
@@ -1352,7 +1365,7 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
         with unittest.mock.patch.object(installation, "est_windows", lambda: True):
             for commande in installation.COMMANDES_A_EFFET:
                 with self.subTest(commande):
-                    code, sortie, _ = self.lancer([commande])
+                    code, sortie, _ = self.lancer(self.commande_complete(commande))
                     self.assertEqual(code, 1)
                     self.assertIn("dépôt Git", sortie)
 
@@ -1397,7 +1410,8 @@ class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
         for argv in ([], ["inconnue"], ["controler"], ["controler", "--python"],
                      ["controler", "--autre", "x"], ["proteger-racine", "en-trop"],
                      ["sonder-depot", "x"], ["sonder-sante"], ["sonder-sante", "--port", "x"],
-                     ["sonder-sante", "--port", "-1"]):
+                     ["sonder-sante", "--port", "-1"], ["certificat"], ["certificat", "--adresse"],
+                     ["certificat", "--autre", "x"], ["certificat", "--adresse", "x", "y"]):
             with self.subTest(argv=argv):
                 code, sortie, erreur = self.lancer(argv)
                 self.assertEqual(code, 2)
@@ -1514,6 +1528,514 @@ class ControlerLePoste(unittest.TestCase):
         self.assertIn("raccourci", sortie.getvalue())
         self.assertIn("lien", sortie.getvalue())
         self.assertNotIn(dehors, sortie.getvalue())
+
+
+def faire_roue(membres, liens=()):
+    """Les octets d'une roue d'essai (un zip) : `membres` donne {nom: contenu}, `liens` des noms
+    de lien symbolique. Les noms sont écrits tels quels, même un `..` ou un antislash."""
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as archive:
+        for nom, contenu in membres.items():
+            info = zipfile.ZipInfo("x")
+            info.filename = nom          # après la construction : ZipInfo « corrige » les séparateurs
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, contenu)
+        for nom in liens:
+            info = zipfile.ZipInfo("x")
+            info.filename = nom
+            info.external_attr = 0o120777 << 16
+            archive.writestr(info, "cible")
+    return tampon.getvalue()
+
+
+SAIN = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+ADRESSE = "192.168.1.13"
+
+
+class CertificatDuPosteNu(unittest.TestCase):
+    """C3-T3d2, `installation.py certificat --adresse` : les roues épinglées, leur extraction dans
+    un dossier de la racine, le générateur, l'effacement. Le générateur est un faux (il écrit les
+    quatre fichiers) : `GenerateurEnProcessusAPart`, dans test_poste_nu, joue le vrai ; `CertificatSousWindows`
+    joue le tout sous Windows."""
+
+    def setUp(self):
+        self.racine = faire_racine()
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        ecrire_config(self.racine, port=8000, dossier_pdf="bilans")
+        # Un poste nu : ni autorité ni clés, mais une configuration.
+        for nom in ("cle.pem", "certificat.pem", "autorite-cle.pem", "autorite.crt"):
+            os.remove(os.path.join(self.racine, nom))
+        self.roues = {
+            "cryptography-1.0-cp311-abi3-win_amd64.whl": faire_roue({
+                "cryptography/__init__.py": "# faux", "cryptography/hazmat/_rust.pyd": "binaire",
+                "cryptography-1.0.dist-info/METADATA": "Name: cryptography"}),
+            "cffi-1.0-cp314-cp314-win_amd64.whl": faire_roue({
+                "cffi/__init__.py": "# faux", "_cffi_backend.cp314-win_amd64.pyd": "binaire"}),
+        }
+        self.poser_les_roues(self.roues)
+        self.appels = []
+        patch = unittest.mock.patch.object(installation, "est_windows", lambda: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        # Aucun effacement ne doit attendre : un dossier récalcitrant échoue vite.
+        for nom, valeur in (("ESSAIS_D_EFFACEMENT", 2), ("PAUSE_D_EFFACEMENT", 0)):
+            patch = unittest.mock.patch.object(installation, nom, valeur)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def poser_les_roues(self, roues, epingler=None):
+        """Écrit `fournitures\\roues\\` et `epingles.json`. `epingler` : {nom: sha} pour épingler
+        autre chose que ce qui est posé."""
+        dossier = os.path.join(self.racine, "fournitures", "roues")
+        shutil.rmtree(os.path.join(self.racine, "fournitures"), ignore_errors=True)
+        os.makedirs(dossier)
+        for nom, octets in roues.items():
+            with open(os.path.join(dossier, nom), "wb") as f:
+                f.write(octets)
+        empreintes = epingler if epingler is not None else {
+            nom: hashlib.sha256(octets).hexdigest() for nom, octets in roues.items()}
+        self.ecrire_epingles([{"fichier": nom, "url": "https://exemple.org/" + nom,
+                               "sha256": sha} for nom, sha in empreintes.items()])
+
+    def ecrire_epingles(self, roues):
+        with open(os.path.join(self.racine, "fournitures", "epingles.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"version": 1, "roues": roues}, f)
+
+    def les_roues_oubliees(self):
+        return [n for n in os.listdir(self.racine) if n.startswith(".roues-")]
+
+    # Un générateur factice : il consigne ce qu'il voit, puis écrit les quatre fichiers.
+    def generateur(self, racine, dossier, adresse):
+        vu = sorted(os.path.relpath(os.path.join(d, n), dossier)
+                    for d, _, noms in os.walk(dossier) for n in noms)
+        self.appels.append({"racine": racine, "dossier": dossier, "adresse": adresse, "vu": vu})
+        for nom in ("autorite.crt", "autorite-cle.pem", "certificat.pem", "cle.pem"):
+            with open(os.path.join(racine, nom), "w") as f:
+                f.write("x")
+        return 0, "Autorité créée : autorite.crt\n"
+
+    def fabriquer(self, **options):
+        options.setdefault("generateur", self.generateur)
+        options.setdefault("lire", lambda chemin, recursif: [(os.path.basename(chemin), SAIN)])
+        options.setdefault("proprietaire", lambda chemin: BA)
+        return installation.certificat(ADRESSE, self.racine, **options)
+
+    # --- le chemin nominal ---------------------------------------------------------
+
+    def test_les_roues_sont_extraites_pour_le_generateur_puis_effacees(self):
+        sortie = self.fabriquer()
+        self.assertIn("Autorité créée", sortie)
+        self.assertEqual(len(self.appels), 1)
+        appel = self.appels[0]
+        self.assertEqual(appel["adresse"], ADRESSE)
+        self.assertEqual(appel["racine"], self.racine)
+        self.assertEqual(appel["vu"], sorted([
+            "cffi/__init__.py", "_cffi_backend.cp314-win_amd64.pyd",
+            "cryptography/__init__.py", os.path.join("cryptography", "hazmat", "_rust.pyd"),
+            os.path.join("cryptography-1.0.dist-info", "METADATA")]))
+        # Rien ne reste : ni le dossier des roues, ni une roue extraite.
+        self.assertEqual(self.les_roues_oubliees(), [])
+        self.assertFalse(os.path.exists(appel["dossier"]))
+
+    def test_le_dossier_temporaire_est_a_la_racine_et_jamais_dans_temp(self):
+        # M-d2.4 : un dossier sous %TEMP% serait inscriptible par la session ordinaire, qui y
+        # remplacerait une roue entre son extraction et son exécution en administrateur.
+        self.fabriquer()
+        dossier = self.appels[0]["dossier"]
+        self.assertEqual(os.path.dirname(dossier), self.racine)
+        self.assertTrue(os.path.basename(dossier).startswith(installation.PREFIXE_DES_ROUES))
+        self.assertFalse(serveur.chemin_contient(
+            serveur.forme_comparable(tempfile.gettempdir()), serveur.forme_comparable(dossier))
+            and serveur.forme_comparable(tempfile.gettempdir())
+            != serveur.forme_comparable(os.path.dirname(self.racine)))
+
+    def test_la_fonction_ne_passe_jamais_par_le_dossier_temporaire_du_systeme(self):
+        arbre = ast.parse(lire_texte(installation.__file__))
+        fonction = next(n for n in arbre.body
+                        if isinstance(n, ast.FunctionDef) and n.name == "certificat")
+        noms = {n.id for n in ast.walk(fonction) if isinstance(n, ast.Name)}
+        self.assertNotIn("tempfile", noms)
+        # Jamais `extractall` : chaque membre est jugé avant d'être écrit.
+        self.assertNotIn("extractall",
+                         {n.attr for n in ast.walk(arbre) if isinstance(n, ast.Attribute)})
+
+    def test_un_dossier_dont_les_droits_sont_en_trop_est_refuse_avant_toute_extraction(self):
+        # M-d2.4 : « dossier temporaire jugé ». La racine non protégée (étape 5 sautée) donne
+        # au dossier neuf les droits des comptes ordinaires : refus, avant d'y écrire une roue.
+        def lire(chemin, recursif):
+            if os.path.basename(chemin).startswith(installation.PREFIXE_DES_ROUES):
+                return [(os.path.basename(chemin), "D:AI(A;OICIID;0x1301bf;;;AU)(A;OICIID;FA;;;SY)")]
+            return [(os.path.basename(chemin), SAIN)]
+        with unittest.mock.patch.object(installation, "extraire_une_roue") as extraire:
+            with self.assertRaises(installation.Refus) as ctx:
+                self.fabriquer(lire=lire)
+        self.assertIn("proteger-racine", str(ctx.exception))
+        extraire.assert_not_called()
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_un_proprietaire_non_sur_du_dossier_est_refuse(self):
+        with self.assertRaises(installation.Refus):
+            self.fabriquer(proprietaire=lambda chemin: UN_UTILISATEUR)
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    # --- les roues épinglées -------------------------------------------------------------
+
+    def test_une_empreinte_fausse_refuse_sans_rien_extraire(self):
+        # M-d2.3 : sans la vérification des empreintes, ce test passerait.
+        un_nom = sorted(self.roues)[0]
+        fausses = {nom: hashlib.sha256(octets).hexdigest() for nom, octets in self.roues.items()}
+        fausses[un_nom] = fausses[un_nom][:-1] + ("0" if fausses[un_nom][-1] != "0" else "1")
+        self.poser_les_roues(self.roues, epingler=fausses)
+        with unittest.mock.patch.object(installation, "extraire_une_roue") as extraire:
+            with self.assertRaises(installation.Refus) as ctx:
+                self.fabriquer()
+        self.assertIn("empreinte", str(ctx.exception))
+        self.assertIn(un_nom, str(ctx.exception))
+        extraire.assert_not_called()
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_un_fichier_en_trop_refuse(self):
+        with open(os.path.join(self.racine, "fournitures", "roues", "autre.whl"), "wb") as f:
+            f.write(b"x")
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer()
+        self.assertIn("autre.whl", str(ctx.exception))
+        self.assertIn("pas épinglé", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+
+    def test_une_roue_manquante_refuse(self):
+        os.remove(os.path.join(self.racine, "fournitures", "roues", sorted(self.roues)[0]))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer()
+        self.assertIn("manque", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+
+    def test_un_dossier_des_roues_absent_refuse(self):
+        shutil.rmtree(os.path.join(self.racine, "fournitures", "roues"))
+        with self.assertRaises(installation.Refus):
+            self.fabriquer()
+
+    def test_une_roue_qui_est_un_dossier_refuse(self):
+        chemin = os.path.join(self.racine, "fournitures", "roues", sorted(self.roues)[0])
+        os.remove(chemin)
+        os.mkdir(chemin)
+        with self.assertRaises(installation.Refus):
+            self.fabriquer()
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_une_roue_qui_est_un_lien_refuse(self):
+        chemin = os.path.join(self.racine, "fournitures", "roues", sorted(self.roues)[0])
+        os.remove(chemin)
+        os.symlink(os.path.join(self.racine, "serveur", "serveur.py"), chemin)
+        with self.assertRaises(installation.Refus):
+            self.fabriquer()
+        self.assertEqual(self.appels, [])
+
+    def test_une_roue_trop_grosse_refuse_sans_etre_lue(self):
+        with unittest.mock.patch.object(installation, "TAILLE_MAXIMALE_D_UNE_ROUE", 10):
+            with self.assertRaises(installation.Refus):
+                self.fabriquer()
+
+    def test_les_epingles_mal_formees_refusent(self):
+        valides = [{"fichier": "a-1-py3-none-any.whl", "url": "https://x.org/a.whl",
+                    "sha256": "a" * 64}]
+        cas = {
+            "aucune roue": [],
+            "pas une liste": {},
+            "pas un objet": ["a.whl"],
+            "nom avec séparateur": [dict(valides[0], fichier="../a-1-py3-none-any.whl")],
+            "nom avec antislash": [dict(valides[0], fichier="x\\a.whl")],
+            "pas une roue": [dict(valides[0], fichier="a-1.zip")],
+            "empreinte en majuscules": [dict(valides[0], sha256="A" * 64)],
+            "empreinte trop courte": [dict(valides[0], sha256="a" * 63)],
+            "empreinte absente": [{"fichier": "a-1-py3-none-any.whl"}],
+            "doublon": valides + [dict(valides[0], fichier="A-1-py3-none-any.whl")],
+        }
+        for nom, roues in cas.items():
+            with self.subTest(nom):
+                self.ecrire_epingles(roues)
+                with self.assertRaises(installation.Refus):
+                    installation.lire_roues_epinglees(self.racine)
+        self.ecrire_epingles(valides)                       # témoin
+        self.assertEqual(installation.lire_roues_epinglees(self.racine),
+                         [("a-1-py3-none-any.whl", "a" * 64)])
+
+    def test_des_epingles_absentes_ou_illisibles_refusent(self):
+        chemin = os.path.join(self.racine, "fournitures", "epingles.json")
+        for contenu in (None, "{pas du json", "[]", '{"roues": "x"}'):
+            with self.subTest(contenu=contenu):
+                if contenu is None:
+                    os.remove(chemin)
+                else:
+                    with open(chemin, "w", encoding="utf-8") as f:
+                        f.write(contenu)
+                with self.assertRaises(installation.Refus):
+                    installation.lire_roues_epinglees(self.racine)
+
+    # --- l'extraction -----------------------------------------------------------------------
+
+    def refuse_a_l_extraction(self, roue, fragment="interdit"):
+        """Une roue épinglée (donc d'empreinte juste) dont l'extraction doit refuser, sans que
+        rien ne sorte du dossier et sans rien laisser derrière."""
+        self.poser_les_roues({"mauvaise-1-py3-none-any.whl": roue})
+        avant = sorted(os.listdir(os.path.dirname(self.racine)))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer()
+        self.assertIn(fragment, str(ctx.exception))
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.racine))), avant)
+        return str(ctx.exception)
+
+    def test_un_membre_qui_sort_du_dossier_refuse(self):
+        # `../x` : le seul cas que le contrat nomme, et le plus classique.
+        self.refuse_a_l_extraction(faire_roue({"../x": "pas ici"}))
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "x")))
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.racine), "x")))
+
+    def test_chaque_forme_de_chemin_interdit_refuse(self):
+        formes = {
+            "dossier parent au milieu": "a/../../x",
+            "absolu": "/x",
+            "volume": "C:/x",
+            "flux de données": "a:flux",
+            "antislash": "a\\b",
+            "composant vide": "a//b",
+            "point": "a/./b",
+            "joker": "a*b",
+            "caractère de contrôle": "a\x01b",
+        }
+        for nom, membre in formes.items():
+            with self.subTest(nom):
+                self.refuse_a_l_extraction(faire_roue({membre: "x"}))
+
+    def test_un_lien_symbolique_dans_une_roue_refuse(self):
+        self.refuse_a_l_extraction(faire_roue({"a/b.py": "x"}, liens=["a/lien"]), "lien symbolique")
+
+    def test_un_fichier_ecrit_deux_fois_refuse_au_lieu_d_ecraser(self):
+        roues = {"a-1-py3-none-any.whl": faire_roue({"a/__init__.py": "premier"}),
+                 "b-1-py3-none-any.whl": faire_roue({"a/__init__.py": "second"})}
+        self.poser_les_roues(roues)
+        with self.assertRaises(installation.Refus):
+            self.fabriquer()
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_une_extraction_demesuree_refuse(self):
+        with unittest.mock.patch.object(installation, "TAILLE_MAXIMALE_EXTRAITE", 10):
+            self.refuse_a_l_extraction(faire_roue({"a.py": "x" * 100}), "trop de données")
+
+    def test_trop_de_membres_refuse(self):
+        with unittest.mock.patch.object(installation, "MEMBRES_MAXIMUM", 1):
+            self.refuse_a_l_extraction(faire_roue({"a.py": "x", "b.py": "y"}), "trop de fichiers")
+
+    def test_une_archive_illisible_refuse(self):
+        # Des octets qui ne sont pas un zip, mais dont l'empreinte est celle qui est épinglée.
+        self.refuse_a_l_extraction(b"ceci n'est pas une archive", "archive lisible")
+
+    def test_une_archive_au_contenu_corrompu_refuse(self):
+        brute = bytearray(faire_roue({"a.py": "contenu à corrompre " * 50}))
+        position = brute.index(b"a.py") + len(b"a.py") + 4
+        brute[position] ^= 0xFF
+        self.refuse_a_l_extraction(bytes(brute), "archive lisible")
+
+    # --- l'effacement, quoi qu'il arrive -----------------------------------------------------------
+
+    def test_le_dossier_est_efface_meme_si_le_generateur_leve(self):
+        # M-d2.5 : sans le `finally`, un échec laisse les roues (du code) à la racine.
+        def generateur(racine, dossier, adresse):
+            self.appels.append(dossier)
+            raise RuntimeError("le générateur a planté")
+        with self.assertRaises(RuntimeError):
+            self.fabriquer(generateur=generateur)
+        self.assertEqual(len(self.appels), 1)
+        self.assertEqual(self.les_roues_oubliees(), [])
+        self.assertFalse(os.path.exists(self.appels[0]))
+
+    def test_le_dossier_est_efface_apres_un_delai_depasse(self):
+        def generateur(racine, dossier, adresse):
+            raise subprocess.TimeoutExpired("generer_autorite", 1)
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=generateur)
+        self.assertIn("délai", str(ctx.exception))
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_le_dossier_est_efface_apres_un_refus_du_generateur(self):
+        def generateur(racine, dossier, adresse):
+            return 1, "Adresse refusée\n"
+        with self.assertRaises(installation.Refus):
+            self.fabriquer(generateur=generateur)
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_un_dossier_qui_ne_s_efface_pas_est_un_refus_et_non_un_succes(self):
+        with unittest.mock.patch.object(installation.shutil, "rmtree", lambda *a, **k: None):
+            with self.assertRaises(installation.Refus) as ctx:
+                self.fabriquer()
+        self.assertIn("effacé", str(ctx.exception))
+
+    def test_un_dossier_laisse_par_une_execution_interrompue_est_efface_d_abord(self):
+        reste = os.path.join(self.racine, ".roues-0123456789abcdef")
+        os.makedirs(os.path.join(reste, "cryptography"))
+        with open(os.path.join(reste, "cryptography", "__init__.py"), "w") as f:
+            f.write("# code laissé")
+        self.fabriquer()
+        self.assertFalse(os.path.exists(reste))
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "liens POSIX")
+    def test_un_lien_nomme_comme_un_dossier_de_roues_refuse_sans_etre_suivi(self):
+        cible = os.path.realpath(tempfile.mkdtemp(prefix="bilan-cible-"))
+        self.addCleanup(shutil.rmtree, cible, ignore_errors=True)
+        with open(os.path.join(cible, "precieux.txt"), "w") as f:
+            f.write("x")
+        os.symlink(cible, os.path.join(self.racine, ".roues-lien"))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer()
+        self.assertIn(".roues-lien", str(ctx.exception))
+        self.assertTrue(os.path.exists(os.path.join(cible, "precieux.txt")))
+
+    # --- le générateur ----------------------------------------------------------------------------
+
+    def test_un_echec_du_generateur_ne_repete_pas_l_adresse(self):
+        def generateur(racine, dossier, adresse):
+            return 1, "Adresse refusée : %s n'est ni privée ni de bouclage.\n" % adresse
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=generateur)
+        message = str(ctx.exception)
+        self.assertNotIn(ADRESSE, message)
+        self.assertIn("<adresse>", message)
+        self.assertNotIn("\n", message)
+
+    def test_des_roues_incompletes_sont_nommees_comme_telles(self):
+        def generateur(racine, dossier, adresse):
+            return 1, "Module manquant.  Installez-le :  python3 -m pip install cryptography\n"
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=generateur)
+        self.assertIn("ne suffisent pas", str(ctx.exception))
+        self.assertNotIn("pip", str(ctx.exception))
+
+    def test_un_generateur_qui_ne_produit_pas_les_fichiers_attendus_refuse(self):
+        def generateur(racine, dossier, adresse):
+            return 0, "ok\n"
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=generateur)
+        self.assertIn("n'a pas produit", str(ctx.exception))
+
+    def test_le_generateur_lance_est_celui_de_la_racine_donnee(self):
+        # Le fils importe `generer_autorite` du dossier `serveur` de la RACINE, non de celui
+        # d'où ce module a été lancé : un bac d'essai ne doit jamais écrire ailleurs que chez lui.
+        appels = []
+
+        def faux_run(commande, **options):
+            appels.append((commande, options))
+            return subprocess.CompletedProcess(commande, 0, stdout="ok".encode("utf-8"))
+        with unittest.mock.patch.object(installation.subprocess, "run", faux_run):
+            code, sortie = installation.lancer_le_generateur(self.racine, "/roues", ADRESSE)
+        self.assertEqual((code, sortie), (0, "ok"))
+        commande, options = appels[0]
+        self.assertEqual(commande[:5], [sys.executable, "-I", "-B", "-X", "utf8"])
+        self.assertEqual(commande[-3:], [os.path.join(self.racine, "serveur"), "/roues", ADRESSE])
+        self.assertNotEqual(commande[-3], installation.DOSSIER_SCRIPT)
+        self.assertEqual(options["cwd"], self.racine)
+
+    def test_le_programme_du_fils_n_importe_que_le_generateur_et_met_les_roues_en_dernier(self):
+        arbre = ast.parse(installation.CODE_DU_GENERATEUR)
+        importes = {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
+        self.assertEqual(importes, {"sys", "generer_autorite"})
+        code = installation.CODE_DU_GENERATEUR
+        self.assertLess(code.index("insert(0, sys.argv[1])"), code.index("append(sys.argv[2])"))
+        self.assertLess(code.index("append(sys.argv[2])"), code.index("import generer_autorite"))
+
+    # --- ce qui est conservé --------------------------------------------------------------------------
+
+    def poser_un_certificat(self, jours=100, adresses=None, sans=()):
+        for nom in ("autorite.crt", "autorite-cle.pem", "certificat.pem", "cle.pem"):
+            chemin = os.path.join(self.racine, nom)
+            if nom in sans:
+                if os.path.exists(chemin):
+                    os.remove(chemin)
+            else:
+                with open(chemin, "w") as f:
+                    f.write("x")
+        lu = {"expire_le": datetime.datetime.now(datetime.timezone.utc)
+              + datetime.timedelta(days=jours),
+              "adresses": tuple(ipaddress_de(a) for a in (adresses or [ADRESSE, "127.0.0.1"]))}
+        patch = unittest.mock.patch.object(serveur, "lire_certificat", lambda chemin: lu)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_un_certificat_en_place_pour_cette_adresse_est_conserve(self):
+        self.poser_un_certificat()
+        # Sans roues, sans epingles : le saut ne les lit pas.
+        shutil.rmtree(os.path.join(self.racine, "fournitures"))
+        sortie = self.fabriquer()
+        self.assertIn("Certificat existant conservé", sortie)
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_ce_qui_ne_permet_pas_de_conserver_refabrique(self):
+        # Les témoins du test précédent : chacun, seul, fait fabriquer.
+        cas = {
+            "bientôt expiré": dict(jours=10),
+            "une autre adresse": dict(adresses=["192.168.1.99", "127.0.0.1"]),
+            "la clé du serveur manque": dict(sans=("cle.pem",)),
+            "le certificat manque": dict(sans=("certificat.pem",)),
+            "la clé de l'autorité manque": dict(sans=("autorite-cle.pem",)),
+            "l'autorité manque": dict(sans=("autorite.crt",)),
+        }
+        for nom, options in cas.items():
+            with self.subTest(nom):
+                self.appels.clear()
+                self.poser_un_certificat(**options)
+                self.fabriquer()
+                self.assertEqual(len(self.appels), 1)
+
+    def test_un_certificat_illisible_est_refabrique(self):
+        # `lire_certificat` ne lève jamais : un fichier qui n'en est pas un rend une réponse vide.
+        for nom in ("autorite.crt", "autorite-cle.pem", "certificat.pem", "cle.pem"):
+            with open(os.path.join(self.racine, nom), "w") as f:
+                f.write("pas un certificat")
+        self.fabriquer()
+        self.assertEqual(len(self.appels), 1)
+
+    # --- les refus de la commande ---------------------------------------------------------------------
+
+    def test_une_adresse_qui_n_en_est_pas_une_refuse(self):
+        for adresse in ("", "abc", "192.168.1", "192.168.1.999", "1.2.3.4; calc"):
+            with self.subTest(adresse=adresse):
+                with self.assertRaises(installation.Refus) as ctx:
+                    installation.certificat(adresse, self.racine, generateur=self.generateur)
+                self.assertNotIn(adresse or "\0", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+
+    def test_sans_configuration_la_commande_refuse(self):
+        # config.json d'abord : c'est l'ordre du script (l'identité précède toute clé).
+        os.remove(os.path.join(self.racine, "config.json"))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer()
+        self.assertIn("config.json", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+
+    def test_la_commande_rend_le_message_et_le_code_par_main(self):
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(installation, "lancer_le_generateur",
+                                        lambda racine, dossier, adresse: (0, "Autorité créée\n")), \
+                unittest.mock.patch.object(installation, "defauts_de_droits",
+                                           lambda *a, **k: []), \
+                contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+            code = installation.main(["certificat", "--adresse", ADRESSE], self.racine)
+        self.assertEqual(code, 1, sortie.getvalue())           # le faux générateur n'écrit pas les clés
+        self.assertIn("REFUS : Le générateur n'a pas produit", sortie.getvalue())
+        self.assertNotIn(ADRESSE, sortie.getvalue())
+
+
+def ipaddress_de(texte):
+    import ipaddress
+    return ipaddress.ip_address(texte)
 
 
 class ProgrammeDeSonde(unittest.TestCase):
@@ -1683,7 +2205,8 @@ class GardesDuModule(unittest.TestCase):
 
     def test_bibliotheque_standard_seule(self):
         autorises = {"http", "json", "os", "re", "secrets", "shutil", "ssl", "stat",
-                     "socket", "subprocess", "sys", "tempfile", "time", "ctypes", "serveur"}
+                     "socket", "subprocess", "sys", "tempfile", "time", "ctypes", "serveur",
+                     "datetime", "hashlib", "io", "ipaddress", "zipfile", "zlib"}
         importes = set()
         for noeud in ast.walk(self.arbre):
             if isinstance(noeud, ast.Import):

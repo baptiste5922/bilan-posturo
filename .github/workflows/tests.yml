@@ -44,13 +44,37 @@ jobs:
       - name: Install certificate tooling
         run: python -m pip install --upgrade pip cryptography
 
-      # Le Python embarqué épinglé (C3-T3d1) : rapatrié ET vérifié par le même outil que la
-      # fabrication du paquet, depuis outils/installateur/epingles.json (seule source de
-      # l'adresse et de l'empreinte). `PythonEmbarqueSousWindows` en a besoin ; sous GitHub
-      # Actions, son absence est un échec et non un saut.
-      - name: Fetch pinned embedded Python
+      # Les fournitures épinglées (C3-T3d1, C3-T3d2) : le Python embarqué ET les roues de
+      # cryptography, rapatriés ET vérifiés par le même outil que la fabrication du paquet,
+      # depuis outils/installateur/epingles.json (seule source des adresses et des empreintes).
+      # `PythonEmbarqueSousWindows` et `CertificatSousWindows` en ont besoin ; sous GitHub Actions,
+      # leur absence est un échec et non un saut.
+      #
+      # Deux protections contre un à-coup réseau, qui rougirait les deux jobs Windows avant
+      # « Run tests » sans rapport avec le code (revue C3-T3d1, M4) : un cache, clé = l'empreinte
+      # d'epingles.json (un cache restauré n'est jamais cru sur parole : `rapatrier` recalcule le
+      # SHA-256 de chaque fichier et remplace celui qui ne correspond pas) ; et trois essais, un
+      # fichier déjà vérifié n'étant jamais retéléchargé.
+      - name: Cache pinned fournitures
         if: runner.os == 'Windows'
-        run: python outils/installateur/fournitures.py rapatrier --vers "$env:RUNNER_TEMP\fournitures"
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\fournitures
+          key: fournitures-${{ hashFiles('outils/installateur/epingles.json') }}
+
+      - name: Fetch pinned embedded Python and wheels
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dossier = Join-Path $env:RUNNER_TEMP "fournitures"
+          for ($essai = 1; $essai -le 3; $essai++) {
+            python outils/installateur/fournitures.py rapatrier --vers $dossier
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($essai -eq 3) { exit 1 }
+            Start-Sleep -Seconds (15 * $essai)
+          }
+          python outils/installateur/fournitures.py verifier --dans $dossier
+          exit $LASTEXITCODE
 
       # BILAN_CI_WINDOWS_JETABLE (C3-T3b) : seul un lanceur jetable peut recevoir de
       # vraies tâches SYSTEM et une règle de pare-feu. `windows-latest` l'est ; un poste

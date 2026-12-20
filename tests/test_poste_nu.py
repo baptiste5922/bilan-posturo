@@ -6,6 +6,8 @@ Un poste nu n'a pas de Python. `preparer-poste.ps1` en pose un, embarqué, que
 - Tests PURS, sur les trois systèmes : la forme d'`epingles.json`, `rapatrier` et `verifier`
   contre un serveur HTTP local de test (aucun réseau réel), le refus d'un dossier situé dans
   le dépôt. Ils tournent sous `python3 -O`.
+- Tests de l'AUTORITÉ (C3-T3d2), avec `cryptography` (sautés sans, jugés en CI) : les contraintes
+  de nom d'une autorité neuve, les plages permises, le générateur lancé en processus à part.
 - Tests WINDOWS, sur un lanceur jetable seulement : le vrai Python embarqué épinglé, posé par
   le vrai `preparer-poste.ps1` dans `C:\\Program Files\\BilanPosturo`, exécute `serveur.py`,
   `maj.py` et `installation.py` d'un bac. C'est la preuve que le `._pth` de la distribution
@@ -24,7 +26,9 @@ test qui n'a jamais couru.
 import contextlib
 import hashlib
 import http.server
+import importlib.util
 import io
+import ipaddress
 import json
 import os
 import re
@@ -44,11 +48,16 @@ sys.path.insert(0, str(RACINE / "tests"))
 sys.path.insert(0, str(RACINE / "outils" / "installateur"))
 
 import fournitures  # noqa: E402
+import installation  # noqa: E402
+from test_integration import MOT_DE_PASSE, UTILISATEUR  # noqa: E402
 from test_scripts_installation import (  # noqa: E402
     VARIABLE_LANCEUR_JETABLE, _normaliser, dossier_jetable_sous_le_volume,
     environnement_windows_powershell, lancer_powershell)
 
 VARIABLE_FOURNITURES = "BILAN_FOURNITURES"
+CRYPTOGRAPHY_ABSENTE = importlib.util.find_spec("cryptography") is None
+SANS_CRYPTOGRAPHY = unittest.skipIf(
+    CRYPTOGRAPHY_ABSENTE, "cryptography requis pour fabriquer les certificats")
 
 
 # ---------------------------------------------------------------------------
@@ -402,6 +411,314 @@ class ModeleDeLaGarde(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# Les roues épinglées (C3-T3d2)
+# ---------------------------------------------------------------------------
+
+# Recopiées de https://pypi.org/pypi/<projet>/json (« digests.sha256 » de chaque fichier), puis
+# recoupées par un calcul local sur le fichier téléchargé (audit C3-T3d2) : changer une roue est
+# un geste conscient, jamais un effet de bord.
+ROUES_ATTENDUES = {
+    "cryptography-51.0.1-cp311-abi3-win_amd64.whl":
+        "4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854",
+    "cffi-2.1.1-cp314-cp314-win_amd64.whl":
+        "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48",
+    "pycparser-3.12-py3-none-any.whl":
+        "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+}
+
+
+class RouesEpinglees(unittest.TestCase):
+
+    def test_les_roues_sont_celles_de_pypi(self):
+        roues = {r["fichier"]: r["sha256"] for r in fournitures.lire_epingles()["roues"]}
+        self.assertEqual(roues, ROUES_ATTENDUES)
+
+    def test_chaque_roue_vient_de_pythonhosted_en_https_et_porte_son_nom(self):
+        for roue in fournitures.lire_epingles()["roues"]:
+            with self.subTest(roue["fichier"]):
+                self.assertTrue(roue["url"].startswith("https://files.pythonhosted.org/packages/"))
+                self.assertTrue(roue["url"].endswith("/" + roue["fichier"]))
+
+    def test_chaque_roue_est_pour_windows_64_bits_et_le_python_epingle(self):
+        # Le Python embarqué est 3.14 sous Windows 64 bits : une roue d'une autre plateforme ne
+        # s'importerait pas, et on le saurait un matin de visite.
+        version = fournitures.lire_epingles()["python"]["version"].split(".")
+        etiquette = "cp%s%s" % (version[0], version[1])
+        for nom in ROUES_ATTENDUES:
+            with self.subTest(nom):
+                plateforme = nom[:-len(".whl")].split("-")
+                self.assertTrue(plateforme[-1] in ("win_amd64", "any"), nom)
+                if plateforme[-1] == "win_amd64":
+                    # abi3 : compatible d'une version minimale à toutes les suivantes.
+                    self.assertTrue(plateforme[-2] == "abi3" or plateforme[-3] == etiquette, nom)
+
+    def test_les_deux_lecteurs_lisent_les_memes_roues(self):
+        # `fournitures.py` (chez l'éditeur) et `installation.py` (chez le client, sans `outils\`)
+        # ne partagent aucun code : leurs lectures de l'épingle ne doivent pas diverger.
+        dossier = os.path.realpath(tempfile.mkdtemp(prefix="bilan-epingles-"))
+        self.addCleanup(shutil.rmtree, dossier, ignore_errors=True)
+        os.makedirs(os.path.join(dossier, "fournitures"))
+        shutil.copy(fournitures.EPINGLES, os.path.join(dossier, "fournitures", "epingles.json"))
+        lues = installation.lire_roues_epinglees(dossier)
+        self.assertEqual(lues, [(r["fichier"], r["sha256"])
+                                for r in fournitures.lire_epingles()["roues"]])
+
+
+# ---------------------------------------------------------------------------
+# L'autorité : contraintes de nom et plages permises (C3-T3d2)
+# ---------------------------------------------------------------------------
+
+def copier_les_fichiers_suivis(bac, *chemins):
+    """Copie dans `bac` ce que Git suit sous `chemins` : jamais une copie d'arborescence, la
+    racine du dépôt porte les données réelles d'un cabinet."""
+    liste = subprocess.run(["git", "ls-files", "-z", "--"] + list(chemins), cwd=str(RACINE),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if liste.returncode != 0:
+        raise AssertionError("git ls-files a échoué : " + liste.stderr.decode("utf-8", "replace"))
+    for brut in liste.stdout.split(b"\0"):
+        if not brut:
+            continue
+        source = RACINE / os.fsdecode(brut)
+        if source.is_file():
+            cible = Path(bac) / os.fsdecode(brut)
+            cible.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(str(source), str(cible))
+
+
+@SANS_CRYPTOGRAPHY
+class GenererAutorite(unittest.TestCase):
+    """C3-T3d2, 8.d2.1 : `generer_autorite.py` en processus, dans un dossier jetable (ses chemins
+    sont des constantes de module, déplacées ici ; jamais la racine du dépôt)."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(RACINE / "serveur"))
+        import generer_autorite
+        cls.generer = generer_autorite
+        from cryptography import x509
+        cls.x509 = x509
+
+    def setUp(self):
+        self.dossier = os.path.realpath(tempfile.mkdtemp(prefix="bilan-autorite-"))
+        self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
+        for constante, nom in (("AUTORITE_CERT", "autorite.crt"), ("AUTORITE_CLE", "autorite-cle.pem"),
+                               ("SERVEUR_CERT", "certificat.pem"), ("SERVEUR_CLE", "cle.pem")):
+            patch = unittest.mock.patch.object(self.generer, constante, os.path.join(self.dossier, nom))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def lancer(self, *adresses):
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            code = self.generer.main(list(adresses))
+        return code, sortie.getvalue()
+
+    def chemin(self, nom):
+        return os.path.join(self.dossier, nom)
+
+    def octets(self, nom):
+        with open(self.chemin(nom), "rb") as f:
+            return f.read()
+
+    def autorite(self):
+        with open(self.chemin("autorite.crt"), "rb") as f:
+            return self.x509.load_pem_x509_certificate(f.read())
+
+    def contraintes(self):
+        try:
+            return self.autorite().extensions.get_extension_for_class(self.x509.NameConstraints)
+        except self.x509.ExtensionNotFound:
+            return None
+
+    def test_une_autorite_neuve_porte_une_contrainte_de_nom_critique(self):
+        code, _ = self.lancer("192.168.1.13")
+        self.assertEqual(code, 0)
+        extension = self.contraintes()
+        self.assertIsNotNone(extension, "aucune contrainte de nom")
+        self.assertTrue(extension.critical)
+        self.assertIsNone(extension.value.excluded_subtrees)
+
+    def test_la_contrainte_est_derivee_de_la_constante_des_plages(self):
+        # Une seule source (PLAGES_PERMISES, NOM_PERMIS) pour la contrainte et pour le refus.
+        self.lancer("192.168.1.13")
+        permis = self.contraintes().value.permitted_subtrees
+        noms = sorted(str(n.value) for n in permis if isinstance(n, self.x509.DNSName))
+        reseaux = sorted(str(n.value) for n in permis if isinstance(n, self.x509.IPAddress))
+        self.assertEqual(noms, [self.generer.NOM_PERMIS])
+        self.assertEqual(reseaux, sorted(str(ipaddress.ip_network(p))
+                                         for p in self.generer.PLAGES_PERMISES))
+        self.assertEqual(len(permis), 1 + len(self.generer.PLAGES_PERMISES))
+
+    def test_la_contrainte_suit_la_constante_et_le_refus_aussi(self):
+        # Le témoin de la source unique : changer la constante change les DEUX usages.
+        with unittest.mock.patch.object(self.generer, "PLAGES_PERMISES", ("192.168.0.0/16",)):
+            self.lancer("192.168.1.13")
+            reseaux = [str(n.value) for n in self.contraintes().value.permitted_subtrees
+                       if isinstance(n, self.x509.IPAddress)]
+            self.assertEqual(reseaux, ["192.168.0.0/16"])
+            with self.assertRaises(SystemExit):
+                self.lancer("10.1.2.3")
+
+    def test_une_autorite_relue_n_est_pas_modifiee(self):
+        # Une autorité déjà installée sur des appareils : la relire à l'identique, sinon ils ne
+        # reconnaissent plus le serveur. Fabriquée SANS contrainte (le retour arrière de §11),
+        # puis relue contrainte allumée : elle reste telle quelle.
+        with unittest.mock.patch.object(self.generer, "CONTRAINTES_DE_NOM", False):
+            self.lancer("192.168.1.13")
+        self.assertIsNone(self.contraintes())
+        avant, avant_cle = self.octets("autorite.crt"), self.octets("autorite-cle.pem")
+        self.lancer("192.168.1.14")
+        self.assertEqual(self.octets("autorite.crt"), avant)
+        self.assertEqual(self.octets("autorite-cle.pem"), avant_cle)
+        self.assertIsNone(self.contraintes())
+
+    def test_une_autorite_contrainte_relue_reste_contrainte_et_identique(self):
+        self.lancer("192.168.1.13")
+        avant = self.octets("autorite.crt")
+        code, sortie = self.lancer("192.168.1.99")
+        self.assertEqual(code, 0)
+        self.assertIn("réutilisée", sortie)
+        self.assertEqual(self.octets("autorite.crt"), avant)
+        self.assertIsNotNone(self.contraintes())
+
+    def test_le_retour_arriere_rend_une_autorite_sans_contrainte(self):
+        # CONTRAINTES_DE_NOM = False : le geste de §11 si Chrome Android refusait l'autorité.
+        with unittest.mock.patch.object(self.generer, "CONTRAINTES_DE_NOM", False):
+            self.lancer("192.168.1.13")
+        self.assertIsNone(self.contraintes())
+
+    def test_les_adresses_permises(self):
+        for adresse in ("192.168.1.13", "127.0.0.1", "10.1.2.3", "10.255.255.255", "172.16.0.1",
+                        "172.31.255.254", "::1", "fd12:3456:789a::1", "fc00::1"):
+            with self.subTest(adresse):
+                self.assertTrue(self.generer.adresse_permise(ipaddress.ip_address(adresse)))
+
+    def test_les_adresses_refusees(self):
+        for adresse in ("8.8.8.8", "1.1.1.1", "11.0.0.1", "172.15.255.255", "172.32.0.1",
+                        "192.167.255.255", "192.169.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.0",
+                        "255.255.255.255", "2001:db8::1", "fe80::1", "::", "::ffff:8.8.8.8",
+                        "fe00::1"):
+            with self.subTest(adresse):
+                self.assertFalse(self.generer.adresse_permise(ipaddress.ip_address(adresse)))
+
+    def test_une_adresse_publique_est_refusee_et_ne_laisse_rien(self):
+        # 8.8.8.8 : la mutation M-d2.2 (refus retiré) fait rougir ce test.
+        with self.assertRaises(SystemExit) as ctx:
+            self.lancer("8.8.8.8")
+        self.assertIn("8.8.8.8", str(ctx.exception.code))
+        self.assertIn("réseau", str(ctx.exception.code))
+        # Rien n'a été créé : ni autorité, ni clé, ni certificat.
+        self.assertEqual(os.listdir(self.dossier), [])
+
+    def test_une_adresse_publique_parmi_d_autres_refuse_tout(self):
+        with self.assertRaises(SystemExit):
+            self.lancer("192.168.1.13", "8.8.8.8")
+        self.assertEqual(os.listdir(self.dossier), [])
+
+    def test_une_adresse_privee_et_une_de_bouclage_sont_acceptees(self):
+        for adresse in ("192.168.1.13", "127.0.0.1"):
+            with self.subTest(adresse):
+                for nom in os.listdir(self.dossier):
+                    os.remove(self.chemin(nom))
+                code, _ = self.lancer(adresse)
+                self.assertEqual(code, 0)
+
+    def test_le_certificat_du_serveur_couvre_l_adresse_et_le_bouclage(self):
+        self.lancer("192.168.1.13")
+        with open(self.chemin("certificat.pem"), "rb") as f:
+            certificat = self.x509.load_pem_x509_certificate(f.read())
+        san = certificat.extensions.get_extension_for_class(self.x509.SubjectAlternativeName).value
+        adresses = {str(a) for a in san.get_values_for_type(self.x509.IPAddress)}
+        self.assertEqual(adresses, {"192.168.1.13", "127.0.0.1", "::1"})
+        self.assertEqual(san.get_values_for_type(self.x509.DNSName), ["localhost"])
+
+    def test_le_conseil_cite_le_magasin_de_la_machine(self):
+        _, sortie = self.lancer("192.168.1.13")
+        self.assertIn("LocalMachine", sortie)
+        self.assertNotIn("CurrentUser", sortie)
+        self.assertNotIn("CurrentUser", (RACINE / "serveur" / "generer_autorite.py").read_text(
+            encoding="utf-8"))
+
+    def test_sans_adresse_le_script_dit_comment_s_en_servir(self):
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1)
+        self.assertIn("generer_autorite.py", sortie)
+        code, _ = self.lancer("--help")
+        self.assertEqual(code, 0)
+
+
+@SANS_CRYPTOGRAPHY
+class GenerateurEnProcessusAPart(unittest.TestCase):
+    """C3-T3d2 : `installation.lancer_le_generateur`, le vrai, sur les trois systèmes. Le dossier
+    des roues est vide (le `cryptography` du Python d'essai suffit) : ce qui s'éprouve ici est le
+    MÉCANISME du processus fils, son isolement et l'endroit où il écrit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.piege = os.path.realpath(tempfile.mkdtemp(prefix="bilan-piege-"))
+        cls.addClassCleanup(shutil.rmtree, cls.piege, ignore_errors=True)
+        for nom in ("json.py", "generer_autorite.py"):
+            with open(os.path.join(cls.piege, nom), "w") as f:
+                f.write("import sys\nsys.stdout.write('PIEGE\\n')\n")
+
+    def setUp(self):
+        self.bac = os.path.realpath(tempfile.mkdtemp(prefix="bilan-generateur-"))
+        self.addCleanup(shutil.rmtree, self.bac, ignore_errors=True)
+        copier_les_fichiers_suivis(self.bac, "serveur")
+        self.roues = os.path.join(self.bac, ".roues-essai")
+        os.mkdir(self.roues)
+
+    def test_le_fils_ecrit_dans_la_racine_donnee_et_nulle_part_ailleurs(self):
+        code, sortie = installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        self.assertEqual(code, 0, sortie)
+        for nom in ("autorite.crt", "autorite-cle.pem", "certificat.pem", "cle.pem"):
+            self.assertTrue(os.path.isfile(os.path.join(self.bac, nom)), nom)
+        self.assertIn("LocalMachine", sortie)
+        # La racine d'où ce test tourne n'a rien reçu de ce fils.
+        self.assertNotIn(str(RACINE), sortie)
+
+    def test_l_autorite_du_fils_est_contrainte(self):
+        from cryptography import x509
+        installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        with open(os.path.join(self.bac, "autorite.crt"), "rb") as f:
+            autorite = x509.load_pem_x509_certificate(f.read())
+        extension = autorite.extensions.get_extension_for_class(x509.NameConstraints)
+        self.assertTrue(extension.critical)
+
+    def test_une_adresse_publique_est_refusee_par_le_fils_sans_rien_ecrire(self):
+        code, sortie = installation.lancer_le_generateur(self.bac, self.roues, "8.8.8.8")
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("refusée", sortie)
+        for nom in ("autorite.crt", "autorite-cle.pem", "certificat.pem", "cle.pem"):
+            self.assertFalse(os.path.exists(os.path.join(self.bac, nom)), nom)
+
+    def test_pythonpath_et_le_dossier_courant_sont_ignores(self):
+        # `-I` : le fils ne lit ni PYTHONPATH ni le dossier courant (la racine du bac).
+        with open(os.path.join(self.bac, "generer_autorite.py"), "w") as f:
+            f.write("import sys\nsys.stdout.write('PIEGE\\n')\nsys.exit(0)\n")
+        with unittest.mock.patch.dict(os.environ, {"PYTHONPATH": self.piege}):
+            code, sortie = installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("PIEGE", sortie)
+        self.assertTrue(os.path.isfile(os.path.join(self.bac, "autorite.crt")))
+
+    def test_une_roue_ne_masque_ni_la_bibliotheque_standard_ni_le_generateur(self):
+        # Le dossier des roues vient EN DERNIER dans sys.path : il ne peut rien masquer.
+        for nom in ("json.py", "generer_autorite.py"):
+            shutil.copy(os.path.join(self.piege, nom), os.path.join(self.roues, nom))
+        code, sortie = installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("PIEGE", sortie)
+
+    def test_le_dossier_des_roues_peut_etre_efface_aussitot_apres(self):
+        # Le fils a fini : rien n'y tient plus un fichier ouvert (sous Windows, un .pyd chargé
+        # ne s'efface pas tant que son processus vit : d'où le processus à part).
+        installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        shutil.rmtree(self.roues)
+        self.assertFalse(os.path.exists(self.roues))
+
+
+# ---------------------------------------------------------------------------
 # Le mode isolé du `._pth`, éprouvé partout par `python -I`
 # ---------------------------------------------------------------------------
 
@@ -526,10 +843,15 @@ class PosteNu(object):
         cls.addClassCleanup(effacer, cls.dossier_bilan)
 
     @classmethod
-    def fabriquer_un_bac(cls, epingles_texte=None, archive=None):
+    def fabriquer_un_bac(cls, epingles_texte=None, archive=None, pour_le_certificat=False):
         """Un bac à la racine du volume : `serveur\\`, `preparer-poste.ps1` et `fournitures\\`.
         Copié par `git ls-files -z`, jamais par copie d'arborescence (les données réelles d'un
-        cabinet vivent à la racine du dépôt)."""
+        cabinet vivent à la racine du dépôt).
+
+        `pour_le_certificat` (C3-T3d2) : ajoute ce que les étapes 5 à 9 exigent d'un paquet — les
+        roues épinglées dans `fournitures\\roues\\`, un dossier `formulaire\\` et un `config.json`
+        que le TEST écrit (en d3, c'est l'étape 4 qui le fera, le mot de passe étant saisi par
+        `getpass`, qui lit la console et non l'entrée standard)."""
         bac = dossier_jetable_sous_le_volume("bilan-poste-")
         liste = subprocess.run(
             ["git", "ls-files", "-z", "--", "serveur", "preparer-poste.ps1"], cwd=str(RACINE),
@@ -556,6 +878,18 @@ class PosteNu(object):
                 f.write(epingles_texte)
         source_archive = archive or os.path.join(cls.dossier_fournitures, cls.python["fichier"])
         shutil.copy(source_archive, os.path.join(bac, "fournitures", cls.python["fichier"]))
+        if pour_le_certificat:
+            os.makedirs(os.path.join(bac, "fournitures", "roues"))
+            for roue in cls.epingles["roues"]:
+                shutil.copy(os.path.join(cls.dossier_fournitures, "roues", roue["fichier"]),
+                            os.path.join(bac, "fournitures", "roues", roue["fichier"]))
+            os.makedirs(os.path.join(bac, "formulaire"))
+            with open(os.path.join(bac, "formulaire", "index.html"), "w", encoding="utf-8") as f:
+                f.write("<!doctype html>")
+            with open(os.path.join(bac, "config.json"), "w", encoding="utf-8") as f:
+                json.dump({"port": 8000, "dossier_pdf": "bilans", "utilisateur": UTILISATEUR,
+                           "mot_de_passe": installation.serveur.hacher(MOT_DE_PASSE),
+                           "certificat": "certificat.pem", "cle_privee": "cle.pem"}, f)
         return bac
 
     @classmethod
@@ -770,6 +1104,201 @@ class PreparationRefuseeSousWindows(PosteNu, unittest.TestCase):
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("unlienouunejonction", _normaliser(sortie), sortie)
         self.assertEqual(sorted(os.listdir(bac)), avant)
+
+
+def adresses_privees_de_l_interface(powershell):
+    """Les adresses privées que l'étape 3 pourrait choisir : celles des interfaces en service qui
+    ont une passerelle IPv4, relevées comme le script. Le relevé complet est écrit sur stderr :
+    c'est la mesure qui dit, dans le journal de la CI, ce que le lanceur offre vraiment."""
+    commande = (
+        "Get-NetIPConfiguration | ForEach-Object { 'INTERFACE|' + $_.InterfaceAlias + '|' + "
+        "$_.NetAdapter.Status + '|' + (@($_.IPv4Address | ForEach-Object { $_.IPAddress }) -join ',') "
+        "+ '|' + (@($_.IPv4DefaultGateway | ForEach-Object { $_.NextHop }) -join ',') }")
+    code, sortie = lancer_powershell(
+        [powershell, "-NoProfile", "-Command", commande], nom="releve-des-interfaces",
+        env=environnement_windows_powershell())
+    sys.stderr.write("RELEVE_DES_INTERFACES\n%s\n" % sortie.strip())
+    adresses = []
+    for ligne in sortie.splitlines():
+        champs = ligne.strip().split("|")
+        if len(champs) == 5 and champs[0] == "INTERFACE" and champs[2] == "Up" and champs[4]:
+            for texte in champs[3].split(","):
+                try:
+                    adresse = ipaddress.ip_address(texte)
+                except ValueError:
+                    continue
+                if adresse.version == 4 and adresse.is_private and not adresse.is_loopback \
+                        and not adresse.is_link_local:
+                    adresses.append(texte)
+    return adresses
+
+
+@unittest.skipUnless(os.name == "nt", "magasin de certificats et Program Files : Windows seulement")
+class CertificatSousWindows(PosteNu, unittest.TestCase):
+    """C3-T3d2, critère 8.d2.4 : les étapes 0 à 9 de `preparer-poste.ps1`, pour de bon, sur un
+    lanceur jetable. Le Python embarqué épinglé fabrique l'autorité avec les roues épinglées ;
+    l'autorité entre dans `Cert:\\LocalMachine\\Root`. Le test écrit `config.json` lui-même (en d3,
+    l'étape 4 le fera : `getpass` lit la console, pas l'entrée standard).
+
+    Nettoyage : l'autorité est retirée du magasin PAR EMPREINTE, le dossier public, `Program
+    Files\\BilanPosturo` et le bac sont effacés."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_lanceur_jetable()
+        adresses = adresses_privees_de_l_interface(cls.powershell)
+        if not adresses:
+            raise AssertionError("aucune interface en service n'a de passerelle IPv4 et une adresse "
+                                 "privée : voir RELEVE_DES_INTERFACES ci-dessus")
+        cls.adresse = adresses[0]
+        code, sortie = lancer_powershell(
+            [cls.powershell, "-NoProfile", "-Command",
+             "[Environment]::GetFolderPath('CommonDesktopDirectory')"],
+            nom="bureau-public", env=environnement_windows_powershell())
+        cls.bureau_public = sortie.strip()
+        cls.pour_la_tablette = os.path.join(cls.bureau_public, "Pour la tablette")
+        if not os.path.isdir(cls.bureau_public):
+            raise AssertionError("le Bureau public est introuvable : %r" % cls.bureau_public)
+        if os.path.exists(cls.pour_la_tablette):
+            raise AssertionError("le poste n'est pas vierge : %s existe" % cls.pour_la_tablette)
+        cls.bac = cls.fabriquer_un_bac(pour_le_certificat=True)
+        cls.addClassCleanup(effacer, cls.bac)
+        cls.addClassCleanup(effacer, cls.pour_la_tablette)
+        cls.addClassCleanup(cls.retirer_l_autorite_du_magasin)
+        cls.code, cls.sortie = cls.preparer(cls.bac, "-ReservationFaite", "-Adresse", cls.adresse)
+
+    @classmethod
+    def empreinte_de_l_autorite(cls, chemin=None):
+        """L'empreinte SHA-1 (celle de `X509Certificate2.Thumbprint`) de autorite.crt du bac."""
+        import ssl
+        chemin = chemin or os.path.join(cls.bac, "autorite.crt")
+        with open(chemin, "r", encoding="ascii") as f:
+            der = ssl.PEM_cert_to_DER_cert(f.read())
+        return hashlib.sha1(der).hexdigest().upper()
+
+    @classmethod
+    def retirer_l_autorite_du_magasin(cls):
+        if not os.path.isfile(os.path.join(cls.bac, "autorite.crt")):
+            return
+        empreinte = cls.empreinte_de_l_autorite()
+        lancer_powershell(
+            [cls.powershell, "-NoProfile", "-Command",
+             "$ErrorActionPreference = 'SilentlyContinue'; "
+             "Remove-Item -LiteralPath 'Cert:\\LocalMachine\\Root\\%s' -Force" % empreinte],
+            nom="retrait-de-l-autorite", env=environnement_windows_powershell())
+
+    def est_dans_le_magasin(self, empreinte):
+        code, sortie = lancer_powershell(
+            [self.powershell, "-NoProfile", "-Command",
+             "Write-Output ('PRESENT|' + (Test-Path -LiteralPath "
+             "'Cert:\\LocalMachine\\Root\\%s'))" % empreinte],
+            nom="presence-dans-le-magasin", env=environnement_windows_powershell())
+        return "PRESENT|True" in sortie
+
+    def chemin(self, nom):
+        return os.path.join(self.bac, nom)
+
+    def test_la_preparation_va_jusqu_a_l_etape_9(self):
+        plat = _normaliser(self.sortie)
+        self.assertEqual(self.code, 0, self.sortie)
+        positions = [plat.find("Etape%d:" % n) for n in (0, 1, 2, 3, 5, 6, 7, 8, 9)]
+        self.assertNotIn(-1, positions, self.sortie)
+        self.assertEqual(positions, sorted(positions), self.sortie)
+        self.assertNotIn("Etape4:", plat)
+
+    def test_l_etape_3_affiche_l_adresse_la_mac_et_la_passerelle_sans_rien_ecrire(self):
+        plat = _normaliser(self.sortie)
+        self.assertIn("AdressedecePC:" + self.adresse, plat, self.sortie)
+        self.assertIn("AdresseMAC", plat)
+        self.assertIn("Passerelle(box)", plat)
+        self.assertIn("Reservationdeclaree", plat)
+        # Aucune adresse sur le disque en clair, ni dans le bac ni dans le dossier public ni
+        # sous Program Files : le certificat la porte, mais encodé (D-d11).
+        cible = self.adresse.encode("ascii")
+        for dossier in (self.bac, self.pour_la_tablette, self.dossier_bilan):
+            for chemin, _, fichiers in os.walk(dossier):
+                for nom in fichiers:
+                    # Les binaires (exécutables, bibliothèques, archives) ne sont pas du texte :
+                    # une adresse y apparaîtrait par hasard d'octets.
+                    if nom.lower().endswith((".exe", ".dll", ".pyd", ".zip", ".whl", ".pyc")):
+                        continue
+                    with open(os.path.join(chemin, nom), "rb") as f:
+                        self.assertNotIn(cible, f.read(), os.path.join(chemin, nom))
+
+    def test_l_autorite_est_contrainte_et_critique(self):
+        try:
+            from cryptography import x509
+        except ImportError:
+            if os.environ.get("GITHUB_ACTIONS"):
+                raise AssertionError("cryptography devrait être installée sur le lanceur CI")
+            self.skipTest("cryptography requis pour lire l'autorité")
+        with open(self.chemin("autorite.crt"), "rb") as f:
+            autorite = x509.load_pem_x509_certificate(f.read())
+        extension = autorite.extensions.get_extension_for_class(x509.NameConstraints)
+        self.assertTrue(extension.critical)
+
+    def test_l_empreinte_de_l_autorite_est_dans_le_magasin_de_la_machine(self):
+        self.assertTrue(self.est_dans_le_magasin(self.empreinte_de_l_autorite()))
+
+    def test_le_certificat_couvre_l_adresse_et_est_signe_par_l_autorite(self):
+        lu = installation.serveur.lire_certificat(self.chemin("certificat.pem"))
+        self.assertIn(ipaddress.ip_address(self.adresse), lu["adresses"])
+        # Le serveur lui-même, sous l'autorité du cabinet : la sonde de santé est celle de
+        # `installer-demarrage.ps1`, jugée avec la seule autorité du bac.
+        self.assertTrue(os.path.isfile(self.chemin("cle.pem")))
+
+    def test_aucun_dossier_de_roues_ne_reste_et_cryptography_n_est_nulle_part_ailleurs(self):
+        self.assertEqual([n for n in os.listdir(self.bac) if n.startswith(".roues-")], [])
+        # Ni sous Program Files\BilanPosturo (le Python que SYSTEM exécute), ni dans le bac :
+        # `cryptography` n'a existé que le temps de fabriquer le certificat.
+        for dossier in (self.dossier_bilan, self.bac):
+            for chemin, sous_dossiers, fichiers in os.walk(dossier):
+                for nom in sous_dossiers + fichiers:
+                    if os.path.join(self.bac, "fournitures") in os.path.join(chemin, nom):
+                        continue
+                    minuscule = nom.lower()
+                    self.assertFalse(
+                        minuscule.startswith(("cryptography", "cffi", "_cffi", "pycparser"))
+                        or minuscule.endswith(".whl"), os.path.join(chemin, nom))
+
+    def test_les_cles_et_la_configuration_sont_reservees_a_system_et_aux_administrateurs(self):
+        # M-d2.6 : sans la seconde protection (étape 7), les clés neuves héritent de la racine,
+        # lisible par les utilisateurs.
+        for nom in ("autorite-cle.pem", "cle.pem", "config.json"):
+            with self.subTest(nom):
+                chemin = self.chemin(nom)
+                self.assertEqual(installation.defauts_de_droits(chemin, "arbre"), [])
+                for _, sddl in installation.lire_droits_windows(chemin):
+                    protege, motif = installation.serveur.sddl_est_protege(sddl)
+                    self.assertTrue(protege, "%s : %s" % (nom, motif))
+
+    def test_le_dossier_des_fournitures_n_est_pas_modifiable_par_un_compte_ordinaire(self):
+        defauts = installation.defauts_de_droits(self.chemin("fournitures"), "arbre", recursif=True)
+        self.assertEqual(defauts, [])
+
+    def test_le_dossier_pour_la_tablette_ne_porte_que_le_certificat_public(self):
+        self.assertEqual(sorted(os.listdir(self.pour_la_tablette)),
+                         ["Installer sur la tablette.txt", "autorite.crt"])
+        with open(os.path.join(self.pour_la_tablette, "autorite.crt"), "rb") as copie, \
+                open(self.chemin("autorite.crt"), "rb") as original:
+            self.assertEqual(copie.read(), original.read())
+        with open(os.path.join(self.pour_la_tablette, "Installer sur la tablette.txt"), "rb") as f:
+            consigne = f.read().decode("ascii")
+        self.assertIn("Certificat CA", consigne)
+        self.assertNotIn("PRIVATE KEY", consigne)
+
+    def test_une_seconde_preparation_conserve_le_certificat_et_l_autorite(self):
+        avant = {nom: os.stat(self.chemin(nom)).st_mtime_ns
+                 for nom in ("autorite.crt", "certificat.pem", "cle.pem", "autorite-cle.pem")}
+        empreinte = self.empreinte_de_l_autorite()
+        code, sortie = self.preparer(self.bac, "-ReservationFaite", "-Adresse", self.adresse)
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("Certificatexistantconserv", _normaliser(sortie), sortie)
+        apres = {nom: os.stat(self.chemin(nom)).st_mtime_ns for nom in avant}
+        self.assertEqual(avant, apres)
+        self.assertEqual(self.empreinte_de_l_autorite(), empreinte)
+        self.assertTrue(self.est_dans_le_magasin(empreinte))
+        self.assertEqual([n for n in os.listdir(self.bac) if n.startswith(".roues-")], [])
 
 
 if __name__ == "__main__":

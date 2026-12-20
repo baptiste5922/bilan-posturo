@@ -52,8 +52,16 @@ PREMIÈRE INSTALLATION — dans l'ordre
 
        Android — Réglages, Sécurité, Chiffrement et identifiants,
                  Installer depuis la mémoire, Certificat CA
-       Windows — Import-Certificate -FilePath autorite.crt
-                 -CertStoreLocation Cert:\CurrentUser\Root
+       Windows — dans une console PowerShell ouverte EN
+                 ADMINISTRATEUR (le magasin du PC, sans boîte de
+                 dialogue, quel que soit le compte qui s'en sert) :
+                 Import-Certificate -FilePath autorite.crt
+                 -CertStoreLocation Cert:\LocalMachine\Root
+
+   L'autorité du cabinet ne certifie que le réseau local : une
+   adresse publique est refusée à l'étape 6, et une autorité créée
+   à partir de maintenant ne vaut pour aucun site d'Internet, même
+   si sa clé était volée.
 
 8. Démarrer :
 
