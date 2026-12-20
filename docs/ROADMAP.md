@@ -970,6 +970,17 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   PowerShell 7 hérité ; seuls les lancements de `preparer-poste.ps1` et du test F1 le retirent
 >   (`environnement_windows_powershell`) : à étendre dès qu'un script y utilise un cmdlet de
 >   `Microsoft.PowerShell.Utility`.
+> - **C3-T3d2 — Adresse, certificat, magasin : livrée sur la branche
+>   `c3-t3d2-adresse-certificat` (20 décembre 2026), NON fusionnée : elle attend la mise à
+>   niveau du pilote (étiquette `candidat-cabinet-01`, contrat §11).** `preparer-poste.ps1`
+>   étapes 3 et 5 à 9 ; `installation.py certificat --adresse` (roues épinglées de `cryptography`
+>   extraites à la racine protégée, générateur en processus fils, dossier effacé en `finally`) ;
+>   autorité neuve à contraintes de nom critiques (réseaux privés et bouclage) ; autorité dans
+>   `Cert:\LocalMachine\Root`, zéro `CurrentUser`. Mises en échec :
+>   `docs/audits/C3-T3d2-mises-en-echec.md` ; fiche : `docs/essais/C3-T3d-windows.md` §6 (Chrome,
+>   Edge, tablette réelle : 8.d2.8, à jouer). M4 de la revue de d1 réglé (cache et trois essais) et
+>   `PSModulePath` retiré par défaut. **Reste, hors périmètre de d2 :** `README.md` (ligne 125) et
+>   `docs/production/mise-a-niveau-cabinet-01.md` (ligne 1314) citent encore `CurrentUser\Root`.
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
 >   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :

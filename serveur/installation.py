@@ -977,16 +977,19 @@ def extraire_une_roue(octets, dossier):
             if len(membres) > MEMBRES_MAXIMUM:
                 raise Refus("Une roue porte trop de fichiers : le paquet est altéré.")
             for info in membres:
-                membre_de_roue_sur(info.filename)
+                # `orig_filename`, jamais `filename` : sous Windows, `zipfile` réécrit `\` en `/`
+                # dans `filename`, et un antislash passerait pour un séparateur (relevé par la CI,
+                # C3-T3d2, run 50662541334).
+                membre_de_roue_sur(info.orig_filename)
                 if (info.external_attr >> 16) & 0o170000 == 0o120000:
                     raise Refus("Une roue porte un lien symbolique : le paquet est altéré.")
             if sum(info.file_size for info in membres) > TAILLE_MAXIMALE_EXTRAITE:
                 raise Refus("Une roue se décompresse en trop de données : le paquet est altéré.")
             for info in membres:
-                cible = os.path.join(dossier, *info.filename.rstrip("/").split("/"))
+                cible = os.path.join(dossier, *info.orig_filename.rstrip("/").split("/"))
                 if not serveur.chemin_contient(racine_n, serveur.forme_comparable(cible)):
                     raise Refus("Une roue porte un chemin interdit : le paquet est altéré.")
-                if info.filename.endswith("/"):
+                if info.orig_filename.endswith("/"):
                     os.makedirs(cible, exist_ok=True)
                     continue
                 os.makedirs(os.path.dirname(cible), exist_ok=True)

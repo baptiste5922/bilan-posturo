@@ -49,13 +49,14 @@
     demande ni mot de passe ni identifiant.
 
     -ArreterApres <n> : s'arrete une fois l'etape n terminee. Reserve aux tests et a
-    C3-T3e, qui enchaine les etapes.
+    C3-T3e, qui enchaine les etapes. Sans lui (-1), toutes les etapes se jouent : un defaut
+    egal a un numero d'etape arreterait le script avant la premiere.
     -Adresse <ip> : l'adresse de l'interface du reseau du cabinet, quand le PC en a plusieurs.
     -ReservationFaite : declare la reservation faite et remplace la question de l'etape 3.
     Reserve aux tests et a C3-T3e ; le mot de passe, lui, n'a aucune entree non interactive.
 #>
 
-param([int]$ArreterApres = 0, [string]$Adresse = "", [switch]$ReservationFaite)
+param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite)
 
 #Requires -RunAsAdministrator
 

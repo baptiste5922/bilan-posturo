@@ -1365,7 +1365,7 @@ def defauts_de_la_preparation(brut):
         defauts.append("$ErrorActionPreference = \"Stop\" absent")
     if not re.search(r"^\$racine = \$PSScriptRoot\s*$", texte, re.MULTILINE):
         defauts.append("la racine n'est pas le dossier du script")
-    if not re.search(r'param\(\[int\]\$ArreterApres = 0, \[string\]\$Adresse = "", '
+    if not re.search(r'param\(\[int\]\$ArreterApres = -1, \[string\]\$Adresse = "", '
                      r"\[switch\]\$ReservationFaite\)", texte):
         defauts.append("-ArreterApres, -Adresse ou -ReservationFaite absent")
     code = _retirer_commentaires(texte)
@@ -1437,7 +1437,7 @@ class PreparationDuPoste(unittest.TestCase):
             "ErrorActionPreference retiré": self.muter('$ErrorActionPreference = "Stop"', "$x = 1"),
             "racine ailleurs": self.muter("$racine = $PSScriptRoot", "$racine = (Get-Location).Path"),
             "-ArreterApres retiré": self.muter(
-                'param([int]$ArreterApres = 0, [string]$Adresse = "", [switch]$ReservationFaite)',
+                'param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite)',
                 "param()"),
             "M-d1.7 Set-NetIPAddress": self.muter(
                 "Arreter-Si 0" + crlf, "Arreter-Si 0" + crlf + "Set-NetIPAddress -IPAddress x" + crlf),

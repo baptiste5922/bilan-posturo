@@ -1046,8 +1046,10 @@ class PreparationRefuseeSousWindows(PosteNu, unittest.TestCase):
     def test_une_empreinte_alteree_refuse_l_etape_1_et_fournitures_rend_1(self):
         # M-d1.5 : un caractère de l'épingle change ; le fichier, lui, est intact.
         alteree = self.python["sha256"][:-1] + ("0" if self.python["sha256"][-1] != "0" else "1")
+        # Les roues (C3-T3d2) sont épinglées aussi : le bac les porte, sinon `verifier` en
+        # compterait trois de plus en manque.
         bac = self.un_bac(epingles_texte=self.epingles_texte(
-            lambda e: e["python"].update(sha256=alteree)))
+            lambda e: e["python"].update(sha256=alteree)), pour_le_certificat=True)
         code, sortie = self.preparer(bac, "-ArreterApres", "2")
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("n'estpascellequiestepinglee", _normaliser(sortie), sortie)

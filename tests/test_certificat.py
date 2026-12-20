@@ -66,6 +66,14 @@ if not CRYPTOGRAPHY_ABSENTE:
     from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+# Le LibreSSL 2.8.3 du Python d'Apple (/usr/bin/python3 du Mac) refuse toute chaîne dont l'autorité
+# porte une contrainte de noms IP, même la plus simple (relevé le 20 décembre 2026, C3-T3d2) : ce
+# qu'il rend ne dit rien de la contrainte. Les tests qui la jugent n'ont de sens que sous OpenSSL,
+# celui de la CI (trois systèmes) et du cabinet (le Python de python.org l'embarque).
+SOUS_OPENSSL = unittest.skipIf(
+    ssl.OPENSSL_VERSION.startswith("LibreSSL"),
+    "LibreSSL ne juge pas les contraintes de noms IP : la CI (OpenSSL) les juge")
+
 UTC = datetime.timezone.utc
 JOUR = datetime.timedelta(days=1)
 MAINTENANT = datetime.datetime(2026, 12, 5, 12, 0, 0, 987654, tzinfo=UTC)
@@ -1321,12 +1329,14 @@ class TestAutoriteContrainte(AvecDossier, Refus):
         extension = self.cert_ca.extensions.get_extension_for_class(x509.NameConstraints)
         self.assertTrue(extension.critical)
 
+    @SOUS_OPENSSL
     def test_la_reemission_sous_une_autorite_contrainte_est_acceptee(self):
         ancien = ancien_certificat(self.cle_ca, self.cert_ca, self.cle,
                                    adresses=self.ADRESSES_DU_CABINET)
         der, chemin = self.reemettre(ancien)
         self.assertIsNone(self.verifier(chemin, der))
 
+    @SOUS_OPENSSL
     def test_un_certificat_a_adresse_publique_est_refuse_par_l_oracle(self):
         # Hors de `generer_autorite`, qui le refuserait : l'oracle est la seconde ligne.
         public = ancien_certificat(self.cle_ca, self.cert_ca, self.cle,
@@ -1346,6 +1356,7 @@ class TestAutoriteContrainte(AvecDossier, Refus):
         chemin = self.ecrire("public-libre.pem", public.public_bytes(serialization.Encoding.PEM))
         self.assertIsNone(self.verifier(chemin, der_de(public), autorite_chemin))
 
+    @SOUS_OPENSSL
     def test_un_nom_de_domaine_hors_du_nom_permis_est_refuse(self):
         # La contrainte vaut aussi pour les noms : seul `localhost` est permis.
         etranger = (

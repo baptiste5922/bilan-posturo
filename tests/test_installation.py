@@ -1631,8 +1631,9 @@ class CertificatDuPosteNu(unittest.TestCase):
         self.assertEqual(appel["adresse"], ADRESSE)
         self.assertEqual(appel["racine"], self.racine)
         self.assertEqual(appel["vu"], sorted([
-            "cffi/__init__.py", "_cffi_backend.cp314-win_amd64.pyd",
-            "cryptography/__init__.py", os.path.join("cryptography", "hazmat", "_rust.pyd"),
+            os.path.join("cffi", "__init__.py"), "_cffi_backend.cp314-win_amd64.pyd",
+            os.path.join("cryptography", "__init__.py"),
+            os.path.join("cryptography", "hazmat", "_rust.pyd"),
             os.path.join("cryptography-1.0.dist-info", "METADATA")]))
         # Rien ne reste : ni le dossier des roues, ni une roue extraite.
         self.assertEqual(self.les_roues_oubliees(), [])
@@ -1782,6 +1783,7 @@ class CertificatDuPosteNu(unittest.TestCase):
         """Une roue épinglée (donc d'empreinte juste) dont l'extraction doit refuser, sans que
         rien ne sorte du dossier et sans rien laisser derrière."""
         self.poser_les_roues({"mauvaise-1-py3-none-any.whl": roue})
+        del self.appels[:]            # une sous-épreuve précédente a pu lancer le faux générateur
         avant = sorted(os.listdir(os.path.dirname(self.racine)))
         with self.assertRaises(installation.Refus) as ctx:
             self.fabriquer()

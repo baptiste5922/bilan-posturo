@@ -448,6 +448,34 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
     réelle**, l'autorité contrainte s'installe depuis « Pour la tablette » et Chrome
     ouvre `https://<adresse>:<port>/` sans avertissement. Échec → §11, d2.
 
+> **Notes d'implémentation de d2 (20 décembre 2026) — écarts au texte ci-dessus, consignés au
+> lieu d'être absorbés.**
+>
+> 1. **Étape 15 : le générateur tourne dans un processus fils, pas par un `import` dans le
+>    processus d'`installation.py`.** Sous Windows, un `.pyd` chargé (`_rust.pyd` de `cryptography`,
+>    `_cffi_backend`) ne s'efface pas tant que son processus vit : le `shutil.rmtree` du `finally`
+>    échouerait, et le dossier des roues, du code, resterait à la racine. Le fils
+>    (`python -I -B -X utf8 -c …`) importe le `generer_autorite` du dossier `serveur` **de la racine
+>    donnée**, jamais celui d'où le module a été lancé, et rend la main avant l'effacement. La garde
+>    dérivée des imports (`test_maj.py`) ne voit plus `generer_autorite` dans un `import` de
+>    `installation.py` : un test dédié lit les imports du programme du fils (une chaîne, jugée par
+>    `ast`) et exige que chacun soit une pièce indispensable.
+> 2. **Étape 15 : `sys.path.append`, non `sys.path.insert(0, …)`.** Le dossier des roues vient en
+>    dernier : rien de ce qu'il contient ne masque la bibliothèque standard ni un de nos modules.
+> 3. **Étape 15 : `os.mkdir` à la place de `tempfile.mkdtemp`.** D'après la documentation d'`os.mkdir`
+>    (3.13), un mode `0o700` — celui de `mkdtemp` — pose sous Windows des droits propres au compte
+>    courant, non hérités de la racine protégée ; `defauts_de_droits` jugerait ce compte « non sûr ».
+>    Sans `mode`, le dossier hérite de la racine, que l'étape 5 a réservée aux administrateurs, et
+>    c'est cet héritage que l'on juge.
+> 4. **Étape 13 : les adresses se jugent avant toute création.** Telle qu'écrite, `main` créait
+>    l'autorité (clé comprise) puis refusait l'adresse : une adresse publique laissait derrière elle
+>    une autorité neuve. `noms_alternatifs(adresses)` est appelée d'abord.
+> 5. **Étape 13 : l'adresse refusée n'est pas répétée par `installation.py`.** Le message du
+>    générateur la cite (contrat) ; le refus de `certificat` la remplace par `<adresse>`
+>    (`installation.py` : « jamais d'adresse IP »).
+> 6. **M4 de la revue de d1 : cache et trois essais** pour les fournitures de la CI Windows,
+>    et `lancer_powershell` retire `PSModulePath` **par défaut**, pour toutes les classes.
+
 ### d3 — Identité importée et paquet poste nu
 
 19. **`serveur.py --config --identite <fichier>`.** `argparse` : `--identite` n'est
@@ -714,6 +742,14 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
   niveau, jamais entre les deux** : la fiche du pilote doit être jouée sur le SHA qui
   part. Règle de gel : §0.1 de `docs/production/mise-a-niveau-cabinet-01.md` (étiquette
   `candidat-cabinet-01`).
+- **Gel de d2 et de d3 (étiquette `candidat-cabinet-01`).** L'étiquette fige le code livré au
+  pilote vers le 26 décembre 2026. d2 modifie `serveur/installation.py`, `serveur/generer_autorite.py`
+  et `docs/LISEZMOI.txt`, qui partent au pilote dans le paquet standard : **la branche
+  `c3-t3d2-adresse-certificat` ne se fusionne dans `main` qu'APRÈS la mise à niveau du pilote**,
+  jamais avant, et ne se pousse jamais sur `main`. Le pilote n'appelle ni `certificat`, ni
+  `preparer-poste.ps1`, et garde son autorité d'aujourd'hui (sans contrainte de nom : une autorité
+  relue n'est jamais touchée, D-d7) ; seul `generer_autorite.py`, s'il était relancé pour une
+  nouvelle adresse, refuserait désormais une adresse hors des réseaux privés. Même règle pour d3.
 - **Au pilote, si F1 gêne** : `demarrer-serveur.bat "<chemin complet de python.exe>"`
   part toujours, quelle que soit la détection. **Si F2 refuse** : le refus arrive avant
   tout effet, la tâche existante tourne ; installer depuis le chemin réel du dossier.

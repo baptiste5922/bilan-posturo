@@ -125,6 +125,43 @@ Remove-Item -Recurse "$env:ProgramFiles\BilanPosturo"
 Remove-Item -Recurse C:\BilanPosturo-essai
 ```
 
+## 6. Partie d2 : l'autorité contrainte, Chrome, Edge et une vraie tablette
+
+**Écrite le 20 décembre 2026, à jouer par Baptiste.** Ne conditionne pas la fusion de d2 (la CI
+joue l'essentiel : autorité contrainte, magasin du PC, droits, seconde exécution) ; l'étape 6.3
+conditionne **l'envoi d'un paquet au prospect** (critère 8.d2.8 du contrat).
+
+Dossier d'essai : celui du §0, **plus** les roues (`rapatrier` les a téléchargées dans
+`fournitures\roues`, `epingles.json` en porte les empreintes) et `formulaire\index.html`.
+
+**6.1 Exécution.** Console administrateur, `cd C:\BilanPosturo-essai` :
+
+```powershell
+.\preparer-poste.ps1 -ArreterApres 9
+```
+
+Attendu : l'adresse, l'adresse MAC et la passerelle s'affichent ; la confirmation de la
+réservation dans la box est demandée (répondre `oui` après l'avoir faite) ; les étapes 5 à 9
+passent ; le dossier `Pour la tablette` du bureau public contient **deux** fichiers seulement,
+`autorite.crt` et `Installer sur la tablette.txt`. Aucun dossier `.roues-*` ne reste à la racine.
+Relancer : « Certificat existant conserve ».
+
+**6.2 Chrome ET Edge sur le PC.** Lancer le serveur (`demarrer-serveur.bat`), puis ouvrir
+`https://localhost:<port>/etat` dans Chrome, puis dans Edge, **sans** les avoir configurés : aucun
+avertissement dans l'un ni dans l'autre (le magasin du PC, `LocalMachine\Root`, suffit aux deux).
+À consigner : versions de Chrome et d'Edge.
+
+**6.3 Une vraie tablette Android.** Copier `autorite.crt` (le dossier `Pour la tablette`) sur la
+tablette, l'installer comme « certificat d'autorité » (Paramètres, Sécurité, Chiffrement et
+identifiants, Installer depuis la mémoire), ouvrir dans Chrome `https://<adresse du PC>:<port>/` :
+la page s'ouvre **sans** avertissement. Consigner la version d'Android et de Chrome.
+
+**Si Chrome ou Android refuse l'autorité contrainte** (contraintes de nom IP) : ne pas contourner.
+Retour arrière du contrat §11 : passer `CONTRAINTES_DE_NOM` à `False` dans
+`serveur/generer_autorite.py`, effacer `autorite.crt`, `autorite.key`, `cert.pem` et `key.pem` du
+poste d'essai, rejouer 6.1. L'état est alors celui d'avant d2 (autorité sans contrainte), à
+documenter dans le contrat.
+
 ## Résultat
 
 À consigner par Baptiste : date, version de Windows, durée de l'étape 1, écarts. Aucune
