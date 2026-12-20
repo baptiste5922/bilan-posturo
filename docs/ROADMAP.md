@@ -998,6 +998,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   droits de `Pour la tablette` (hérités du Bureau public) ne sont pas mesurés : à relever sur
 >   VM avec la fiche. **Corrigée** : les plages privées de `preparer-poste.ps1` ne sont plus une
 >   liste tenue à la main, un test évalue le prédicat du script contre `PLAGES_PERMISES`.
+>   **Réaudit (20 décembre, `a1b592d`) : CONFORME SOUS RÉSERVE, un faible reste ouvert, versé
+>   ici après deux boucles.** `reserver_les_cles` crée le fichier vide aux droits hérités (lecture
+>   des Utilisateurs) avant ses trois `icacls` : un programme d'une session ordinaire qui l'ouvre
+>   pendant cette fenêtre garde son descripteur, et lit la clé que le générateur y écrit ensuite
+>   en `O_TRUNC`. Propriété à rétablir : le fichier qui recevra une clé privée n'est **à aucun
+>   moment** ouvrable par un autre compte que SY et BA — par exemple le créer dans un
+>   sous-dossier fermé par `icacls` **avant** toute création de fichier, puis l'y laisser ou
+>   le déplacer. Ne bloque pas la fusion après le jour J ; à reprendre avant l'envoi au prospect.
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
 >   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
