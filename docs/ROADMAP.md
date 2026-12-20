@@ -2188,6 +2188,13 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   - [x] `certificat.py` : commentaire seul. Aucune dépendance ajoutée.
   - Hors périmètre consigné : un fichier doublé reste servi par OpenSSL
     (`load_cert_chain`) alors que le lecteur Python le dit « inconnu ».
+  - [x] Audit **CONFORME** (`docs/audits/C7-T8.md`, 0 constat, 3 observations) ; garde de
+        confidentialité rejouée sur la branche avec la fiche du prospect (aucun saut).
+  - [ ] Fusion dans `main` **après** la mise à niveau du pilote, puis CI de `main`.
+  - Relevé en passant, préexistant sur `main` : sous le Python 3.9.6 du Mac,
+    `test_liens_servis.ConfinementServi.test_u8_jonction_simulee_invisible_a_islink` et
+    `test_logo.ConfinementLogo.test_jonction_invisible_a_islink` échouent (simulation de
+    jonction Windows) ; verts en CI 3.9. À ouvrir en tâche C7 si cela se confirme.
 
 ---
 
