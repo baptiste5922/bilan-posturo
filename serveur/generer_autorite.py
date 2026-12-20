@@ -154,12 +154,20 @@ def creer_autorite():
     return cle, certificat
 
 
+def cle_de_l_autorite_presente():
+    """La clé de l'autorité existe ET n'est pas vide. Un fichier vide est celui que
+    `installation.py certificat` réserve à SYSTEM et aux administrateurs avant d'y laisser
+    écrire la clé (C3-T3d2) : ce n'est pas une clé, et il ne doit pas faire croire à une
+    autorité incomplète."""
+    return os.path.exists(AUTORITE_CLE) and os.path.getsize(AUTORITE_CLE) > 0
+
+
 def charger_autorite():
     """Relit l'autorité existante, ou la crée si c'est la première exécution.
 
     Retourne (clé, certificat, créée_maintenant).
     """
-    if os.path.exists(AUTORITE_CERT) and os.path.exists(AUTORITE_CLE):
+    if os.path.exists(AUTORITE_CERT) and cle_de_l_autorite_presente():
         with open(AUTORITE_CLE, "rb") as f:
             cle = serialization.load_pem_private_key(f.read(), password=None)
         with open(AUTORITE_CERT, "rb") as f:
@@ -168,7 +176,7 @@ def charger_autorite():
 
     # Une autorité sans sa clé ne peut plus rien signer : la regénérer
     # invaliderait silencieusement celle déjà installée sur les appareils.
-    if os.path.exists(AUTORITE_CERT) != os.path.exists(AUTORITE_CLE):
+    if os.path.exists(AUTORITE_CERT) != cle_de_l_autorite_presente():
         sys.exit(
             "Autorité incomplète : {} et {} doivent coexister.\n"
             "Supprimez celui qui reste pour repartir d'une autorité neuve — "

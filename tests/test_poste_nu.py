@@ -677,6 +677,32 @@ class GenerateurEnProcessusAPart(unittest.TestCase):
         # La racine d'où ce test tourne n'a rien reçu de ce fils.
         self.assertNotIn(str(RACINE), sortie)
 
+    def test_les_cles_reservees_a_l_avance_par_installation_sont_acceptees_par_le_generateur(self):
+        # Le trou que le faux générateur de test_installation ne pouvait pas voir (relevé par la CI
+        # Windows, C3-T3d2) : `reserver_les_cles` crée `autorite-cle.pem` VIDE, et le vrai
+        # générateur y voyait une autorité « incomplète ». Les deux moitiés, ensemble.
+        sain = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+        installation.reserver_les_cles(
+            self.bac, {"cle_privee": "cle.pem"}, lancer=lambda arguments: 0,
+            lire=lambda chemin, recursif: [(os.path.basename(chemin), sain)],
+            proprietaire=lambda chemin: installation.serveur.SID_ADMINISTRATEURS)
+        for nom in ("autorite-cle.pem", "cle.pem"):
+            self.assertEqual(os.path.getsize(os.path.join(self.bac, nom)), 0, nom)
+        code, sortie = installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        self.assertEqual(code, 0, sortie)
+        for nom in ("autorite.crt", "autorite-cle.pem", "certificat.pem", "cle.pem"):
+            self.assertGreater(os.path.getsize(os.path.join(self.bac, nom)), 0, nom)
+
+    def test_un_certificat_d_autorite_sans_cle_reste_une_autorite_incomplete(self):
+        # Une clé VIDE n'est pas une clé : le certificat seul reste refusé, nommément.
+        code, _ = installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        self.assertEqual(code, 0)
+        with open(os.path.join(self.bac, "autorite-cle.pem"), "wb"):
+            pass                                         # la clé est vidée, le certificat reste
+        code, sortie = installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("incomplète", sortie)
+
     def test_l_autorite_du_fils_est_contrainte(self):
         from cryptography import x509
         installation.lancer_le_generateur(self.bac, self.roues, "192.168.1.13")
