@@ -1000,6 +1000,18 @@ class PlanDeProtection(unittest.TestCase):
         ordinaires = [f for f in fichiers if f not in secrets_]
         return installation.plan_de_protection(self.racine, ordinaires, secrets_, bilans)
 
+    def test_fournitures_est_remis_a_zero_et_a_un_proprietaire_sur(self):
+        # C3-T3d2 : `certificat` y lit les roues qu'il exécute en administrateur.
+        dossier = os.path.join(self.racine, "fournitures")
+        plan = installation.plan_de_protection(self.racine, [], [], None, dossier)
+        admins = installation._sid(serveur.SID_ADMINISTRATEURS)
+        self.assertIn([dossier, "/reset", "/T", "/Q"], plan)
+        self.assertIn([dossier, "/setowner", admins, "/T", "/Q"], plan)
+        self.assertLess(plan.index([dossier, "/reset", "/T", "/Q"]),
+                        plan.index([dossier, "/setowner", admins, "/T", "/Q"]))
+        sans = installation.plan_de_protection(self.racine, [], [], None)
+        self.assertFalse([a for a in sans if a[0] == dossier])
+
     def test_la_racine_d_abord_jamais_en_recursif(self):
         plan = self.plan()
         self.assertEqual(plan[0][0], self.racine)
@@ -1159,6 +1171,46 @@ class ProtegerRacine(unittest.TestCase):
         nombre = self.proteger()
         self.assertEqual(nombre, len(self.appels))
         self.assertTrue(os.path.isdir(os.path.join(self.racine, "bilans")))
+
+    def poser_fournitures(self):
+        dossier = os.path.join(self.racine, "fournitures", "roues")
+        os.makedirs(dossier)
+        with open(os.path.join(dossier, "x-1-py3-none-any.whl"), "wb") as f:
+            f.write(b"x")
+        return os.path.join(self.racine, "fournitures")
+
+    def test_fournitures_est_protege_et_relu_quand_il_existe(self):
+        # C3-T3d2 (audit) : `proteger-racine` sautait tout dossier hors serveur et formulaire.
+        dossier = self.poser_fournitures()
+        self.proteger()
+        admins = installation._sid(serveur.SID_ADMINISTRATEURS)
+        self.assertIn([dossier, "/reset", "/T", "/Q"], self.appels)
+        self.assertIn([dossier, "/setowner", admins, "/T", "/Q"], self.appels)
+
+    def test_la_relecture_refuse_un_fournitures_qui_reste_a_un_compte_ordinaire(self):
+        dossier = self.poser_fournitures()
+
+        def proprietaire(chemin):
+            return UN_UTILISATEUR if chemin.startswith(dossier) else BA
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(proprietaire=proprietaire)
+        self.assertIn("propriétaire non sûr", str(ctx.exception))
+
+    def test_un_lien_dans_fournitures_est_refuse(self):
+        dossier = self.poser_fournitures()
+        faux = os.path.join(dossier, "roues")
+        reel = installation._a_un_lien
+        with unittest.mock.patch.object(installation, "_a_un_lien",
+                                        lambda chemin: chemin == faux or reel(chemin)):
+            with self.assertRaises(installation.Refus) as ctx:
+                self.proteger()
+        self.assertIn("lien", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+
+    def test_sans_fournitures_rien_n_est_demande(self):
+        # Un cabinet déjà installé n'a pas ce dossier : aucun appel ne le nomme.
+        self.proteger()
+        self.assertFalse([a for a in self.appels if "fournitures" in a[0]])
 
     def test_la_relecture_refuse_un_compte_qui_peut_encore_ecrire(self):
         # M1 : sans pose, ou avec une pose sans effet, le contrôle final ne se contente pas
@@ -1575,6 +1627,7 @@ class CertificatDuPosteNu(unittest.TestCase):
         }
         self.poser_les_roues(self.roues)
         self.appels = []
+        self.icacls = []
         patch = unittest.mock.patch.object(installation, "est_windows", lambda: True)
         patch.start()
         self.addCleanup(patch.stop)
@@ -1616,8 +1669,15 @@ class CertificatDuPosteNu(unittest.TestCase):
                 f.write("x")
         return 0, "Autorité créée : autorite.crt\n"
 
+    def lancer_icacls(self, arguments):
+        """Un icacls factice : il consigne l'appel et rend 0. Les droits ne se posent pas ici
+        (`CertificatSousWindows` les mesure sur un vrai Windows)."""
+        self.icacls.append(list(arguments))
+        return 0
+
     def fabriquer(self, **options):
         options.setdefault("generateur", self.generateur)
+        options.setdefault("lancer", self.lancer_icacls)
         options.setdefault("lire", lambda chemin, recursif: [(os.path.basename(chemin), SAIN)])
         options.setdefault("proprietaire", lambda chemin: BA)
         return installation.certificat(ADRESSE, self.racine, **options)
@@ -1682,6 +1742,164 @@ class CertificatDuPosteNu(unittest.TestCase):
             self.fabriquer(proprietaire=lambda chemin: UN_UTILISATEUR)
         self.assertEqual(self.appels, [])
         self.assertEqual(self.les_roues_oubliees(), [])
+
+    # --- fournitures\\ : ce que `certificat` lit pour décider de ce qu'il exécute (audit C3-T3d2) ---
+
+    def sous_fournitures(self, chemin):
+        base = os.path.join(self.racine, "fournitures")
+        return chemin == base or chemin.startswith(base + os.sep)
+
+    def refuse_sans_rien_lire(self, **options):
+        """`certificat` doit refuser AVANT d'ouvrir `epingles.json` : la lecture elle-même est
+        ce que l'on protège."""
+        with unittest.mock.patch.object(installation, "lire_roues_epinglees") as lecture:
+            with self.assertRaises(installation.Refus) as ctx:
+                self.fabriquer(**options)
+        lecture.assert_not_called()
+        self.assertEqual(self.appels, [])
+        self.assertEqual(self.icacls, [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+        return str(ctx.exception)
+
+    def test_un_proprietaire_ordinaire_de_fournitures_est_refuse_avant_toute_lecture(self):
+        # Le paquet décompressé sans élévation : `fournitures\\` a pour propriétaire le compte
+        # ordinaire, qui se redonne l'écriture et remplace épingles ET roues. Seul ce dossier a un
+        # propriétaire non sûr : le test rougit si `certificat` ne le juge pas LUI.
+        message = self.refuse_sans_rien_lire(
+            proprietaire=lambda chemin: UN_UTILISATEUR if self.sous_fournitures(chemin) else BA)
+        self.assertIn("fournitures", message)
+        self.assertIn("propriétaire non sûr", message)
+
+    def test_un_compte_ordinaire_qui_peut_ecrire_dans_fournitures_est_refuse(self):
+        def lire(chemin, recursif):
+            if self.sous_fournitures(chemin):
+                return [("fournitures", sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_C))]
+            return [(os.path.basename(chemin), SAIN)]
+        message = self.refuse_sans_rien_lire(lire=lire)
+        self.assertIn("fournitures", message)
+        self.assertNotIn("\n", message)
+
+    def test_une_racine_que_l_on_peut_reprendre_est_refusee(self):
+        # Renommer `fournitures\\` suffirait : la racine elle-même est jugée.
+        message = self.refuse_sans_rien_lire(
+            proprietaire=lambda chemin: UN_UTILISATEUR if chemin == self.racine else BA)
+        self.assertIn("propriétaire non sûr", message)
+
+    def test_un_parent_que_l_on_peut_reprendre_est_refuse_avant_toute_lecture(self):
+        # Renommer le dossier qui porte la racine suffirait à poser une autre `fournitures\\`.
+        parent = os.path.dirname(self.racine)
+        message = self.refuse_sans_rien_lire(
+            proprietaire=lambda chemin: UN_UTILISATEUR if chemin == parent else BA)
+        self.assertIn("sous un dossier", message)
+
+    def test_un_lien_sur_le_chemin_de_fournitures_est_refuse_avant_toute_lecture(self):
+        # Sans lien POSIX sous Windows : le prédicat du module est simulé comme ailleurs.
+        faux = os.path.join(self.racine, "fournitures")
+        with unittest.mock.patch.object(installation, "liens_dans_le_chemin",
+                                        lambda chemin: [faux]):
+            message = self.refuse_sans_rien_lire()
+        self.assertIn("lien", message)
+
+    def test_fournitures_absent_est_un_refus_nomme(self):
+        shutil.rmtree(os.path.join(self.racine, "fournitures"))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer()
+        self.assertIn("fournitures", str(ctx.exception))
+
+    # --- les clés neuves naissent réservées (audit C3-T3d2, constat faible) ------------------------
+
+    def generateur_qui_regarde_les_cles(self, racine, dossier, adresse):
+        """Au moment où le générateur est lancé, les clés doivent déjà exister, VIDES, et leurs
+        droits déjà posés : c'est ce que le vrai ne peut pas faire pour lui-même."""
+        vu = {}
+        for nom in ("autorite-cle.pem", "cle.pem"):
+            chemin = os.path.join(racine, nom)
+            vu[nom] = (os.path.exists(chemin),
+                       os.path.getsize(chemin) if os.path.exists(chemin) else None,
+                       [a for a in self.icacls if a[0] == chemin])
+        self.cles_vues = vu
+        return self.generateur(racine, dossier, adresse)
+
+    def test_les_cles_sont_reservees_avant_que_le_generateur_n_y_ecrive(self):
+        self.fabriquer(generateur=self.generateur_qui_regarde_les_cles)
+        for nom in ("autorite-cle.pem", "cle.pem"):
+            with self.subTest(nom):
+                existe, taille, appels = self.cles_vues[nom]
+                self.assertTrue(existe)
+                self.assertEqual(taille, 0)
+                # Les trois appels du plan des secrets, dans l'ordre, SY et BA seuls.
+                self.assertEqual([a[1] for a in appels], ["/reset", "/setowner", "/inheritance:r"])
+                self.assertIn("/grant:r", appels[2])
+                self.assertEqual(sorted(a for a in appels[2][3:]),
+                                 sorted(["*S-1-5-18:F", "*S-1-5-32-544:F"]))
+
+    def test_une_cle_vide_n_est_pas_une_cle_produite(self):
+        # Un générateur qui n'écrit rien laisserait la clé vide : ce n'est pas un succès.
+        def paresseux(racine, dossier, adresse):
+            with open(os.path.join(racine, "certificat.pem"), "w") as f:
+                f.write("x")                       # le certificat est là, la clé reste vide
+            return 0, "Autorité créée\n"
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=paresseux)
+        self.assertIn("n'a pas produit cle.pem", str(ctx.exception))
+
+    def test_les_droits_d_une_cle_non_poses_refusent_avant_toute_ecriture(self):
+        # Un icacls qui échoue : le générateur n'est pas lancé, aucune clé ne reste.
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(lancer=lambda arguments: 5)
+        self.assertIn("rien n'a été écrit", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+        for nom in ("autorite-cle.pem", "cle.pem"):
+            self.assertFalse(os.path.exists(os.path.join(self.racine, nom)), nom)
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_des_droits_relus_trop_larges_refusent_avant_toute_ecriture(self):
+        # `icacls` a rendu 0 mais la relecture montre un compte ordinaire : refus, rien écrit.
+        def lire(chemin, recursif):
+            if os.path.basename(chemin) == "cle.pem":
+                return [("cle.pem", sddl_de(VECTEUR_DOSSIER_NEUF_SOUS_C))]
+            return [(os.path.basename(chemin), SAIN)]
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(lire=lire)
+        self.assertIn("rien n'a été écrit", str(ctx.exception))
+        self.assertEqual(self.appels, [])
+        self.assertFalse(os.path.exists(os.path.join(self.racine, "cle.pem")))
+
+    def test_une_autorite_existante_n_a_pas_sa_cle_touchee(self):
+        # Seule `cle.pem` est refaite : la clé de l'autorité, déjà réservée par proteger-racine,
+        # n'est ni recréée ni vidée, et sa présence seule ferait refuser le générateur.
+        with open(os.path.join(self.racine, "autorite.crt"), "w") as f:
+            f.write("x")
+        with open(os.path.join(self.racine, "autorite-cle.pem"), "w") as f:
+            f.write("x")
+        self.fabriquer(generateur=self.generateur_qui_regarde_les_cles)
+        self.assertEqual(self.cles_vues["autorite-cle.pem"][2], [])
+        self.assertEqual(self.cles_vues["autorite-cle.pem"][1], 1)       # intacte, non vide
+        self.assertEqual(self.cles_vues["cle.pem"][1], 0)
+
+    def test_une_autorite_a_moitie_posee_ne_cree_pas_de_cle_de_plus(self):
+        # Un certificat d'autorité sans sa clé : le vrai générateur refuse (« incomplète »).
+        # Créer la clé ici, vide, ferait croire à une autorité complète.
+        with open(os.path.join(self.racine, "autorite.crt"), "w") as f:
+            f.write("x")
+        if os.path.exists(os.path.join(self.racine, "autorite-cle.pem")):
+            os.remove(os.path.join(self.racine, "autorite-cle.pem"))
+        vu = {}
+
+        def regarde(racine, dossier, adresse):
+            vu["cle"] = os.path.exists(os.path.join(racine, "autorite-cle.pem"))
+            return 0, "refus simulé\n"
+        with self.assertRaises(installation.Refus):
+            self.fabriquer(generateur=regarde)
+        self.assertFalse(vu["cle"])
+
+    def test_le_plan_des_cles_est_celui_de_la_protection_de_la_racine(self):
+        # Une seule source : la protection des clés neuves ne diverge pas de celle des clés.
+        systeme, admins = installation._sid(serveur.SID_SYSTEME), installation._sid(
+            serveur.SID_ADMINISTRATEURS)
+        chemin = os.path.join(self.racine, "cle.pem")
+        plan = installation.plan_de_protection(self.racine, [], [chemin], None)
+        self.assertEqual(plan[-3:], installation.plan_d_un_secret(chemin, systeme, admins))
 
     # --- les roues épinglées -------------------------------------------------------------
 
@@ -2029,6 +2247,7 @@ class CertificatDuPosteNu(unittest.TestCase):
                                         lambda racine, dossier, adresse: (0, "Autorité créée\n")), \
                 unittest.mock.patch.object(installation, "defauts_de_droits",
                                            lambda *a, **k: []), \
+                unittest.mock.patch.object(installation, "lancer_icacls", lambda arguments: 0), \
                 contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
             code = installation.main(["certificat", "--adresse", ADRESSE], self.racine)
         self.assertEqual(code, 1, sortie.getvalue())           # le faux générateur n'écrit pas les clés

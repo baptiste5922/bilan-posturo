@@ -122,7 +122,8 @@ tablet.
 Android — Settings → Security → Encryption & credentials → Install from
 storage → **CA certificate** → `autorite.crt`
 
-Windows — `Import-Certificate -FilePath autorite.crt -CertStoreLocation Cert:\CurrentUser\Root`
+Windows — from a console opened **as administrator** (the PC-wide store, so every
+account and every browser trusts it): `Import-Certificate -FilePath autorite.crt -CertStoreLocation Cert:\LocalMachine\Root`
 
 **4. Start**
 

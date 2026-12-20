@@ -1424,6 +1424,48 @@ class PreparationDuPoste(unittest.TestCase):
     def test_le_script_est_conforme(self):
         self.assertEqual(defauts_de_la_preparation(self.brut), [])
 
+    def adresse_est_privee_selon_le_script(self, texte):
+        """Le prédicat `$privee` du script, traduit en Python et évalué : rien n'en est recopié
+        ici, c'est le texte du script qui est jugé."""
+        m = re.search(r"^\$privee = (.+?)^if \(-not \$privee\)", texte, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m, "le prédicat $privee est introuvable")
+        expression = m.group(1).replace("`\r\n", " ").replace("\r\n", " ")
+        for ps, py in (("$octets", "o"), ("-eq", "=="), ("-ge", ">="), ("-le", "<="),
+                       ("-and", "and"), ("-or", "or")):
+            expression = expression.replace(ps, py)
+        self.assertRegex(expression, r"^[ o\[\]0-9()=<>andr]+$")      # rien d'autre à évaluer
+        return lambda a, b: bool(eval(expression, {"__builtins__": {}}, {"o": (a, b)}))
+
+    def ecarts_avec_le_generateur(self, privee):
+        """Les (premier, deuxième octet) où le prédicat du script et les plages IPv4 du
+        générateur ne sont pas d'accord, le bouclage excepté : il vaut pour un certificat, jamais
+        pour l'adresse d'un PC sur le réseau du cabinet."""
+        import ipaddress
+        import generer_autorite
+        reseaux = [ipaddress.ip_network(p) for p in generer_autorite.PLAGES_PERMISES
+                   if ":" not in p]
+        return [(a, b) for a in range(256) for b in range(256)
+                if privee(a, b) != any(ipaddress.ip_address(bytes((a, b, 0, 1))) in r
+                                       and not r.is_loopback for r in reseaux)]
+
+    def test_les_plages_privees_du_script_sont_celles_du_generateur(self):
+        # Audit C3-T3d2 : la liste était recopiée à la main (`preparer-poste.ps1`), sans lien avec
+        # `PLAGES_PERMISES`. On compare, sur tout l'espace des deux premiers octets, le prédicat
+        # du script aux plages du générateur.
+        privee = self.adresse_est_privee_selon_le_script(self.texte)
+        self.assertEqual(self.ecarts_avec_le_generateur(privee)[:5], [])
+
+    def test_une_plage_retiree_ou_ajoutee_au_script_est_vue(self):
+        # Le témoin : le même juge, sur un script dont une plage change, rougit.
+        for nom, ancien, nouveau in (
+                ("172.16/12 réduite", "$octets[1] -le 31", "$octets[1] -le 30"),
+                ("192.168 élargie", "$octets[1] -eq 168", "$octets[1] -ge 168"),
+                ("10/8 oubliée", "($octets[0] -eq 10) -or", "($octets[0] -eq 11) -or")):
+            with self.subTest(nom):
+                privee = self.adresse_est_privee_selon_le_script(
+                    self.texte.replace(ancien, nouveau, 1))
+                self.assertTrue(self.ecarts_avec_le_generateur(privee))
+
     def test_chaque_regle_rougit_sur_sa_mutation(self):
         crlf = "\r\n"
         mutations = {

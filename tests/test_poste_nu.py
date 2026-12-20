@@ -1136,6 +1136,10 @@ def adresses_privees_de_l_interface(powershell):
 
 
 @unittest.skipUnless(os.name == "nt", "magasin de certificats et Program Files : Windows seulement")
+def serveur_sid_administrateurs():
+    return installation.serveur.SID_ADMINISTRATEURS
+
+
 class CertificatSousWindows(PosteNu, unittest.TestCase):
     """C3-T3d2, critère 8.d2.4 : les étapes 0 à 9 de `preparer-poste.ps1`, pour de bon, sur un
     lanceur jetable. Le Python embarqué épinglé fabrique l'autorité avec les roues épinglées ;
@@ -1167,7 +1171,23 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
         cls.addClassCleanup(effacer, cls.bac)
         cls.addClassCleanup(effacer, cls.pour_la_tablette)
         cls.addClassCleanup(cls.retirer_l_autorite_du_magasin)
+        cls.laisser_fournitures_a_un_compte_ordinaire()
         cls.code, cls.sortie = cls.preparer(cls.bac, "-ReservationFaite", "-Adresse", cls.adresse)
+
+    @classmethod
+    def laisser_fournitures_a_un_compte_ordinaire(cls):
+        """Ce que fait un paquet décompressé dans l'Explorateur, sans élévation : `fournitures\\`
+        appartient à un compte ordinaire, qui y a tous les droits. Le bac de la CI est créé par un
+        processus élevé et n'a jamais ce défaut : sans cette pose, `proteger-racine` pourrait
+        ignorer `fournitures\\` sans qu'aucun test ne rougisse (audit C3-T3d2)."""
+        dossier = os.path.join(cls.bac, "fournitures")
+        utilisateurs = "*" + installation.SID_UTILISATEURS
+        for arguments in ([dossier, "/setowner", utilisateurs, "/T", "/Q"],
+                          [dossier, "/grant", utilisateurs + ":(OI)(CI)F", "/T", "/Q"]):
+            if installation.lancer_icacls(arguments) != 0:
+                raise AssertionError("icacls a échoué : %s" % " ".join(arguments))
+        if not installation.defauts_de_droits(dossier, "arbre", recursif=True):
+            raise AssertionError("la mise en place n'a pas rendu fournitures\\ à un compte ordinaire")
 
     @classmethod
     def empreinte_de_l_autorite(cls, chemin=None):
@@ -1277,6 +1297,38 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
     def test_le_dossier_des_fournitures_n_est_pas_modifiable_par_un_compte_ordinaire(self):
         defauts = installation.defauts_de_droits(self.chemin("fournitures"), "arbre", recursif=True)
         self.assertEqual(defauts, [])
+
+    def test_certificat_refuse_un_fournitures_dont_le_proprietaire_est_ordinaire(self):
+        # Audit C3-T3d2 : le paquet décompressé sans élévation laisse `fournitures\\` à un compte
+        # ordinaire. Le bac de la CI est créé par un processus élevé et ne l'est jamais : on pose
+        # donc ce propriétaire explicitement (le groupe Utilisateurs), et c'est `certificat`, lancé
+        # pour une AUTRE adresse (sinon il conserve le certificat sans rien lire), qui doit refuser
+        # avant de lire une épingle ou une roue.
+        fournitures = self.chemin("fournitures")
+        utilisateurs = "*" + installation.SID_UTILISATEURS
+        admins = "*" + serveur_sid_administrateurs()
+        self.assertEqual(installation.lancer_icacls([fournitures, "/setowner", utilisateurs]), 0)
+        try:
+            with self.assertRaises(installation.Refus) as ctx:
+                installation.certificat("10.254.254.254", self.bac)
+            self.assertIn("fournitures", str(ctx.exception))
+            self.assertIn("propriétaire non sûr", str(ctx.exception))
+            self.assertEqual([n for n in os.listdir(self.bac) if n.startswith(".roues-")], [])
+        finally:
+            self.assertEqual(installation.lancer_icacls([fournitures, "/setowner", admins]), 0)
+        self.assertEqual(installation.defauts_de_droits(fournitures, "arbre", recursif=True), [])
+
+    def test_une_cle_nait_reservee_a_system_et_aux_administrateurs(self):
+        # La clé est créée vide par `reserver_les_cles` puis réservée AVANT que le générateur n'y
+        # écrive : sous la racine protégée, qui donne la lecture aux utilisateurs par héritage.
+        chemin = self.chemin("essai-cle.pem")
+        self.addCleanup(lambda: os.path.exists(chemin) and os.remove(chemin))
+        installation.reserver_les_cles(self.bac, {"cle_privee": "essai-cle.pem"})
+        self.assertEqual(os.path.getsize(chemin), 0)
+        self.assertEqual(installation.defauts_de_droits(chemin, "arbre"), [])
+        for _, sddl in installation.lire_droits_windows(chemin, False):
+            protege, motif = installation.serveur.sddl_est_protege(sddl)
+            self.assertTrue(protege, motif)
 
     def test_le_dossier_pour_la_tablette_ne_porte_que_le_certificat_public(self):
         self.assertEqual(sorted(os.listdir(self.pour_la_tablette)),

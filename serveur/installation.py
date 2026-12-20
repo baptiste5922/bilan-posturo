@@ -730,7 +730,18 @@ def fichiers_secrets(racine, config):
     return retenus
 
 
-def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
+def plan_d_un_secret(fichier, systeme, admins):
+    """Les trois appels qui réservent un fichier à SYSTEM et aux administrateurs. Propriétaire
+    BA comme les autres fichiers : `serveur.py --config` et `generer_autorite.py`, lancés sans
+    élévation, les ont créés au nom du praticien, et la relecture exige un propriétaire sûr
+    (audit C3-T3b). Un seul texte pour la protection de la racine et pour les clés neuves
+    (C3-T3d2), de sorte que l'une ne diverge pas de l'autre."""
+    return [[fichier, "/reset"],
+            [fichier, "/setowner", admins],
+            [fichier, "/inheritance:r", "/grant:r", systeme + ":F", admins + ":F"]]
+
+
+def plan_de_protection(racine, fichiers_racine, secrets_, bilans, fournitures=None):
     """Les appels à icacls, dans l'ordre. Pure : rend des listes d'arguments.
 
     La racine d'abord, JAMAIS en récursif : `mise-a-jour\\` est protégé par maj.py et
@@ -741,7 +752,9 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
     ne retire pas, et la relecture refuserait (relevé en CI, 10 décembre 2026) ; seul
     `/reset` la fait disparaître. Puis serveur\\ et formulaire\\, remis à zéro (ils
     héritent alors de la racine), les fichiers de la racine un à un, les secrets
-    (remis à zéro puis réservés à SY et BA), enfin le dossier des bilans."""
+    (remis à zéro puis réservés à SY et BA), enfin le dossier des bilans. `fournitures`
+    (C3-T3d2) : s'il existe, remis à zéro comme `serveur\\` ; `certificat` y lit les roues qu'il
+    exécute en administrateur."""
     systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
     utilisateurs = _sid(SID_UTILISATEURS)
     plan = [
@@ -754,17 +767,14 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans):
         chemin = os.path.join(racine, sous_dossier)
         plan.append([chemin, "/reset", "/T", "/Q"])
         plan.append([chemin, "/setowner", admins, "/T", "/Q"])
+    if fournitures:
+        plan.append([fournitures, "/reset", "/T", "/Q"])
+        plan.append([fournitures, "/setowner", admins, "/T", "/Q"])
     for fichier in fichiers_racine:
         plan.append([fichier, "/reset"])
         plan.append([fichier, "/setowner", admins])
     for fichier in secrets_:
-        # Propriétaire BA comme les autres fichiers : `serveur.py --config` et
-        # `generer_autorite.py`, lancés sans élévation, les ont créés au nom du praticien,
-        # et la relecture exige un propriétaire sûr (audit C3-T3b).
-        plan.append([fichier, "/reset"])
-        plan.append([fichier, "/setowner", admins])
-        plan.append([fichier, "/inheritance:r", "/grant:r",
-                     systeme + ":F", admins + ":F"])
+        plan.extend(plan_d_un_secret(fichier, systeme, admins))
     if bilans:
         # Le praticien garde sur ses PDF le geste qu'il a aujourd'hui ; SYSTEM n'y
         # exécute rien.
@@ -793,6 +803,16 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
         for dossier, sous_dossiers, fichiers in os.walk(base):
             parcourus.append(dossier)
             parcourus.extend(os.path.join(dossier, nom) for nom in sous_dossiers + fichiers)
+    # `fournitures\\` (C3-T3d2) : absent du paquet d'un cabinet déjà installé, présent sur un poste
+    # nu, où `certificat` y lit et exécute en administrateur. Un lien de ce nom reste refusé plus
+    # bas, comme tout lien de la racine.
+    fournitures = os.path.join(racine, DOSSIER_DES_FOURNITURES)
+    if os.path.isdir(fournitures) and not _a_un_lien(fournitures):
+        for dossier, sous_dossiers, fichiers in os.walk(fournitures):
+            parcourus.append(dossier)
+            parcourus.extend(os.path.join(dossier, nom) for nom in sous_dossiers + fichiers)
+    else:
+        fournitures = None
     fichiers_racine = []
     for entree in sorted(os.listdir(racine)):
         chemin = os.path.join(racine, entree)
@@ -809,7 +829,7 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
         os.makedirs(bilans, exist_ok=True)
     secrets_ = fichiers_secrets(racine, config)
     ordinaires = [f for f in fichiers_racine if f not in secrets_]
-    plan = plan_de_protection(racine, ordinaires, secrets_, bilans)
+    plan = plan_de_protection(racine, ordinaires, secrets_, bilans, fournitures)
     # Dès la première commande, un refus laisse des droits à moitié posés : il le dit, et
     # dit comment revenir en arrière (la racine restreinte gêne `demarrer-serveur.bat`).
     retour = (" Les droits du dossier de l'application ont été modifiés avant ce refus. "
@@ -835,6 +855,8 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
     for sous_dossier in ("serveur", "formulaire"):
         constats += defauts_de_droits(os.path.join(racine, sous_dossier), "arbre", True,
                                       lire, proprietaire)
+    if fournitures:
+        constats += defauts_de_droits(fournitures, "arbre", True, lire, proprietaire)
     lire_droits = lire or lire_droits_windows
     for fichier in secrets_:
         try:
@@ -883,6 +905,31 @@ _MEMBRE_INTERDIT = re.compile(r'[\x00-\x1f:*?"<>|\\]')
 CODE_DU_GENERATEUR = (
     "import sys; sys.path.insert(0, sys.argv[1]); sys.path.append(sys.argv[2]); "
     "import generer_autorite; sys.exit(generer_autorite.main([sys.argv[3]]))")
+
+
+def controler_les_fournitures(racine, lire=None, proprietaire=None):
+    """Refuse de lire `fournitures\\` si un compte ordinaire peut y écrire ou l'a pour
+    propriétaire : `certificat` y lit les roues qu'il exécute en administrateur, et c'est
+    l'empreinte du MÊME dossier qui les garantit, donc quiconque y écrit remplace les deux.
+
+    `proteger-racine` réserve ce dossier aux administrateurs, mais ce contrôle ne s'en remet pas
+    à lui : un paquet décompressé sans élévation laisse un propriétaire ordinaire, qui se
+    redonne l'écriture entre l'installation et un `certificat --adresse` ultérieur (audit
+    C3-T3d2). Il juge aussi la racine et ses parents (renommer `fournitures\\` suffirait), et
+    refuse tout lien sur le chemin. Rien n'est lu avant."""
+    dossier = os.path.join(racine, DOSSIER_DES_FOURNITURES)
+    if not os.path.isdir(dossier):
+        raise Refus("fournitures est absent : le paquet est incomplet.")
+    liens = liens_dans_le_chemin(os.path.abspath(os.path.join(dossier, DOSSIER_DES_ROUES)))
+    if liens:
+        raise Refus("fournitures passe par un lien ou une jonction (%s) : le paquet est altéré."
+                    % (os.path.basename(liens[0]) or liens[0]))
+    controler_parents_de_la_racine(racine, lire, proprietaire)
+    defauts = defauts_de_droits(racine, "arbre", False, lire, proprietaire) \
+        + defauts_de_droits(dossier, "arbre", True, lire, proprietaire)
+    if defauts:
+        raise Refus("fournitures n'est pas réservé aux administrateurs (%s) : protéger la racine "
+                    "d'abord (proteger-racine)." % " ; ".join(defauts[:3]))
 
 
 def lire_roues_epinglees(racine):
@@ -1076,13 +1123,65 @@ def certificat_deja_en_place(adresse, racine, config, maintenant=None):
         return False
 
 
+def reserver_les_cles(racine, config, lancer=None, lire=None, proprietaire=None):
+    """Crée VIDES, et réserve à SYSTEM et aux administrateurs, les deux clés que le générateur
+    va écrire, AVANT qu'il n'y mette un octet.
+
+    Après `proteger-racine`, la racine donne la lecture aux utilisateurs par héritage, et le
+    `0o600` d'`ecrire_cle` ne veut rien dire sous Windows : une clé écrite d'abord serait
+    lisible de tout compte local jusqu'à la seconde protection, et un descripteur ouvert dans
+    l'intervalle le resterait. Le générateur ouvre ces fichiers en `O_TRUNC` : il en garde les
+    droits. La clé de l'autorité n'est préparée que si l'autorité est à créer (ni `autorite.crt`
+    ni sa clé n'existent) : un fichier de clé seul ferait refuser le générateur (« autorité
+    incomplète »). Une clé déjà là a été réservée par `proteger-racine`. Ce qui subsiste est un
+    fichier VIDE aux droits larges pendant l'appel d'`icacls` : aucun octet de clé n'y existe."""
+    lancer = lancer or lancer_icacls
+    systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
+    autorite_cert = os.path.join(racine, serveur.NOM_AUTORITE_CERT)
+    autorite_cle = os.path.join(racine, serveur.NOM_AUTORITE_CLE)
+    a_creer = [_chemin_de_la_config(racine, config["cle_privee"])]
+    if not os.path.lexists(autorite_cert) and not os.path.lexists(autorite_cle):
+        a_creer.append(autorite_cle)
+    for chemin in a_creer:
+        if os.path.lexists(chemin):
+            continue
+        try:
+            os.close(os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except OSError:
+            raise Refus("Une clé n'a pas pu être préparée (%s)." % os.path.basename(chemin))
+        for arguments in plan_d_un_secret(chemin, systeme, admins):
+            try:
+                code = lancer(arguments)
+            except (OSError, subprocess.SubprocessError):
+                code = None
+            if code != 0:
+                _retirer_si_vide(chemin)
+                raise Refus("Les droits d'une clé n'ont pas pu être posés avant sa création "
+                            "(%s) : rien n'a été écrit." % os.path.basename(chemin))
+        defauts = defauts_de_droits(chemin, "arbre", False, lire, proprietaire)
+        if defauts:
+            _retirer_si_vide(chemin)
+            raise Refus("Une clé n'est pas réservée à SYSTEM et aux administrateurs avant sa "
+                        "création (%s) : rien n'a été écrit." % " ; ".join(defauts[:3]))
+
+
+def _retirer_si_vide(chemin):
+    """Un fichier de clé préparé puis refusé ne reste pas : vide, il ferait croire à une
+    autorité incomplète."""
+    try:
+        if os.path.getsize(chemin) == 0:
+            os.remove(chemin)
+    except OSError:
+        pass
+
+
 def _sans_adresse(texte, adresse):
     """Une ligne, sans l'adresse : le refus d'un fils ne la répète pas."""
     return " ".join(texte.replace(adresse, "<adresse>").split())
 
 
 def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=None,
-               maintenant=None):
+               maintenant=None, lancer=None):
     """Fabrique l'autorité et le certificat du serveur (`generer_autorite.py`), avec les roues
     épinglées de `fournitures\\roues\\`. Rend le message de réussite. Lève Refus.
 
@@ -1100,6 +1199,7 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
     if certificat_deja_en_place(adresse, racine, config, maintenant):
         return ("Certificat existant conservé : l'autorité et le certificat du serveur sont "
                 "déjà en place pour cette adresse.")
+    controler_les_fournitures(racine, lire, proprietaire)
     roues = lire_les_roues(racine, lire_roues_epinglees(racine))
     effacer_les_roues_oubliees(racine)
     dossier = os.path.join(racine, PREFIXE_DES_ROUES + secrets.token_hex(8))
@@ -1116,6 +1216,7 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
                         % " ; ".join(defauts[:3]))
         for _, octets in roues:
             extraire_une_roue(octets, dossier)
+        reserver_les_cles(racine, config, lancer, lire, proprietaire)
         code, sortie = (generateur or lancer_le_generateur)(racine, dossier, adresse)
     except subprocess.SubprocessError:
         raise Refus("Le générateur de certificats n'a pas abouti (délai dépassé).")
@@ -1131,7 +1232,9 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
         derniere = [ligne for ligne in sortie.splitlines() if ligne.strip()][-1:] or ["(aucun message)"]
         raise Refus("Le générateur de certificats a refusé (%s)." % _sans_adresse(derniere[0], adresse))
     for nom in (config["certificat"], config["cle_privee"]):
-        if not os.path.isfile(_chemin_de_la_config(racine, nom)):
+        chemin = _chemin_de_la_config(racine, nom)
+        # Non vide : `reserver_les_cles` a posé la clé vide avant le générateur.
+        if not os.path.isfile(chemin) or os.path.getsize(chemin) == 0:
             raise Refus("Le générateur n'a pas produit %s, que config.json désigne."
                         % os.path.basename(nom))
     return sortie.strip()

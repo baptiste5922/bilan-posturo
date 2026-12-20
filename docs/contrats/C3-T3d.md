@@ -473,7 +473,14 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
 > 5. **Étape 13 : l'adresse refusée n'est pas répétée par `installation.py`.** Le message du
 >    générateur la cite (contrat) ; le refus de `certificat` la remplace par `<adresse>`
 >    (`installation.py` : « jamais d'adresse IP »).
-> 6. **M4 de la revue de d1 : cache et trois essais** pour les fournitures de la CI Windows,
+> 6. **Audit de d2 (20 décembre 2026) : deux ajouts au périmètre, tenus par l'audit.**
+>    `proteger-racine` protège et relit `fournitures\` quand il existe (le contrat ne le
+>    prévoyait pas : un paquet extrait sans élévation le laissait à un compte ordinaire), et
+>    `certificat` le juge avant toute lecture (`controler_les_fournitures`). Les deux clés que le
+>    générateur écrit sont créées vides puis réservées à SY et BA (`reserver_les_cles`) AVANT son
+>    lancement : l'étape 7 reste, pour le reste de la racine, mais plus aucun octet de clé ne
+>    naît sous un droit plus large.
+> 7. **M4 de la revue de d1 : cache et trois essais** pour les fournitures de la CI Windows,
 >    et `lancer_powershell` retire `PSModulePath` **par défaut**, pour toutes les classes.
 
 ### d3 — Identité importée et paquet poste nu
