@@ -287,16 +287,19 @@ fi
 exiger_les_pieces() {
     archive="$1"
     racine="$2"
-    for obligatoire in "$racine/LICENSE" "$racine/TIERS.md" \
-                       "$racine/demarrer-serveur.bat" "$racine/installer-demarrage.ps1" \
-                       "$racine/desinstaller-demarrage.ps1" \
-                       "$racine/formulaire/index.html" "$racine/formulaire/index-v1.html" \
-                       "$racine/formulaire/moteur/rendu.js" "$racine/formulaire/schema.json" \
-                       "$racine/formulaire/version.json" \
-                       "$racine/serveur/signature_ed25519.py" "$racine/serveur/paquet_signe.py" \
-                       "$racine/serveur/maj.py" "$racine/serveur/certificat.py" \
-                       "$racine/serveur/licence.py" "$racine/serveur/installation.py" \
-                       "$racine/serveur/generer_autorite.py"; do
+    for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
+                       "$PAQUET/demarrer-serveur.bat" "$PAQUET/installer-demarrage.ps1" \
+                       "$PAQUET/desinstaller-demarrage.ps1" \
+                       "$PAQUET/formulaire/index.html" "$PAQUET/formulaire/index-v1.html" \
+                       "$PAQUET/formulaire/moteur/rendu.js" "$PAQUET/formulaire/schema.json" \
+                       "$PAQUET/formulaire/version.json" \
+                       "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
+                       "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py" \
+                       "$PAQUET/serveur/licence.py" "$PAQUET/serveur/installation.py" \
+                       "$PAQUET/serveur/generer_autorite.py"; do
+        # La liste reste écrite sous « $PAQUET/ » : deux tests (G1 de la licence, la version) la lisent
+        # dans le texte du script. Pour l'archive poste nu, seul le préfixe change.
+        obligatoire="$racine${obligatoire#"$PAQUET"}"
         if ! unzip -l "$archive" "$obligatoire" > /dev/null 2>&1; then
             # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
             # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet

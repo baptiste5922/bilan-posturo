@@ -1672,7 +1672,10 @@ class ConfigSansIdentiteInchangee(unittest.TestCase):
     """8.d3.2 : sans `--identite`, `--config` écrit le même `config.json` qu'avant, à la saisie
     près. Le témoin : la même saisie par `definir_mot_de_passe()` et par `main()` (`--config`)."""
 
-    SAISIES = ["cabinet-essai"] + ["saisie-%d" % n for n in range(len(serveur.CLES_CABINET))]
+    # Le logo reste vide (le défaut est conservé) : une saisie quelconque ferait avertir, et
+    # l'avertissement n'est pas ce que ce test juge.
+    SAISIES = ["cabinet-essai"] + ["" if cle == "logo" else "saisie-%d" % n
+                                   for n, cle in enumerate(serveur.CLES_CABINET)]
 
     def jouer(self, par_main):
         travail = os.path.realpath(tempfile.mkdtemp(prefix="bilan-config-"))
@@ -1704,8 +1707,21 @@ class ConfigSansIdentiteInchangee(unittest.TestCase):
                 with self.subTest(cle=cle):
                     self.assertEqual(direct[cle], par_main[cle])
         self.assertEqual(sortie_directe, sortie_de_main)
-        # Et la saisie a bien eu lieu : l'identité est celle qu'on a tapée.
-        self.assertEqual(direct["cabinet"], dict(zip(serveur.CLES_CABINET, self.SAISIES[1:])))
+        # Et ce que l'on a TAPÉ est ce qui est écrit, ni plus ni moins : le « avant » ne se
+        # définit pas par la fonction qu'on juge. Les clés viennent de CONFIG_DEFAUT, l'identité
+        # des saisies, le reste est celui des défauts.
+        cabinet = {cle: saisie or serveur.CONFIG_DEFAUT["cabinet"][cle]
+                   for cle, saisie in zip(serveur.CLES_CABINET, self.SAISIES[1:])}
+        attendu = dict(serveur.CONFIG_DEFAUT, utilisateur=self.SAISIES[0], cabinet=cabinet)
+        for ecrit in (direct, par_main):
+            self.assertEqual({c: v for c, v in ecrit.items() if c != "mot_de_passe"},
+                             {c: v for c, v in attendu.items() if c != "mot_de_passe"})
+        # Les deux phrases d'avant, mot pour mot, et pas un mot de l'import.
+        self.assertEqual(
+            sortie_directe,
+            "\nIdentité du cabinet, affichée sur chaque bilan généré.\n"
+            "\nConfiguration écrite dans config.json (permissions 600).\n"
+            "Identifiant : %s\n" % self.SAISIES[0])
         self.assertNotIn("importée", sortie_directe)
 
 
@@ -2066,6 +2082,22 @@ class PosteNuSousWindows(PosteNu, unittest.TestCase):
     NOM_DE_LA_REGLE = "Bilan posturologique"
 
     @classmethod
+    def laisser_a_un_compte_ordinaire(cls, chemin):
+        """Ce que laisse l'étape 4 réelle : `config.json`, créé par `serveur.py --config` sous les
+        droits HÉRITÉS de la racine, appartient à un compte qui n'est ni SYSTEM ni administrateur
+        du point de vue de `defauts_de_droits` (ici le groupe Utilisateurs, plein contrôle). Le bac
+        de la CI est créé par un processus élevé et n'a jamais ce défaut : sans cette pose,
+        l'étape 5 pourrait laisser `config.json` tel quel sans qu'aucun test ne rougisse."""
+        utilisateurs = "*" + installation.SID_UTILISATEURS
+        for arguments in ([chemin, "/setowner", utilisateurs, "/Q"],
+                          [chemin, "/grant", utilisateurs + ":F", "/Q"]):
+            if installation.lancer_icacls(arguments) != 0:
+                raise AssertionError("icacls a échoué : %s" % " ".join(arguments))
+        if not installation.defauts_de_droits(chemin, "arbre"):
+            raise AssertionError("la mise en place n'a pas rendu %s à un compte ordinaire"
+                                 % os.path.basename(chemin))
+
+    @classmethod
     def powershell_court(cls, commande, nom):
         return lancer_powershell(
             [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", commande],
@@ -2130,6 +2162,7 @@ class PosteNuSousWindows(PosteNu, unittest.TestCase):
             raise AssertionError("le poste n'est pas vierge : un essai précédent a laissé des tâches")
         cls.port = _port_libre_du_lanceur()
         cls.bac = cls.fabriquer_un_bac(poste_nu=True, port=cls.port)
+        cls.laisser_a_un_compte_ordinaire(os.path.join(cls.bac, "config.json"))
         # Ordre inverse à l'exécution : le poste (tâches, processus) d'abord, le bac en dernier.
         cls.addClassCleanup(effacer, cls.bac)
         cls.addClassCleanup(effacer, cls.pour_la_tablette)
@@ -2193,6 +2226,16 @@ class PosteNuSousWindows(PosteNu, unittest.TestCase):
             "ForEach-Object { Write-Output ('PROCESSUS|' + $_.ExecutablePath) }", "processus")
         executables = {os.path.normcase(m.strip()) for m in re.findall(r"PROCESSUS\|(.*)", sortie)}
         self.assertIn(os.path.normcase(self.pythonw_exe), executables)
+
+    def test_config_json_cree_sous_les_droits_herites_est_reserve_apres_l_etape_5(self):
+        # Audit C3-T3d1, observation 1 : l'étape 5 suit la création de config.json et la ferme.
+        # Le fichier avait été laissé à un compte ordinaire (`setUpClass`) : il est rendu à SYSTEM
+        # et aux administrateurs, propriétaire compris.
+        chemin = os.path.join(self.bac, "config.json")
+        self.assertEqual(installation.defauts_de_droits(chemin, "arbre"), [])
+        for _, sddl in installation.lire_droits_windows(chemin):
+            protege, motif = installation.serveur.sddl_est_protege(sddl)
+            self.assertTrue(protege, motif)
 
     def test_aucune_adresse_ni_valeur_d_identite_sur_le_disque_en_clair(self):
         # D-d11 : l'adresse n'est qu'à l'écran et dans le certificat ; l'identité n'est jamais

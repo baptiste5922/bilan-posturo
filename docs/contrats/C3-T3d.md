@@ -22,6 +22,12 @@ mise à niveau elle-même, prévue vers le 26 décembre.
 > | **d2 — Adresse, certificat, magasin** | Adresse, MAC et passerelle affichées, réservation confirmée (D3) ; certificat obtenu sans ligne de commande ; contraintes de nom sur une autorité neuve ; autorité dans `Cert:\LocalMachine\Root` ; dossier « Pour la tablette » (D5 voie (a)) | M | Enchaînement, empreintes des roues, contraintes acceptées par OpenSSL et par la réémission C3-T2b | **Chrome Android sur un appareil réel** accepte l'autorité qui porte les contraintes |
 > | **d3 — Identité importée et paquet poste nu** | `serveur.py --config --identite` ; `faire-paquet.sh --poste-nu --atelier` ; bout en bout en CI (préparation, puis `installer-demarrage.ps1`, puis `/sante`) ; fiche d'essai | S | Bout en bout, hors saisie du mot de passe | La saisie par le praticien, le chronométrage, la tablette |
 >
+> **Empilement (21 décembre 2026).** **d3 est empilée sur d2** : la branche `c3-t3d3-identite` part de
+> `c3-t3d2-adresse-certificat` (`560751b`), parce que l'étape 4 de `preparer-poste.ps1`, la fabrication
+> du paquet poste nu et le bout en bout s'appuient sur l'étape 3 et les étapes 5 à 9 (adresse, roues,
+> certificat, magasin) de d2. **Il faut fusionner d2 avant d3** ; fusionner d3 seule ferait entrer d2
+> avec elle.
+>
 > **C3-T3d est livrée** quand d1, d2 et d3 sont fusionnées. La partie VM (fiche
 > `docs/essais/C3-T3d-windows.md`, critère 8.d3.7) **ne conditionne pas la fusion, mais
 > l'envoi d'un paquet au prospect**, comme 8.11 de C3-T3b.
@@ -534,6 +540,42 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
     `installer-demarrage.ps1 -Python …`) ; `LocalMachine\Root` à la place de
     `CurrentUser\Root` (l. 55-56) ; fiche, partie d3 : sur VM neuve, chronométrage du
     paquet extrait jusqu'à `/sante`, praticien fictif qui saisit son mot de passe.
+
+> **Notes d'implémentation de d3 (21 décembre 2026) — écarts au texte ci-dessus, consignés au
+> lieu d'être absorbés.**
+>
+> 1. **Étape 19 : le refus précède toute saisie.** `definir_mot_de_passe(fichier)` juge l'identité
+>    AVANT de demander l'identifiant, donc avant toute saisie : un fichier refusé ne fait rien taper et
+>    n'écrit rien. Le message dit les clés (tronquées à 40 caractères, cinq au plus, échappées par
+>    `ascii`), jamais une valeur. `serveur.py` : +68 lignes (plafond 70), `--identite` seulement.
+> 2. **Étape 21 : `fournitures.py` gagne DEUX commandes, pas une.** `identite` (contrat) et
+>    `assembler`, que le contrat n'avait pas prévue : `rapatrier` vers un cache y laisse les versions
+>    d'avant, et `installation.py certificat` **refuse tout fichier en trop** parmi les roues. Copier
+>    le cache entier livrerait une roue que le poste nu refuserait au premier lancement. `assembler`
+>    recalcule chaque empreinte, copie EXACTEMENT le jeu épinglé et `epingles.json` à l'octet, et rien
+>    d'autre.
+> 3. **Étape 21 : tout se prépare avant la première copie.** L'identité, le cache et l'assemblage sont
+>    jugés AVANT de fabriquer le paquet standard : un refus (atelier dans le dépôt, code 2 ; identité
+>    fausse, fournitures non conformes, code 1) ne laisse ni archive ni dossier. Après la fabrication,
+>    un contrôle de l'archive efface LES DEUX. Le paquet standard est lui-même jugé (aucun
+>    `fournitures/`, aucun `preparer-poste.ps1`) : D-d3 se tient sur l'archive, pas sur l'intention.
+>    Le paquet poste nu est la copie du standard avant son archivage, plus ses pièces propres : l'archive
+>    standard est identique à l'octet, avec ou sans l'option (test).
+> 4. **Étape 20 : trois ajouts de prudence.** Un `config.json` **illisible** est refusé, jamais écrasé
+>    (c'est peut-être celui d'un cabinet) ; la forme du logo est jugée par le script (`\z`, car le `$`
+>    de .NET accepte un saut de ligne final) avant d'en faire un chemin, et comparée par un test au
+>    motif `FORME_LOGO_CLIENT` du serveur ; l'étape s'arrête sur `-ArreterApres 4`, sans effet autrement.
+> 5. **Étape 22 : le bout en bout ne joue pas la saisie.** `getpass` lit la console : le test écrit
+>    `config.json`, donc l'étape 4 y est jouée dans son chemin de SAUT. Ses chemins de REFUS (identité
+>    fautive, absente, logo de mauvaise forme, mot de passe vide, `config.json` illisible) sont joués
+>    pour de bon par `IdentiteDuPosteNuSousWindows`, avec le vrai Python embarqué, et s'arrêtent avant
+>    toute saisie. **Ce que la CI ne prouve pas** : l'appel à `getpass` sous Windows, donc 8.d3.7 sur
+>    VM. Pour qu'un test Windows puisse rougir alors que le bac est créé en administrateur,
+>    `config.json` est d'abord laissé à un compte ordinaire (propriétaire Utilisateurs) : c'est ce
+>    que laisse l'étape 4 réelle, et l'étape 5 doit le rendre à SYSTEM et aux administrateurs.
+> 6. **Le recouvrement de `TIERS.md` n'est pas traité** (relevé par l'audit de d1) : le paquet poste nu
+>    redistribue le Python embarqué ; `TIERS.md` ne cite pas encore sa licence. Hors périmètre de d3,
+>    versé à la feuille de route.
 
 ## 7. Décisions de conception
 

@@ -1,7 +1,8 @@
 # C3-T3d — fiche d'essai sur Windows (poste nu)
 
-**Statut :** partie d1 écrite le 17 décembre 2026, **à jouer par Baptiste**. Les parties d2
-(tablette Android réelle) et d3 (bout en bout, chronométrage) s'ajoutent avec leurs livraisons.
+**Statut :** partie d1 écrite le 17 décembre 2026, partie d2 le 20 (reprise le 21), partie d3
+(le paquet poste nu de bout en bout, chronométré : §7) le 21 décembre, **toutes à jouer par
+Baptiste**.
 Cette fiche **ne conditionne pas la fusion** de d1 (la CI joue l'essentiel) ; elle conditionne,
 avec 8.11 de C3-T3b (`docs/essais/C3-T3a-windows.md`), **l'envoi d'un paquet au prospect**.
 
@@ -248,6 +249,156 @@ notepad serveur\generer_autorite.py
 
 Sur la tablette, retirer l'autorité de la première série (§5, dernière phrase) avant d'installer la
 nouvelle. L'état est alors celui d'avant d2 (autorité sans contrainte), à documenter dans le contrat.
+
+## 7. Partie d3 : le paquet poste nu, de l'extraction à `/sante` (critère 8.d3.7)
+
+**Écrite le 21 décembre 2026, à jouer par Baptiste.** Ne conditionne pas la fusion de d3 (la CI joue
+le bout en bout, sauf la saisie du mot de passe : `getpass` lit la console) ; **conditionne l'envoi
+d'un paquet au prospect**. Objectif : **moins de 20 minutes** du paquet extrait à `/sante` accepté.
+Cette partie remplace les §0, §2 et §6.0 : c'est le **vrai** paquet, fabriqué par le vrai script,
+qui est joué, plus un dossier assemblé à la main.
+
+**Conditions de la VM.** Windows 11 Pro **neuve**, sans aucun Python (§1), réseau en accès par pont,
+catégorie « Privé » (`Get-NetConnectionProfile`). Un **instantané « avant 7.3 »** de la VM est pris
+avant de lancer le script : il sert au 7.7. Le disque de la VM n'est pas chiffré par BitLocker :
+l'installateur le refusera sans `-DerogationChiffrement`, qu'on passe donc **en connaissance de
+cause** (essai, jamais au cabinet).
+
+**7.1 Fabriquer le paquet, sur le Mac.** Un atelier **fictif, hors du dépôt**, et jamais un vrai
+cabinet. Les sept clés sont celles de `docs/configuration.md` §3 ; le logo est celui d'un PNG du
+dépôt, copié (seule sa forme `images/cabinet/<nom>` compte) :
+
+```sh
+mkdir -p ~/essai-atelier/images/cabinet
+cp formulaire/images/empreintes_pieds.png ~/essai-atelier/images/cabinet/logo-essai.png
+cat > ~/essai-atelier/identite-cabinet.json <<'FIN'
+{"nom": "Cabinet d'essai", "praticien": "Praticienne Fictive",
+ "adresse": "1 rue de l'Essai, Ville-Fictive", "courriel": "contact-cabinet-test",
+ "telephone": "tel-fictif", "logo": "images/cabinet/logo-essai.png",
+ "convention_nommage": "Bilan_{date}_{patient}"}
+FIN
+sh outils/faire-paquet.sh cabinet-01 --poste-nu --atelier ~/essai-atelier
+```
+
+Attendu : **deux** archives dans le dépôt, `BilanPosturo-AAAA-MM-JJ.zip` (le paquet standard, **sans**
+`fournitures/`) et `BilanPosturo-poste-nu-AAAA-MM-JJ.zip`. Le Python et les roues se téléchargent une
+seule fois dans `~/.cache/bilan-posturo/fournitures` (hors du dépôt), recalculés par empreinte. Si le
+téléchargement échoue sur un certificat TLS (Python de python.org sous macOS) : « Install
+Certificates.command », ou `/usr/bin/python3`. Les deux archives sont ignorées par Git
+(`BilanPosturo-*.zip`) ; **les effacer après l'essai**.
+
+**7.2 Poser le paquet sur la VM.** Copier **seulement** `BilanPosturo-poste-nu-….zip`. L'extraire
+(« Extraire tout »), renommer le dossier extrait `BilanPosturo` et le placer à la racine d'un disque :
+`C:\BilanPosturo`. Si Windows marque les fichiers « provenant d'Internet », console PowerShell
+**administrateur** : `Get-ChildItem C:\BilanPosturo -Recurse | Unblock-File` (l'automatisation de ce
+geste est C3-T3e). Vérifier le contenu : `dir C:\BilanPosturo` doit montrer `preparer-poste.ps1`,
+`serveur`, `formulaire`, **`fournitures`**, `installer-demarrage.ps1` ; `dir C:\BilanPosturo\fournitures`
+et `\roues` : l'archive Python, `epingles.json`, `identite-cabinet.json`, `cabinet\logo-essai.png`
+et exactement trois roues `.whl`. Prendre l'instantané. **Démarrer le chronomètre ici.**
+
+**7.3 `preparer-poste.ps1`.** Console **Windows PowerShell 5.1** ouverte en administrateur depuis le
+menu Démarrer (§2 : pas PowerShell 7) :
+
+```powershell
+cd C:\BilanPosturo
+.\preparer-poste.ps1
+```
+
+Rien d'autre n'est tapé que les réponses ci-dessous. Attendu, dans l'ordre : `Etape 0` à `Etape 3`
+(l'adresse, l'adresse MAC et la passerelle s'affichent ; **répondre `oui`** à la question de la
+réservation : pour cet essai, la réservation dans la box n'est pas nécessaire) ; **`Etape 4`** : le
+script demande `Identifiant [...]` (taper `praticien-essai`), `Mot de passe :` puis `Confirmation :`
+(un mot de passe d'essai de **huit caractères au moins**, saisi sans écho, **jamais un vrai**) ; la
+console affiche `Identité du cabinet importée (7 champs)` et **ne montre ni le nom du praticien, ni le
+courriel, ni l'adresse du cabinet** ; puis `Etape 5` à `Etape 10`. Le récapitulatif donne la commande
+suivante, avec le chemin exact du Python. Noter la durée de l'étape 1 et le total.
+
+Contrôles, console administrateur :
+
+- `icacls C:\BilanPosturo\config.json` : SYSTEM et Administrateurs seulement ;
+- `dir C:\BilanPosturo\formulaire\images\cabinet` : `logo-essai.png` ;
+- le dossier `Pour la tablette` du Bureau public : deux fichiers, `autorite.crt` et `Installer sur la
+  tablette.txt` ;
+- aucun mot de passe nulle part : `Get-Content C:\BilanPosturo\config.json` ne montre qu'un
+  condensé `pbkdf2_sha256$...` (ne pas copier cette sortie ailleurs : elle porte l'identité d'essai).
+
+**7.4 `installer-demarrage.ps1`.** Recopier la commande du récapitulatif, en ajoutant la dérogation
+du disque non chiffré :
+
+```powershell
+.\installer-demarrage.ps1 -Python "C:\Program Files\BilanPosturo\python-3.14.11\pythonw.exe" -DerogationChiffrement "essai VM"
+```
+
+Attendu : `Dossier des bilans : inscriptible par SYSTEM`, les tâches `BilanPosturo` et
+`BilanPosturo-MiseAJour`, la règle de pare-feu `Bilan posturologique`, puis le serveur qui répond ; le
+script rend la main **sans** avertissement `/sante`. **Arrêter le chronomètre ici** : durée du 7.2 à
+maintenant, à consigner (objectif : moins de 20 minutes).
+
+**7.5 Ce que la tâche exécute vraiment.**
+
+```powershell
+(Get-ScheduledTask -TaskName BilanPosturo).Actions[0].Execute
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Select-Object ProcessId, ExecutablePath
+```
+
+Attendu : le premier est `C:\Program Files\BilanPosturo\python-3.14.11\pythonw.exe`, le second montre
+le même chemin (et pas un Python du PATH, qui n'existe pas). Puis, dans Chrome **et** Edge,
+`https://localhost:8000/etat` : **aucun avertissement de certificat**, puis la demande d'identifiant
+et de mot de passe (ceux du 7.3) ; `https://localhost:8000/cabinet`, une fois connecté, montre les sept
+champs de l'identité d'essai. Noter les versions de Chrome et d'Edge.
+
+**7.6 Rejouer le script : rien ne se réécrit.** Noter d'abord
+`(Get-Item C:\BilanPosturo\config.json).LastWriteTime`, puis, console administrateur :
+
+```powershell
+.\preparer-poste.ps1 -ReservationFaite -Adresse <l'adresse affichée au 7.3>
+```
+
+Attendu : `Python embarque deja en place, reutilise tel quel` ; à l'étape 4, **`Identifiants deja poses,
+config.json conserve`** et **aucune** saisie demandée ; `Certificat existant conserve` ; même
+`LastWriteTime` pour `config.json`. Le serveur continue de répondre (`https://localhost:8000/etat`).
+
+**7.7 Le refus d'une identité absente (depuis l'instantané « avant 7.3 »).** Restaurer l'instantané,
+puis :
+
+```powershell
+cd C:\BilanPosturo
+Rename-Item fournitures\identite-cabinet.json identite-cabinet.json.sauve
+.\preparer-poste.ps1 -ReservationFaite -Adresse <l'adresse de la VM>
+```
+
+Attendu : refus à l'étape 4, « fournitures\identite-cabinet.json est absent », **avant** toute
+saisie ; **aucun** `config.json` à la racine, aucune clé ni autorité (`dir C:\BilanPosturo`), aucune
+étape 5 dans la sortie. Remettre le fichier (`Rename-Item ... identite-cabinet.json`) avant de rejouer.
+
+**7.8 Retour à l'état neuf complet (après le 7.4).** Console administrateur, **dans cet ordre** (la
+suppression de `C:\BilanPosturo` vient en dernier : la tâche exécute le serveur qui y vit, et l'empreinte
+de l'autorité se lit dans `autorite.crt`) :
+
+```powershell
+cd C:\BilanPosturo
+.\desinstaller-demarrage.ps1                                  # tâches BilanPosturo*, serveur arrêté
+Remove-NetFirewallRule -DisplayName "Bilan posturologique" -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "C:\Program Files\BilanPosturo\*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+$empreinte = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList "C:\BilanPosturo\autorite.crt").Thumbprint
+Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$empreinte"
+Remove-Item -Recurse -Force "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Pour la tablette"
+cd C:\
+Remove-Item -Recurse -Force "C:\Program Files\BilanPosturo"
+Remove-Item -Recurse -Force C:\BilanPosturo
+```
+
+Vérifier : `Get-ScheduledTask -TaskName 'BilanPosturo*'` ne rend rien ; `Get-NetFirewallRule -DisplayName
+'Bilan posturologique'` non plus ; `Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -like
+"*Cabinet*" }` non plus ; `dir C:\`, `dir "C:\Program Files"` et le Bureau public ne montrent plus rien du
+cabinet. Si `Remove-Item` refuse un fichier du dossier protégé (propriétaire Administrateurs, droits
+réservés), relancer la console **en administrateur** et, au besoin, `takeown /F C:\BilanPosturo /R /D O` puis
+`icacls C:\BilanPosturo /grant *S-1-5-32-544:(OI)(CI)F /T`. Sur le Mac : effacer `BilanPosturo-*.zip` et
+`~/essai-atelier`. Sur la tablette, s'il y a eu un essai de §6.3 : retirer l'autorité installée.
+
+À consigner : durée de l'étape 1, durée totale du 7.2 au 7.4 (objectif < 20 min), versions de
+Windows, de Chrome et d'Edge, écarts. Aucun nom de patient, aucun nom de praticien réel.
 
 ## Résultat
 
