@@ -53,8 +53,10 @@ import unittest.mock
 DOSSIER_TESTS = os.path.dirname(os.path.abspath(__file__))
 PROJET = os.path.dirname(DOSSIER_TESTS)
 sys.path.insert(0, os.path.join(PROJET, "serveur"))
+sys.path.insert(0, DOSSIER_TESTS)
 
 import certificat
+from test_integration import SOUS_OPENSSL  # noqa: E402
 
 CRYPTOGRAPHY_ABSENTE = importlib.util.find_spec("cryptography") is None
 SANS_CRYPTOGRAPHY = unittest.skipIf(
@@ -65,14 +67,6 @@ if not CRYPTOGRAPHY_ABSENTE:
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-
-# Le LibreSSL 2.8.3 du Python d'Apple (/usr/bin/python3 du Mac) refuse toute chaîne dont l'autorité
-# porte une contrainte de noms IP, même la plus simple (relevé le 20 décembre 2026, C3-T3d2) : ce
-# qu'il rend ne dit rien de la contrainte. Les tests qui la jugent n'ont de sens que sous OpenSSL,
-# celui de la CI (trois systèmes) et du cabinet (le Python de python.org l'embarque).
-SOUS_OPENSSL = unittest.skipIf(
-    ssl.OPENSSL_VERSION.startswith("LibreSSL"),
-    "LibreSSL ne juge pas les contraintes de noms IP : la CI (OpenSSL) les juge")
 
 UTC = datetime.timezone.utc
 JOUR = datetime.timedelta(days=1)

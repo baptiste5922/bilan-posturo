@@ -38,7 +38,6 @@ import os
 import re
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -54,7 +53,7 @@ sys.path.insert(0, DOSSIER_TESTS)
 import installation  # noqa: E402
 import serveur  # noqa: E402
 from test_integration import (  # noqa: E402
-    cryptography_absente, demarrer_sandbox_court, port_libre, preparer_sandbox)
+    SOUS_OPENSSL, cryptography_absente, demarrer_sandbox_court, port_libre, preparer_sandbox)
 
 # ---------------------------------------------------------------------------
 # Vecteurs : des descripteurs réels, relevés par `icacls /save` sur un exécuteur
@@ -1707,10 +1706,11 @@ class CertificatDuPosteNu(unittest.TestCase):
         dossier = self.appels[0]["dossier"]
         self.assertEqual(os.path.dirname(dossier), self.racine)
         self.assertTrue(os.path.basename(dossier).startswith(installation.PREFIXE_DES_ROUES))
-        self.assertFalse(serveur.chemin_contient(
-            serveur.forme_comparable(tempfile.gettempdir()), serveur.forme_comparable(dossier))
-            and serveur.forme_comparable(tempfile.gettempdir())
-            != serveur.forme_comparable(os.path.dirname(self.racine)))
+        # Le même verrou, posé autrement : le parent du dossier n'est pas le dossier temporaire du
+        # système (la racine d'essai est elle-même sous lui, donc seul le PARENT du dossier
+        # l'écarte). Rouge si le dossier naît dans %TEMP%.
+        self.assertNotEqual(serveur.forme_comparable(os.path.dirname(dossier)),
+                            serveur.forme_comparable(tempfile.gettempdir()))
 
     def test_la_fonction_ne_passe_jamais_par_le_dossier_temporaire_du_systeme(self):
         arbre = ast.parse(lire_texte(installation.__file__))
@@ -1833,6 +1833,53 @@ class CertificatDuPosteNu(unittest.TestCase):
                 self.assertEqual(sorted(a for a in appels[2][3:]),
                                  sorted(["*S-1-5-18:F", "*S-1-5-32-544:F"]))
 
+    def cles_restantes(self):
+        return [n for n in ("autorite-cle.pem", "cle.pem")
+                if os.path.exists(os.path.join(self.racine, n))]
+
+    def test_un_refus_du_generateur_ne_laisse_pas_de_cle_vide(self):
+        # `installation.py certificat --adresse 8.8.8.8` lancé à la main : le générateur refuse,
+        # et les deux fichiers que `reserver_les_cles` venait de créer ne restent pas.
+        def refuse(racine, dossier, adresse):
+            self.appels.append(1)
+            return 1, "Adresse refusée\n"
+        with self.assertRaises(installation.Refus):
+            self.fabriquer(generateur=refuse)
+        self.assertEqual(len(self.appels), 1)                    # il a bien été lancé
+        self.assertEqual(self.cles_restantes(), [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_un_refus_ne_retire_jamais_une_cle_qui_porte_quelque_chose(self):
+        for nom in ("autorite.crt", "autorite-cle.pem", "cle.pem"):
+            with open(os.path.join(self.racine, nom), "w") as f:
+                f.write("x")
+        with self.assertRaises(installation.Refus):
+            self.fabriquer(generateur=lambda racine, dossier, adresse: (1, "refus\n"))
+        self.assertEqual(self.cles_restantes(), ["autorite-cle.pem", "cle.pem"])
+
+    def test_un_processus_fils_qui_ne_peut_pas_etre_lance_est_un_refus_net(self):
+        # Un antivirus qui bloque python.exe : un OSError, pas un SubprocessError. La trace Python
+        # ne doit pas atteindre le praticien, ni le message (et son chemin) de l'exception.
+        def bloque(racine, dossier, adresse):
+            raise PermissionError(13, "Accès refusé", os.path.join(racine, "python.exe"))
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=bloque)
+        message = str(ctx.exception)
+        self.assertIn("n'a pas pu être lancé", message)
+        self.assertIn("PermissionError", message)
+        self.assertNotIn("python.exe", message)
+        self.assertNotIn("\n", message)
+        self.assertEqual(self.cles_restantes(), [])
+        self.assertEqual(self.les_roues_oubliees(), [])
+
+    def test_un_delai_depasse_ne_laisse_pas_de_cle_vide(self):
+        def trop_long(racine, dossier, adresse):
+            raise subprocess.TimeoutExpired("python", 600)
+        with self.assertRaises(installation.Refus) as ctx:
+            self.fabriquer(generateur=trop_long)
+        self.assertIn("délai dépassé", str(ctx.exception))
+        self.assertEqual(self.cles_restantes(), [])
+
     def test_une_cle_vide_n_est_pas_une_cle_produite(self):
         # Un générateur qui n'écrit rien laisserait la clé vide : ce n'est pas un succès.
         def paresseux(racine, dossier, adresse):
@@ -1842,6 +1889,7 @@ class CertificatDuPosteNu(unittest.TestCase):
         with self.assertRaises(installation.Refus) as ctx:
             self.fabriquer(generateur=paresseux)
         self.assertIn("n'a pas produit cle.pem", str(ctx.exception))
+        self.assertEqual(self.cles_restantes(), [])
 
     def test_les_droits_d_une_cle_non_poses_refusent_avant_toute_ecriture(self):
         # Un icacls qui échoue : le générateur n'est pas lancé, aucune clé ne reste.
@@ -2317,16 +2365,6 @@ class ProgrammeDeSonde(unittest.TestCase):
         with self.assertRaises(installation.Refus):
             installation.sonder_depot(self.racine)
         self.assertFalse(os.path.exists(os.path.join(self.racine, "formulaire", "bilans")))
-
-
-# LibreSSL (le Python d'Apple) refuse toute chaîne dont l'autorité porte une contrainte de noms IP,
-# même la plus simple (mesuré le 20 décembre 2026, C3-T3d2) : une autorité neuve du cabinet en
-# porte une, donc ces épreuves, qui font parler un vrai client TLS à un vrai serveur, ne jugent
-# rien sous LibreSSL. La CI (OpenSSL, trois systèmes) les juge ; le cabinet y est (Python de
-# python.org).
-SOUS_OPENSSL = unittest.skipIf(
-    ssl.OPENSSL_VERSION.startswith("LibreSSL"),
-    "LibreSSL ne juge pas les contraintes de noms IP : la CI (OpenSSL) les juge")
 
 
 @unittest.skipIf(cryptography_absente(), "cryptography requis pour fabriquer les certificats")

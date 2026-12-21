@@ -1133,12 +1133,20 @@ def reserver_les_cles(racine, config, lancer=None, lire=None, proprietaire=None)
     l'intervalle le resterait. Le générateur ouvre ces fichiers en `O_TRUNC` : il en garde les
     droits. La clé de l'autorité n'est préparée que si l'autorité est à créer (ni `autorite.crt`
     ni sa clé n'existent) : un fichier de clé seul ferait refuser le générateur (« autorité
-    incomplète »). Une clé déjà là a été réservée par `proteger-racine`. Ce qui subsiste est un
-    fichier VIDE aux droits larges pendant l'appel d'`icacls` : aucun octet de clé n'y existe."""
+    incomplète »). Une clé déjà là a été réservée par `proteger-racine`.
+
+    Réserve connue, versée à `docs/ROADMAP.md` (C3-T3d2, « fenêtre du fichier vide ») : jusqu'à la
+    fin de l'appel d'`icacls`, le fichier existe VIDE, avec les droits hérités de la racine. Aucun
+    octet de clé n'y est encore écrit, MAIS un descripteur qu'un programme déjà actif dans une
+    session ordinaire aurait ouvert pendant cet instant resterait valable après la pose des
+    droits, et lirait la clé écrite ensuite : la propriété « une clé n'existe jamais sous un droit
+    plus large » n'est donc tenue qu'à cette réserve près. Rend la liste des fichiers créés ici,
+    que `certificat` retire s'ils sont encore vides quand le générateur refuse."""
     lancer = lancer or lancer_icacls
     systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
     autorite_cert = os.path.join(racine, serveur.NOM_AUTORITE_CERT)
     autorite_cle = os.path.join(racine, serveur.NOM_AUTORITE_CLE)
+    creees = []
     a_creer = [_chemin_de_la_config(racine, config["cle_privee"])]
     if not os.path.lexists(autorite_cert) and not os.path.lexists(autorite_cle):
         a_creer.append(autorite_cle)
@@ -1149,30 +1157,34 @@ def reserver_les_cles(racine, config, lancer=None, lire=None, proprietaire=None)
             os.close(os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         except OSError:
             raise Refus("Une clé n'a pas pu être préparée (%s)." % os.path.basename(chemin))
+        creees.append(chemin)
         for arguments in plan_d_un_secret(chemin, systeme, admins):
             try:
                 code = lancer(arguments)
             except (OSError, subprocess.SubprocessError):
                 code = None
             if code != 0:
-                _retirer_si_vide(chemin)
+                _retirer_les_cles_vides(creees)
                 raise Refus("Les droits d'une clé n'ont pas pu être posés avant sa création "
                             "(%s) : rien n'a été écrit." % os.path.basename(chemin))
         defauts = defauts_de_droits(chemin, "arbre", False, lire, proprietaire)
         if defauts:
-            _retirer_si_vide(chemin)
+            _retirer_les_cles_vides(creees)
             raise Refus("Une clé n'est pas réservée à SYSTEM et aux administrateurs avant sa "
                         "création (%s) : rien n'a été écrit." % " ; ".join(defauts[:3]))
+    return creees
 
 
-def _retirer_si_vide(chemin):
-    """Un fichier de clé préparé puis refusé ne reste pas : vide, il ferait croire à une
-    autorité incomplète."""
-    try:
-        if os.path.getsize(chemin) == 0:
-            os.remove(chemin)
-    except OSError:
-        pass
+def _retirer_les_cles_vides(chemins):
+    """Les fichiers de clé préparés par `reserver_les_cles` ne restent pas quand l'opération est
+    refusée : vides, ils laisseraient une trace d'une installation qui n'a pas eu lieu. Un fichier
+    devenu non vide (le générateur a écrit) n'est jamais touché."""
+    for chemin in chemins:
+        try:
+            if os.path.getsize(chemin) == 0:
+                os.remove(chemin)
+        except OSError:
+            pass
 
 
 def _sans_adresse(texte, adresse):
@@ -1208,6 +1220,7 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
         os.mkdir(dossier)
     except OSError:
         raise Refus("Le dossier temporaire des roues n'a pas pu être créé à la racine.")
+    creees = []
     try:
         defauts = defauts_de_droits(dossier, "arbre", False, lire, proprietaire)
         if defauts:
@@ -1216,16 +1229,26 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
                         % " ; ".join(defauts[:3]))
         for _, octets in roues:
             extraire_une_roue(octets, dossier)
-        reserver_les_cles(racine, config, lancer, lire, proprietaire)
+        creees = reserver_les_cles(racine, config, lancer, lire, proprietaire)
         code, sortie = (generateur or lancer_le_generateur)(racine, dossier, adresse)
-    except subprocess.SubprocessError:
+    except subprocess.TimeoutExpired:
+        _retirer_les_cles_vides(creees)
         raise Refus("Le générateur de certificats n'a pas abouti (délai dépassé).")
+    except (OSError, subprocess.SubprocessError) as erreur:
+        # Un antivirus qui bloque python.exe, un exécutable illisible : un refus net, pas une
+        # trace Python. Le nom de l'exception seul : le message d'un OSError porte un chemin.
+        _retirer_les_cles_vides(creees)
+        raise Refus("Le générateur de certificats n'a pas pu être lancé (%s)."
+                    % erreur.__class__.__name__)
     finally:
         effacee = effacer_un_dossier(dossier)
     if not effacee:
         raise Refus("Le dossier temporaire des roues n'a pas pu être effacé (%s) : le retirer "
                     "à la main." % os.path.basename(dossier))
     if code != 0:
+        # Un refus du générateur (une adresse hors réseaux privés, par exemple) ne laisse pas de
+        # clé vide derrière lui.
+        _retirer_les_cles_vides(creees)
         if "Module manquant" in sortie:
             raise Refus("Les roues épinglées ne suffisent pas à importer cryptography : "
                         "le paquet est incomplet.")
@@ -1235,6 +1258,7 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
         chemin = _chemin_de_la_config(racine, nom)
         # Non vide : `reserver_les_cles` a posé la clé vide avant le générateur.
         if not os.path.isfile(chemin) or os.path.getsize(chemin) == 0:
+            _retirer_les_cles_vides(creees)
             raise Refus("Le générateur n'a pas produit %s, que config.json désigne."
                         % os.path.basename(nom))
     return sortie.strip()

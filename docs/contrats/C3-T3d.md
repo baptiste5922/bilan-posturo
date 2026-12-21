@@ -478,8 +478,11 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
 >    prévoyait pas : un paquet extrait sans élévation le laissait à un compte ordinaire), et
 >    `certificat` le juge avant toute lecture (`controler_les_fournitures`). Les deux clés que le
 >    générateur écrit sont créées vides puis réservées à SY et BA (`reserver_les_cles`) AVANT son
->    lancement : l'étape 7 reste, pour le reste de la racine, mais plus aucun octet de clé ne
->    naît sous un droit plus large.
+>    lancement : l'étape 7 reste, pour le reste de la racine, et aucun octet de clé n'est écrit sous
+>    un droit plus large. **Réserve** (réaudit, versée à la ROADMAP, « fenêtre du fichier vide ») :
+>    le fichier existe vide, aux droits hérités, le temps des trois `icacls` ; un descripteur qu'un
+>    programme déjà actif dans une session ordinaire y aurait ouvert dans cet intervalle resterait
+>    valable et lirait la clé écrite ensuite. À reprendre avant l'envoi au prospect.
 > 7. **M4 de la revue de d1 : cache et trois essais** pour les fournitures de la CI Windows,
 >    et `lancer_powershell` retire `PSModulePath` **par défaut**, pour toutes les classes.
 

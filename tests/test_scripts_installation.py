@@ -1440,10 +1440,17 @@ class PreparationDuPoste(unittest.TestCase):
         """Les (premier, deuxième octet) où le prédicat du script et les plages IPv4 du
         générateur ne sont pas d'accord, le bouclage excepté : il vaut pour un certificat, jamais
         pour l'adresse d'un PC sur le réseau du cabinet."""
+        import ast
         import ipaddress
-        import generer_autorite
-        reseaux = [ipaddress.ip_network(p) for p in generer_autorite.PLAGES_PERMISES
-                   if ":" not in p]
+        # La constante se lit dans la SOURCE du générateur : l'importer exigerait `cryptography`,
+        # absente du Python de développement du Mac, et ce test n'en a pas besoin.
+        with open(str(RACINE / "serveur" / "generer_autorite.py"), encoding="utf-8") as f:
+            arbre = ast.parse(f.read())
+        plages = [ast.literal_eval(n.value) for n in arbre.body
+                  if isinstance(n, ast.Assign)
+                  and any(getattr(c, "id", "") == "PLAGES_PERMISES" for c in n.targets)]
+        self.assertEqual(len(plages), 1)
+        reseaux = [ipaddress.ip_network(p) for p in plages[0] if ":" not in p]
         return [(a, b) for a in range(256) for b in range(256)
                 if privee(a, b) != any(ipaddress.ip_address(bytes((a, b, 0, 1))) in r
                                        and not r.is_loopback for r in reseaux)]

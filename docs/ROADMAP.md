@@ -979,10 +979,10 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   `Cert:\LocalMachine\Root`, zéro `CurrentUser`. Mises en échec :
 >   `docs/audits/C3-T3d2-mises-en-echec.md` ; fiche : `docs/essais/C3-T3d-windows.md` §6 (Chrome,
 >   Edge, tablette réelle : 8.d2.8, à jouer). M4 de la revue de d1 réglé (cache et trois essais) et
->   `PSModulePath` retiré par défaut. **Reste, hors périmètre de d2 :** `README.md` (ligne 125) et
->   `docs/production/mise-a-niveau-cabinet-01.md` (ligne 1314, gelée pour le jour J, non
->   touchée) citent encore `CurrentUser\Root` : `README.md` corrigé le 20 décembre ; **la ligne 1314
->   reste à corriger après la mise à niveau du pilote**.
+>   `PSModulePath` retiré par défaut. **Reste, hors périmètre de d2 :**
+>   `docs/production/mise-a-niveau-cabinet-01.md`, ligne 1314 (gelée pour le jour J, non touchée),
+>   cite encore `CurrentUser\Root` ; **à corriger après la mise à niveau du pilote**. `README.md`
+>   est corrigé (20 décembre).
 >   **Audit de d2 (`docs/audits/C3-T3d2.md`, CONFORME SOUS RÉSERVE) : les deux constats sont
 >   corrigés sur la branche** : `fournitures\` est désormais réservé aux administrateurs par
 >   `proteger-racine` (et relu par elle) **et** jugé par `certificat` avant toute lecture
@@ -1002,7 +1002,10 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   ici après deux boucles.** `reserver_les_cles` crée le fichier vide aux droits hérités (lecture
 >   des Utilisateurs) avant ses trois `icacls` : un programme d'une session ordinaire qui l'ouvre
 >   pendant cette fenêtre garde son descripteur, et lit la clé que le générateur y écrit ensuite
->   en `O_TRUNC`. Propriété à rétablir : le fichier qui recevra une clé privée n'est **à aucun
+>   en `O_TRUNC`. **Condition d'exploitation :** un programme déjà actif dans une session
+>   ordinaire du PC **au moment de l'installation**, qui surveille la racine et ouvre le fichier
+>   dans l'intervalle de quelques millisecondes : c'est ce qui le classe « faible ».
+>   Propriété à rétablir : le fichier qui recevra une clé privée n'est **à aucun
 >   moment** ouvrable par un autre compte que SY et BA — par exemple le créer dans un
 >   sous-dossier fermé par `icacls` **avant** toute création de fichier, puis l'y laisser ou
 >   le déplacer. Ne bloque pas la fusion après le jour J ; à reprendre avant l'envoi au prospect.

@@ -647,7 +647,6 @@ class GenererAutorite(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
-@SANS_CRYPTOGRAPHY
 class ClassesWindowsSauteesAilleurs(unittest.TestCase):
     """Un décorateur `skipUnless` posé sur autre chose que sa classe ne saute rien : sur un
     lanceur Linux ou macOS de la CI, `setUpClass` échoue alors (relevé le 20 décembre 2026,
@@ -666,6 +665,7 @@ class ClassesWindowsSauteesAilleurs(unittest.TestCase):
                 self.assertTrue(getattr(classe, "__unittest_skip__", False))
 
 
+@SANS_CRYPTOGRAPHY
 class GenerateurEnProcessusAPart(unittest.TestCase):
     """C3-T3d2 : `installation.lancer_le_generateur`, le vrai, sur les trois systèmes. Le dossier
     des roues est vide (le `cryptography` du Python d'essai suffit) : ce qui s'éprouve ici est le
@@ -1307,11 +1307,23 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
         self.assertTrue(self.est_dans_le_magasin(self.empreinte_de_l_autorite()))
 
     def test_le_certificat_couvre_l_adresse_et_est_signe_par_l_autorite(self):
+        # Ce que le test vérifie : le certificat couvre l'adresse relevée, il est signé par la clé
+        # de CETTE autorité (signature recalculée, pas une simple présence de fichier), et la clé
+        # du serveur est là. La sonde de santé jugée avec la seule autorité du bac est celle de
+        # `SondeDeSante` (test_installation) ; elle n'est pas rejouée ici.
+        from cryptography import x509
+        from cryptography.hazmat.primitives.asymmetric import padding
         lu = installation.serveur.lire_certificat(self.chemin("certificat.pem"))
         self.assertIn(ipaddress.ip_address(self.adresse), lu["adresses"])
-        # Le serveur lui-même, sous l'autorité du cabinet : la sonde de santé est celle de
-        # `installer-demarrage.ps1`, jugée avec la seule autorité du bac.
-        self.assertTrue(os.path.isfile(self.chemin("cle.pem")))
+        with open(self.chemin("autorite.crt"), "rb") as f:
+            autorite = x509.load_pem_x509_certificate(f.read())
+        with open(self.chemin("certificat.pem"), "rb") as f:
+            certificat = x509.load_pem_x509_certificate(f.read())
+        self.assertEqual(certificat.issuer, autorite.subject)
+        autorite.public_key().verify(                     # lève InvalidSignature si faux
+            certificat.signature, certificat.tbs_certificate_bytes,
+            padding.PKCS1v15(), certificat.signature_hash_algorithm)
+        self.assertGreater(os.path.getsize(self.chemin("cle.pem")), 0)
 
     def test_aucun_dossier_de_roues_ne_reste_et_cryptography_n_est_nulle_part_ailleurs(self):
         self.assertEqual([n for n in os.listdir(self.bac) if n.startswith(".roues-")], [])
