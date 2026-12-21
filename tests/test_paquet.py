@@ -489,6 +489,31 @@ class PaquetPosteNu(unittest.TestCase):
         self.assertTrue(standard.name.startswith("BilanPosturo-2"))
         self.assertIn(standard.stem + "/serveur/installation.py", self.noms(standard))
 
+    def test_le_nom_du_paquet_poste_nu_porte_son_client_et_deux_clients_ne_s_ecrasent_pas(self):
+        # Audit C3-T3d3 : le paquet porte une identité nominative ; deux cabinets fabriqués le même
+        # jour ne doivent pas pouvoir se remplacer, et le paquet se rattache à son client sans être
+        # ouvert. Le client est l'identifiant technique `cabinet-NN`, jamais un nom de personne.
+        _, premier = self.exiger_la_paire(self.lancer_poste_nu())
+        self.assertRegex(premier.name, r"^BilanPosturo-poste-nu-cabinet-01-\d{4}-\d{2}-\d{2}\.zip$")
+        self.assertEqual(self.noms(premier)[0].split("/")[0], premier.stem)
+        shutil.copytree(os.path.join(self.dossier, "clients", "cabinet-01"),
+                        os.path.join(self.dossier, "clients", "cabinet-02"))
+        second_atelier = os.path.join(self.exterieur, "travail-02")
+        shutil.copytree(self.atelier, second_atelier)
+        autre = dict(self.identite, praticien="Autre Praticienne Fictive")
+        with open(os.path.join(second_atelier, "identite-cabinet.json"), "w", encoding="utf-8") as f:
+            json.dump(autre, f, ensure_ascii=False)
+        resultat = self.lancer("cabinet-02", "--poste-nu", "--atelier", second_atelier)
+        self.assertEqual(resultat.returncode, 0, resultat.stderr + resultat.stdout)
+        _, nus = self.archives()
+        self.assertEqual(sorted(p.name.split("-")[3] + "-" + p.name.split("-")[4] for p in nus),
+                         ["cabinet-01", "cabinet-02"])
+        # Chacun garde SON identité : le premier n'a pas été remplacé par celle de l'autre.
+        for archive, praticien in ((nus[0], self.identite["praticien"]), (nus[1], "Autre Praticienne Fictive")):
+            with zipfile.ZipFile(archive) as z:
+                lu = json.loads(z.read(archive.stem + "/fournitures/identite-cabinet.json"))
+            self.assertEqual(lu["praticien"], praticien, archive.name)
+
     def test_le_paquet_standard_ne_porte_ni_fournitures_ni_preparer_poste(self):
         standard, _ = self.exiger_la_paire(self.lancer_poste_nu())
         noms = self.noms(standard)

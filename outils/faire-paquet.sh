@@ -7,7 +7,7 @@
 #     sh outils/faire-paquet.sh <client> --poste-nu --atelier <travail>
 #
 # La seconde forme (C3-T3d d3) fabrique l'archive ci-dessus PUIS une seconde,
-# BilanPosturo-poste-nu-AAAA-MM-JJ.zip, pour un PC sans Python : elle y ajoute
+# BilanPosturo-poste-nu-<client>-AAAA-MM-JJ.zip, pour un PC sans Python : elle y ajoute
 # preparer-poste.ps1, le dossier fournitures/ (Python embarqué et roues épinglés,
 # identité et logo du client) et rien d'autre. L'archive standard ne change pas d'un
 # octet et ne porte JAMAIS fournitures/ : maj.py refuserait en entier une mise à jour qui
@@ -180,7 +180,10 @@ if [ "$POSTE_NU" = oui ]; then
 fi
 
 PAQUET="BilanPosturo-$(date +%Y-%m-%d)"
-PAQUET_NU="BilanPosturo-poste-nu-$(date +%Y-%m-%d)"
+# Le client est dans le nom : deux cabinets fabriqués le même jour ne s'écrasent pas, et le paquet se
+# rattache à son client sans être ouvert (il porte une identité nominative : audit C3-T3d3). Le client
+# est l'identifiant technique validé plus haut (cabinet-NN), jamais un nom de personne.
+PAQUET_NU="BilanPosturo-poste-nu-$CLIENT-$(date +%Y-%m-%d)"
 rm -rf "$PAQUET" "$PAQUET.zip" "$PAQUET_NU" "$PAQUET_NU.zip"
 mkdir -p "$PAQUET"
 

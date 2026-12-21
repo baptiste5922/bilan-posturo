@@ -982,7 +982,7 @@ def lire_identite_importee(chemin):
         raise ValueError("fichier d'identité trop volumineux (64 Kio au plus).")
     try:
         identite = json.loads(brut.decode("utf-8"))
-    except ValueError:                  # JSON invalide, ou octets qui ne sont pas de l'UTF-8
+    except (ValueError, RecursionError):    # JSON invalide, non UTF-8, ou imbriqué sans fin (3.9)
         raise ValueError("fichier d'identité : JSON en UTF-8 attendu.")
     if not isinstance(identite, dict):
         raise ValueError("fichier d'identité : un objet JSON est attendu.")
@@ -999,6 +999,10 @@ def lire_identite_importee(chemin):
     if pas_chaines:
         raise ValueError("fichier d'identité : valeur(s) qui ne sont pas des chaînes : {}."
                          .format(noms(pas_chaines)))
+    try:                                # un substitut isolé (\ud800) est du JSON valide, pas de l'UTF-8
+        json.dumps(identite, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("fichier d'identité : une valeur porte un caractère qu'UTF-8 ne sait pas écrire.")
     if not identite_renseignee({"cabinet": identite}):
         raise ValueError("fichier d'identité : « praticien » est vide (l'export serait refusé).")
     return identite
@@ -1068,8 +1072,11 @@ def definir_mot_de_passe(fichier_identite=None):
               "images/cabinet/<nom>.png.".format(motif_logo))
 
     config["mot_de_passe"] = hacher(premier)
-    with open(CONFIG, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    # Encodé AVANT d'ouvrir, écrit SUR PLACE : un fichier remplacé hériterait des droits de la racine
+    # (lecture des comptes ordinaires) et perdrait la réservation de l'installateur (audit C3-T3d3).
+    contenu = json.dumps(config, indent=2, ensure_ascii=False).encode("utf-8")
+    with open(CONFIG, "wb") as f:
+        f.write(contenu)
     os.chmod(CONFIG, 0o600)      # lisible par le seul propriétaire
 
     print("\nConfiguration écrite dans config.json (permissions 600).")

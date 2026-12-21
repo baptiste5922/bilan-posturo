@@ -291,14 +291,16 @@ def preparer_l_identite(atelier, vers, ecrire=print, serveur=None):
     if logo:
         # Le logo par défaut vit dans formulaire/ du dépôt ; tout autre se juge sous l'atelier.
         racine_web = None if logo == serveur.LOGO_PAR_DEFAUT else atelier
-        _, motif = serveur.valider_logo(logo, racine_web)
+        servi, motif = serveur.valider_logo(logo, racine_web)
         if motif:
             ecrire("REFUS : le logo est refusé par le serveur (motif « %s »)." % motif)
             return 1
-        if logo != serveur.LOGO_PAR_DEFAUT:
+        # La copie suit le VERDICT du serveur, jamais la chaîne brute : « pas de logo » (un champ de
+        # blancs, que `valider_logo` admet) ne désigne aucun fichier à joindre.
+        if servi and servi != serveur.LOGO_PAR_DEFAUT:
             # `forme_logo` n'a laissé passer que images/cabinet/<nom> : le nom est sain.
-            copie = (os.path.join(atelier, *logo.split("/")),
-                     os.path.join(vers, SOUS_DOSSIER_DU_LOGO, logo.split("/")[-1]))
+            copie = (os.path.join(atelier, *servi.split("/")),
+                     os.path.join(vers, SOUS_DOSSIER_DU_LOGO, servi.split("/")[-1]))
     os.makedirs(vers, exist_ok=True)
     shutil.copyfile(source, os.path.join(vers, NOM_DE_L_IDENTITE))
     if copie:

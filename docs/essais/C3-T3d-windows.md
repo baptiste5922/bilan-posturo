@@ -285,13 +285,14 @@ toujours celui de python.org. Le logo doit peser moins de 512 Kio : `empreintes_
 le contrôle qui joue.)
 
 Attendu : **deux** archives dans le dépôt, `BilanPosturo-AAAA-MM-JJ.zip` (le paquet standard, **sans**
-`fournitures/`) et `BilanPosturo-poste-nu-AAAA-MM-JJ.zip`. Le Python et les roues se téléchargent une
+`fournitures/`) et `BilanPosturo-poste-nu-cabinet-01-AAAA-MM-JJ.zip` (le client est dans le nom : on vérifie
+qu'il est bien celui du cabinet à qui l'on envoie). Le Python et les roues se téléchargent une
 seule fois dans `~/.cache/bilan-posturo/fournitures` (hors du dépôt), recalculés par empreinte. Si le
 téléchargement échoue sur un certificat TLS (Python de python.org sous macOS) : « Install
 Certificates.command », ou `/usr/bin/python3`. Les deux archives sont ignorées par Git
 (`BilanPosturo-*.zip`) ; **les effacer après l'essai**.
 
-**7.2 Poser le paquet sur la VM.** Copier **seulement** `BilanPosturo-poste-nu-….zip`. L'extraire
+**7.2 Poser le paquet sur la VM.** Copier **seulement** `BilanPosturo-poste-nu-cabinet-01-….zip`. L'extraire
 (« Extraire tout »), renommer le dossier extrait `BilanPosturo` et le placer à la racine d'un disque :
 `C:\BilanPosturo`. Si Windows marque les fichiers « provenant d'Internet », console PowerShell
 **administrateur** : `Get-ChildItem C:\BilanPosturo -Recurse | Unblock-File` (l'automatisation de ce

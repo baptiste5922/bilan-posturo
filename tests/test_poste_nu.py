@@ -1376,6 +1376,38 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
                     protege, motif = installation.serveur.sddl_est_protege(sddl)
                     self.assertTrue(protege, "%s : %s" % (nom, motif))
 
+    def test_un_config_json_reserve_le_reste_apres_un_nouveau_config(self):
+        # Audit C3-T3d3 : `serveur.py --config --identite` rejoué plus tard sur un cabinet INSTALLÉ.
+        # La vraie fonction, sur le vrai `config.json` déjà réservé par l'installateur : un fichier
+        # REMPLACÉ (`os.replace`) hériterait de la racine (lecture des comptes ordinaires) et perdrait
+        # la réservation ; l'écriture sur place la garde. Le contenu d'origine est remis ensuite.
+        chemin = self.chemin("config.json")
+        with open(chemin, "rb") as f:
+            avant = f.read()
+
+        def remettre():
+            with open(chemin, "wb") as f:
+                f.write(avant)
+        self.addCleanup(remettre)
+        dossier = tempfile.mkdtemp(prefix="bilan-identite-")
+        self.addCleanup(shutil.rmtree, dossier, ignore_errors=True)
+        fichier = os.path.join(dossier, "identite-cabinet.json")
+        with open(fichier, "wb") as f:
+            f.write(octets_d_identite(identite_fictive()))
+        with unittest.mock.patch.object(serveur, "CONFIG", chemin), \
+                unittest.mock.patch("builtins.input", return_value="cabinet-essai"), \
+                unittest.mock.patch.object(serveur.getpass, "getpass",
+                                           side_effect=[MOT_DE_PASSE_D_ESSAI] * 2), \
+                contextlib.redirect_stdout(io.StringIO()) as sortie:
+            code = serveur.definir_mot_de_passe(fichier)
+        self.assertEqual(code, 0, sortie.getvalue())
+        with open(chemin, "rb") as f:
+            self.assertNotEqual(f.read(), avant, "le test n'a rien réécrit")
+        self.assertEqual(installation.defauts_de_droits(chemin, "arbre"), [])
+        for _, sddl in installation.lire_droits_windows(chemin):
+            protege, motif = installation.serveur.sddl_est_protege(sddl)
+            self.assertTrue(protege, motif)
+
     def test_le_dossier_des_fournitures_n_est_pas_modifiable_par_un_compte_ordinaire(self):
         defauts = installation.defauts_de_droits(self.chemin("fournitures"), "arbre", recursif=True)
         self.assertEqual(defauts, [])
@@ -1564,6 +1596,15 @@ class IdentiteImportee(unittest.TestCase):
             ("BOM", b"\xef\xbb\xbf" + octets_d_identite(base), "JSON en UTF-8 attendu"),
             ("racine liste", b"[]", "un objet JSON est attendu"),
             ("racine chaîne", b'"Docteur"', "un objet JSON est attendu"),
+            # Audit C3-T3d3 : du JSON valide (l'échappement \ud800), que UTF-8 ne sait pas écrire.
+            ("substitut isolé (praticien)",
+             json.dumps(dict(base, praticien="A\ud800")).encode("ascii"), "ne sait pas écrire"),
+            ("substitut isolé (nom)",
+             json.dumps(dict(base, nom="\udfff")).encode("ascii"), "ne sait pas écrire"),
+            # Sous 3.9, json.loads lève RecursionError : un refus, pas une trace. Sous les Python plus
+            # récents, c'est un refus de toute façon : le cas est le même.
+            ("imbriqué sans fin", b"[" * 60000, "JSON en UTF-8 attendu"),
+            ("imbriqué puis fermé", b"[" * 30000 + b"]" * 30000, "JSON"),    # 3.9 : RecursionError ; 3.14 : une liste
         ]
 
     def test_chaque_refus_ne_demande_rien_n_ecrit_rien_et_rend_1(self):
@@ -1621,6 +1662,54 @@ class IdentiteImportee(unittest.TestCase):
         self.assertEqual(code, 1)
         with open(self.config_json, "rb") as f:
             self.assertEqual(f.read(), avant)
+
+    def test_un_substitut_isole_est_refuse_sans_toucher_a_un_config_existant(self):
+        # Audit C3-T3d3, moyen : accepté, il aurait fait lever `json.dump` au milieu de l'écriture et
+        # laissé config.json coupé après « "praticien": », empreinte du mot de passe perdue.
+        avant = json.dumps({"utilisateur": "ancien", "mot_de_passe": "pbkdf2_sha256$x",
+                            "dossier_pdf": "D:/Bilans"}).encode("utf-8")
+        with open(self.config_json, "wb") as f:
+            f.write(avant)
+        self.ecrire(json.dumps(identite_fictive(praticien="A\ud800")).encode("ascii"))
+        code, sortie, _, _ = self.lancer(saisies_permises=False)
+        self.assertEqual(code, 1, sortie)
+        with open(self.config_json, "rb") as f:
+            self.assertEqual(f.read(), avant)
+
+    def test_un_echec_d_encodage_ne_vide_jamais_config_json(self):
+        # Le second garde-fou, indépendant du premier : même si une valeur non encodable arrivait
+        # jusqu'à l'écriture (la saisie au clavier, `surrogateescape`), config.json n'est pas ouvert.
+        avant = json.dumps({"utilisateur": "ancien", "mot_de_passe": "pbkdf2_sha256$x"}).encode("utf-8")
+        with open(self.config_json, "wb") as f:
+            f.write(avant)
+
+        def saisie_pourrie(config):
+            config["cabinet"] = dict(identite_fictive(), praticien="A\ud800")
+            return config
+
+        with unittest.mock.patch("builtins.input", return_value="cabinet-essai"), \
+                unittest.mock.patch.object(serveur.getpass, "getpass",
+                                           side_effect=[MOT_DE_PASSE_D_ESSAI] * 2), \
+                unittest.mock.patch.object(serveur, "saisir_cabinet", side_effect=saisie_pourrie), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(UnicodeEncodeError):
+                serveur.definir_mot_de_passe()
+        with open(self.config_json, "rb") as f:
+            self.assertEqual(f.read(), avant)
+
+    @unittest.skipIf(os.name == "nt", "modes POSIX")
+    def test_un_config_existant_reste_sur_place_et_en_600(self):
+        # Écrit SUR PLACE (pas remplacé) : le fichier garde son inode, donc sous Windows ses droits ;
+        # `os.chmod` le ramène à 600 sous POSIX.
+        with open(self.config_json, "wb") as f:
+            f.write(b"{}")
+        os.chmod(self.config_json, 0o644)
+        inode = os.stat(self.config_json).st_ino
+        self.ecrire(octets_d_identite(identite_fictive()))
+        code, sortie, _, _ = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(os.stat(self.config_json).st_ino, inode)
+        self.assertEqual(os.stat(self.config_json).st_mode & 0o777, 0o600)
 
     def test_les_accents_et_les_caracteres_hors_ascii_passent(self):
         identite = identite_fictive(nom="Cabinet de l'Étoile — Brest", praticien="Zoé Œuvre")
@@ -1786,6 +1875,29 @@ class IdentiteDeLAtelier(unittest.TestCase):
                 self.assertEqual(code, 0, sortie)
                 self.assertEqual(self.fichiers(), ["identite-cabinet.json"])
                 shutil.rmtree(self.vers)
+
+    def test_un_logo_de_blancs_est_pas_de_logo_sans_trace_ni_fichier_orphelin(self):
+        # Audit C3-T3d3 : `valider_logo` admet un champ de blancs (« pas de logo », un choix), mais la
+        # copie suivait la chaîne brute : l'identité était écrite, puis `FileNotFoundError`.
+        for blancs in ("   ", "\t", " \n "):
+            with self.subTest(repr(blancs)):
+                self.poser(identite_fictive(logo=blancs), avec_logo=False)
+                code, sortie = self.lancer()
+                self.assertEqual(code, 0, sortie)
+                self.assertNotIn("Traceback", sortie)
+                self.assertIn("aucun à joindre", sortie)
+                self.assertEqual(self.fichiers(), ["identite-cabinet.json"])
+                shutil.rmtree(self.vers)
+
+    def test_un_substitut_isole_ou_un_json_imbrique_est_refuse_sans_rien_ecrire(self):
+        for nom, octets in (("substitut", json.dumps(identite_fictive(praticien="A\ud800")).encode("ascii")),
+                            ("imbriqué", b"[" * 60000)):
+            with self.subTest(nom):
+                self.poser(identite_fictive(), avec_logo=False, octets=octets)
+                code, sortie = self.lancer()
+                self.assertEqual(code, 1, sortie)
+                self.assertNotIn("Traceback", sortie)
+                self.assertFalse(os.path.exists(self.vers))
 
     def test_un_logo_refuse_n_ecrit_rien(self):
         # Absent de l'atelier ; hors de la forme `images/cabinet/<nom>` ; extension non servie ;

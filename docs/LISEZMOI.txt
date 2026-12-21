@@ -110,7 +110,7 @@ PREMIÈRE INSTALLATION — dans l'ordre
 POSTE NU — un PC Windows sans Python (paquet « poste nu »)
 -----------------------------------------------------------
 
-Le paquet « poste nu » (BilanPosturo-poste-nu-AAAA-MM-JJ.zip, fabriqué
+Le paquet « poste nu » (BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ.zip, fabriqué
 par l'éditeur pour ce cabinet) remplace les étapes 3 à 7 ci-dessus :
 il porte son propre Python, et l'identité du cabinet déjà préparée.
 Il ne se met jamais à jour tout seul : il ne sert qu'à installer.

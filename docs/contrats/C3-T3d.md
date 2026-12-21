@@ -573,7 +573,37 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
 >    VM. Pour qu'un test Windows puisse rougir alors que le bac est créé en administrateur,
 >    `config.json` est d'abord laissé à un compte ordinaire (propriétaire Utilisateurs) : c'est ce
 >    que laisse l'étape 4 réelle, et l'étape 5 doit le rendre à SYSTEM et aux administrateurs.
-> 6. **Le recouvrement de `TIERS.md` n'est pas traité** (relevé par l'audit de d1) : le paquet poste nu
+> 6. **Reprise de l'audit de sécurité de d3 (21 décembre 2026, CONFORME SOUS RÉSERVE : 1 moyen, 3
+>    faibles), tous corrigés :**
+>    - **Moyen — `config.json` tronqué.** Un `"praticien": "A\ud800"` est du JSON et de l'UTF-8
+>      valides ; `lire_identite_importee` l'acceptait, puis `json.dump` levait au milieu de l'écriture.
+>      Corrigé en deux temps : (a) l'identité est **réencodée en UTF-8 dès la validation** (une valeur
+>      non encodable est un refus, avant toute saisie) ; (b) `definir_mot_de_passe` **encode tout le
+>      contenu avant d'ouvrir `config.json`**. **Écart justifié :** le remplacement par fichier
+>      temporaire et `os.replace` (`ecrire_atomiquement`) n'a PAS été retenu. Sous Windows, le fichier
+>      remplacé reçoit les droits **hérités de la racine**, qui accorde la lecture aux comptes
+>      ordinaires : `config.json`, réservé à SYSTEM et aux administrateurs par l'étape 5, perdrait sa
+>      réservation à la première relance de `--config` sur un cabinet installé. L'écriture reste donc
+>      sur place (les droits et l'inode sont conservés), et le seul reliquat est une panne d'entrée-sortie
+>      pendant l'écriture (disque plein), comme avant d3. Éprouvé : `test_un_config_json_reserve_le_reste…`
+>      (Windows, CI) rejoue la vraie fonction sur un `config.json` réservé.
+>    - **Plafond des 70 lignes de `serveur.py` : 77 ajouts** (`git diff --numstat` contre d2), soit 7 de
+>      plus, tous ceux du correctif ci-dessus et du `RecursionError` ci-dessous ; le contrat dit de
+>      signaler plutôt que de tasser.
+>    - **Faible — logo de blancs.** `fournitures.py identite` suit désormais le **verdict** de
+>      `valider_logo` (chemin servi), non la chaîne brute : un champ de blancs est « pas de logo » (code 0,
+>      « aucun à joindre »), comme au démarrage du serveur et dans `preparer-poste.ps1`. Le jugement
+>      précède toujours l'écriture.
+>    - **Faible — `RecursionError`.** Sous Python 3.9, un JSON imbriqué sous le plafond de 64 Kio levait
+>      `RecursionError` : désormais un refus (« JSON en UTF-8 attendu »), sur tous les Python pris en charge.
+>    - **Faible — rattacher un paquet poste nu à son client.** Le nom devient
+>      `BilanPosturo-poste-nu-<client>-AAAA-MM-JJ.zip` (le client est l'identifiant technique
+>      `cabinet-NN`, validé par le script, jamais un nom de personne) : deux cabinets fabriqués le même
+>      jour ne s'écrasent plus. **Choisi plutôt qu'un repère affiché à l'étape 4** : il n'ajoute aucune
+>      ligne à `serveur.py` (plafond), n'affiche rien d'une identité (8.d3.3) et se compare à l'œil à la
+>      fiche du client avant l'envoi ; l'étape 4 ne saurait confirmer l'identité sans la montrer. Le
+>      nom du paquet **standard** est inchangé.
+> 7. **Le recouvrement de `TIERS.md` n'est pas traité** (relevé par l'audit de d1) : le paquet poste nu
 >    redistribue le Python embarqué ; `TIERS.md` ne cite pas encore sa licence. Hors périmètre de d3,
 >    versé à la feuille de route.
 

@@ -110,7 +110,7 @@ FIRST INSTALLATION — in this order
 BARE PC — a Windows PC with no Python ("bare PC" package)
 ---------------------------------------------------------
 
-The "bare PC" package (BilanPosturo-poste-nu-YYYY-MM-DD.zip, built by
+The "bare PC" package (BilanPosturo-poste-nu-cabinet-NN-YYYY-MM-DD.zip, built by
 the publisher for this practice) replaces steps 3 to 7 above: it
 carries its own Python, and the practice identity already prepared.
 It never updates itself: it is only used to install.
