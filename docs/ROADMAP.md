@@ -1063,6 +1063,18 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   (`3 not less than or equal to 2`, exécution 50912681208) ; (3) l'archive du Python embarqué
 >   contient des composants que son `LICENSE.txt` ne nomme pas, et la roue de `cryptography` ne porte
 >   pas les textes d'OpenSSL ni de ses caisses Rust : trois questions au conseil, dans `TIERS.md` (R2).
+> - **C3-T3e e1 — Un double-clic : livrée sur la branche `c3-t3e1-double-clic` (22 décembre 2026),
+>   NON fusionnée, EMPILÉE sur e3, elle-même sur d3 puis d2 ; audit et revue à faire.**
+>   `Installer.cmd` puis `installer-poste.ps1` : refus avant tout effet, enchaînement des deux
+>   scripts, `installation.log` à liste fermée, reprise, une seule adresse à la fin ; paquet poste
+>   nu seulement. Au passage, l'étape 3 passe outre une carte réseau illisible (reliquat (1) d'e3,
+>   traité). **Aucun paquet au prospect** avant e2, l'audit d'e3 et la fiche VM
+>   (`docs/essais/C3-T3e-windows.md`, 8.e1.9). Mises en échec :
+>   `docs/audits/C3-T3e1-mises-en-echec.md`. **Relevé, hors périmètre :** (1) les commandes à la
+>   main de la fiche d3 (§7) se heurtent à la stratégie d'exécution par défaut d'un Windows neuf :
+>   les précéder de `Set-ExecutionPolicy -Scope Process Bypass` ; (2) `installer-demarrage.ps1`
+>   liste toutes les adresses du PC, cartes virtuelles comprises, avant le bloc final du
+>   double-clic, qui seul fait foi.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**

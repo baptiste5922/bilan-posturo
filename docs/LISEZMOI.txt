@@ -157,6 +157,7 @@ En secours, si le double-clic ne fonctionne pas, les mêmes scripts se
 lancent à la main, dans une console WINDOWS POWERSHELL (pas
 PowerShell 7) ouverte EN ADMINISTRATEUR :
 
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
        cd C:\<dossier du paquet>
        Get-ChildItem -Recurse | Unblock-File
        .\preparer-poste.ps1

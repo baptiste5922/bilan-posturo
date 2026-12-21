@@ -514,3 +514,24 @@ Les classes Windows reprennent `PosteNu` (`tests/test_poste_nu.py:857`) : lanceu
 7. **Tests** : outre ceux du §9, `DroitsDesSecretsSousWindows` éprouve un secret laissé à un compte
    ordinaire et la création sur un fichier ou un lien déjà là.
 
+## Notes d'implémentation — e1 (22 décembre 2026)
+
+1. **Empilement.** `c3-t3e1-double-clic` part de `c3-t3e3-cles-et-licences` (`4d2acef`), et non de
+   d3 : e3 est elle-même sur d3 puis d2, aucune n'est fusionnée. e1 ne touche pas
+   `serveur/installation.py` ; elle se fusionne après e3, ou se rebase sur d3 sans conflit de code.
+2. **Ajout demandé après le contrat : l'étape 3 devant une carte illisible** (reliquat (1) d'e3).
+   `Get-NetIPConfiguration -ErrorAction SilentlyContinue` : la carte sort sans `NetAdapter` et le
+   filtre l'écarte. Si elle était la seule reliée à la box, le refus « PC non relié » dit aussi de
+   désactiver les cartes virtuelles et de redémarrer. `preparer-poste.ps1` : 21 ajouts en tout.
+3. **Une seule copie de `Consigner`** : e2 aura à la partager (fichier commun ou copie comparée).
+4. **`DEMARRAGE`** (liste des événements de e1.7) porte le code rendu par
+   `installer-demarrage.ps1`, puis par chaque `sonder-sante` relancé.
+5. **Une valeur qui n'a pas sa forme est omise**, la ligne reste : un type d'erreur contenant un
+   chiffre (`Win32Exception`) ne s'écrit pas ; script et ligne désignent encore le refus.
+6. **Un lien physique** au nom du journal est refusé comme un lien symbolique.
+7. **La tâche `BilanPosturo-MiseAJour` d'un autre dossier** refuse aussi, pas seulement
+   `BilanPosturo`.
+8. **Résidu** : une interruption pendant l'écriture même d'`autorite.crt` laisserait un certificat
+   tronqué, que la règle de e1.4 (« `autorite.crt` manque ») ne couvre pas. Fenêtre d'une écriture
+   de moins de 3 Kio ; non traité.
+
