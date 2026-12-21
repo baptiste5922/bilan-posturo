@@ -542,10 +542,11 @@ class ResolutionDuDossierPdf(unittest.TestCase):
         self.assertIn("serveur.resoudre_dossier_pdf", source)
 
 
-def faire_racine():
+def faire_racine(dans=None):
     """Un faux dossier d'application, jetable : serveur\\, formulaire\\, mise-a-jour\\ et
-    les fichiers que l'installateur doit connaître. Chemin résolu (macOS passe par un lien)."""
-    racine = os.path.realpath(tempfile.mkdtemp(prefix="bilan-installation-"))
+    les fichiers que l'installateur doit connaître. Chemin résolu (macOS passe par un lien).
+    `dans` : le dossier qui le porte, pour un test qui compare le contenu de ce parent."""
+    racine = os.path.realpath(tempfile.mkdtemp(prefix="bilan-installation-", dir=dans))
     for sous in ("serveur", "formulaire", "mise-a-jour"):
         os.makedirs(os.path.join(racine, sous))
     for nom in ("serveur/serveur.py", "formulaire/index.html", "mise-a-jour/etat.json",
@@ -1313,6 +1314,7 @@ class ProtegerRacine(unittest.TestCase):
                     self.proteger(lire=lire)
                 message = str(ctx.exception)
                 self.assertIn("config.json", message)
+                self.assertNotIn("icacls.exe", message)
                 self.assertIn("modifiés", message)
                 self.assertIn("/inheritance:e", message)
                 self.assertNotIn("\n", message)
@@ -1346,8 +1348,49 @@ class ProtegerRacine(unittest.TestCase):
         self.assertIn("code 5", message)
         self.assertNotIn(self.racine, message)
         self.assertNotIn("\n", message)
-        self.assertIn("/inheritance:e", message)
+        # Rien n'a été posé : un `/reset` rouvrirait des secrets qu'une installation précédente
+        # avait réservés.
+        self.assertNotIn("/reset", message)
+        self.assertNotIn("/inheritance:e", message)
+        self.assertIn("relancer l'installateur", message)
         self.assertEqual(self.appels, [])
+
+    def test_une_reservation_qui_echoue_apres_une_autre_donne_le_retour_arriere(self):
+        reserves = []
+
+        def reserver(chemin):
+            if reserves:
+                raise OSError("SetNamedSecurityInfoW a échoué (code 5)")
+            reserves.append(chemin)
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(reserver=reserver)
+        message = str(ctx.exception)
+        self.assertIn("cle.pem", message)
+        self.assertIn("/inheritance:e", message)
+        self.assertIn("/reset", message)
+        self.assertNotIn("\n", message)
+        self.assertEqual(self.appels, [])
+
+    def test_un_secret_qui_porte_un_second_nom_est_refuse_avant_tout_effet(self):
+        # Un lien dur n'est pas un lien symbolique : le `/reset` posé sur l'autre nom rendait au
+        # même fichier les droits hérités, après sa réservation.
+        for secret in ("config.json", "cle.pem", "autorite-cle.pem"):
+            for autre in ("copie.pem", os.path.join("serveur", "x.pem")):
+                with self.subTest(secret=secret, autre=autre):
+                    chemin = os.path.join(self.racine, autre)
+                    os.link(os.path.join(self.racine, secret), chemin)
+                    with self.assertRaises(installation.Refus) as ctx:
+                        self.proteger()
+                    message = str(ctx.exception)
+                    self.assertIn(secret, message)
+                    self.assertIn("lien dur", message)
+                    self.assertIn("fsutil hardlink list", message)
+                    self.assertNotIn(self.racine, message)
+                    self.assertNotIn("\n", message)
+                    self.assertEqual(self.ordre, [])
+                    os.remove(chemin)
+        self.proteger()                                        # témoin : sans second nom
+        self.assertTrue(self.ordre)
 
     def test_un_secret_range_dans_un_dossier_remis_a_zero_est_refuse_avant_tout_effet(self):
         # Le `/reset /T` de serveur, formulaire ou fournitures le rouvrirait après sa réservation.
@@ -1507,6 +1550,22 @@ class DroitsDesSecretsSousWindows(unittest.TestCase):
             self.assertEqual(serveur.proprietaire_windows(chemin), installation.SID_UTILISATEURS)
         self.assertEqual(self.proteger_en_relisant_apres_chaque_operation(), [])
         self.assertEqual(self.secrets_ouverts(), [])
+
+    def test_un_second_nom_pose_avant_la_premiere_protection_est_refuse(self):
+        # Sur un vrai NTFS : `os.stat` compte les noms, et rien n'est touché.
+        cle = os.path.join(self.racine, "cle.pem")
+        autre = os.path.join(self.racine, "serveur", "x.pem")
+        os.link(cle, autre)
+        self.assertEqual(os.stat(cle).st_nlink, 2)
+        avant = installation.lire_droits_windows(cle)
+        appels = []
+        with self.assertRaises(installation.Refus) as ctx:
+            installation.proteger_racine(self.racine, lancer=appels.append)
+        self.assertIn("lien dur", str(ctx.exception))
+        self.assertEqual(appels, [])
+        self.assertEqual(installation.lire_droits_windows(cle), avant)
+        os.remove(autre)                                       # témoin : le refus tenait à lui
+        self.assertEqual(self.proteger_en_relisant_apres_chaque_operation(), [])
 
     def test_la_creation_reservee_ne_suit_ni_un_fichier_ni_un_lien_deja_la(self):
         # `CREATE_NEW` sans suivre les points de reprise : un lien posé au nom de la clé ne fait
@@ -1768,8 +1827,11 @@ class CertificatDuPosteNu(unittest.TestCase):
     joue le tout sous Windows."""
 
     def setUp(self):
-        self.racine = faire_racine()
-        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        # Un parent à soi : des épreuves comparent son contenu avant et après, et le dossier
+        # temporaire commun bouge dès qu'une autre suite tourne.
+        parent = tempfile.mkdtemp(prefix="bilan-certificat-")
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        self.racine = faire_racine(parent)
         ecrire_config(self.racine, port=8000, dossier_pdf="bilans")
         # Un poste nu : ni autorité ni clés, mais une configuration.
         for nom in ("cle.pem", "certificat.pem", "autorite-cle.pem", "autorite.crt"):
@@ -2075,6 +2137,25 @@ class CertificatDuPosteNu(unittest.TestCase):
         self.assertIn("rien n'a été écrit", str(ctx.exception))
         self.assertEqual(self.appels, [])
         self.assertFalse(os.path.exists(os.path.join(self.racine, "cle.pem")))
+
+    def test_une_cle_neuve_lisible_d_un_compte_ordinaire_refuse_avant_toute_ecriture(self):
+        # `defauts_de_droits` ne juge que l'écriture : une clé née sous les droits hérités de la
+        # racine protégée (lecture des utilisateurs), ou encore héritée, passait la relecture.
+        for nom, sddl in (("lecture en trop", "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"),
+                          ("encore héritée", "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)")):
+            with self.subTest(nom):
+                def lire(chemin, recursif, sddl=sddl):
+                    if os.path.basename(chemin) == "cle.pem":
+                        return [("cle.pem", sddl)]
+                    return [(os.path.basename(chemin), SAIN)]
+                with self.assertRaises(installation.Refus) as ctx:
+                    self.fabriquer(lire=lire)
+                message = str(ctx.exception)
+                self.assertIn("rien n'a été écrit", message)
+                self.assertIn("cle.pem", message)
+                self.assertNotIn(self.racine, message)
+                self.assertEqual(self.appels, [])
+                self.assertEqual(self.cles_restantes(), [])
 
     def test_une_autorite_existante_n_a_pas_sa_cle_touchee(self):
         # Seule `cle.pem` est refaite : la clé de l'autorité, déjà réservée par proteger-racine,
@@ -2450,6 +2531,8 @@ class CertificatDuPosteNu(unittest.TestCase):
                                         lambda racine, dossier, adresse: (0, "Autorité créée\n")), \
                 unittest.mock.patch.object(installation, "defauts_de_droits",
                                            lambda *a, **k: []), \
+                unittest.mock.patch.object(installation, "defauts_de_reservation",
+                                           lambda *a, **k: []), \
                 unittest.mock.patch.object(installation, "creer_fichier_reserve", self.creer_cle), \
                 contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
             code = installation.main(["certificat", "--adresse", ADRESSE], self.racine)
@@ -2678,29 +2761,60 @@ class GardesDuModule(unittest.TestCase):
         self.assertFalse(installation._est_un_lien(Info(_stat.S_IFDIR, 0x10)))
         self.assertFalse(installation._est_un_lien(Info(_stat.S_IFREG)))
 
-    def test_chaque_appel_windows_des_droits_a_son_prototype(self):
-        # C3-T3e e3 : sans `argtypes` ni `restype`, ctypes tronque un pointeur ou un descripteur de
-        # fichier en entier de 32 bits. Dérivé de l'AST : les appels, puis leurs prototypes.
-        fonctions = {n.name: n for n in self.arbre.body if isinstance(n, ast.FunctionDef)}
+    # La largeur attendue de chaque argument puis du retour, d'après la signature de Windows :
+    # P un pointeur ou un HANDLE, 4 un entier de 32 bits.
+    LARGEURS_WINDOWS = {
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW": ("P4PP", "4"),
+        "GetSecurityDescriptorOwner": ("PPP", "4"),
+        "GetSecurityDescriptorDacl": ("PPPP", "4"),
+        "SetNamedSecurityInfoW": ("P44PPPP", "4"),
+        "CreateFileW": ("P44P44P", "P"),
+        "CloseHandle": ("P", "4"),
+        "LocalFree": ("P", "P"),
+    }
 
-        def attribut(noeud):
-            if isinstance(noeud, ast.Attribute) and isinstance(noeud.value, ast.Name) \
-                    and noeud.value.id in ("avance", "noyau"):
-                return noeud.attr
-            return None
-        appeles = set()
+    def test_les_prototypes_des_droits_ont_la_largeur_de_windows(self):
+        # C3-T3e e3 : sans prototype, ou avec un entier à la place d'un pointeur, ctypes tronque
+        # un descripteur ou une poignée à 32 bits. Les fonctions jugées sont DÉRIVÉES des appels ;
+        # les prototypes sont ceux que `_api_des_droits` pose réellement, sur de fausses DLL.
+        import ctypes
+        fonctions = {n.name: n for n in self.arbre.body if isinstance(n, ast.FunctionDef)}
+        appelees = set()
         for nom in ("_descripteur_des_secrets", "creer_fichier_reserve", "reserver_fichier"):
-            appeles |= {attribut(n.func) for n in ast.walk(fonctions[nom])
-                        if isinstance(n, ast.Call)} - {None}
-        poses = {"argtypes": set(), "restype": set()}
-        for noeud in ast.walk(fonctions["_api_des_droits"]):
-            if isinstance(noeud, ast.Assign):
-                for cible in noeud.targets:
-                    if isinstance(cible, ast.Attribute) and cible.attr in poses:
-                        poses[cible.attr].add(attribut(cible.value))
-        self.assertGreaterEqual(len(appeles), 7)
-        self.assertEqual(sorted(appeles - poses["argtypes"]), [])
-        self.assertEqual(sorted(appeles - poses["restype"]), [])
+            for noeud in ast.walk(fonctions[nom]):
+                if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
+                        and isinstance(noeud.func.value, ast.Name) \
+                        and noeud.func.value.id in ("avance", "noyau"):
+                    appelees.add(noeud.func.attr)
+        self.assertEqual(sorted(appelees), sorted(self.LARGEURS_WINDOWS))
+
+        class Fonction(object):
+            argtypes = restype = None
+
+        class Bibliotheque(object):
+            def __init__(self, *arguments, **options):
+                self.fonctions = {}
+
+            def __getattr__(self, nom):
+                return self.fonctions.setdefault(nom, Fonction())
+
+        with unittest.mock.patch.object(ctypes, "WinDLL", Bibliotheque, create=True):
+            _, avance, noyau, attributs = installation._api_des_droits()
+        posees = dict(avance.fonctions)
+        posees.update(noyau.fonctions)
+
+        def largeur(genre):
+            if genre is None:
+                return "?"
+            if genre in (ctypes.c_void_p, ctypes.c_wchar_p) or issubclass(genre, ctypes._Pointer):
+                return "P"
+            return "4" if ctypes.sizeof(genre) == 4 else "?"
+        for nom, (arguments, retour) in sorted(self.LARGEURS_WINDOWS.items()):
+            with self.subTest(nom):
+                self.assertIsNotNone(posees[nom].argtypes)
+                self.assertEqual("".join(largeur(g) for g in posees[nom].argtypes), arguments)
+                self.assertEqual(largeur(posees[nom].restype), retour)
+        self.assertEqual("".join(largeur(g) for _, g in attributs._fields_), "4P4")
 
     def test_le_serveur_n_importe_jamais_l_installateur(self):
         for nom in ("serveur.py", "maj.py", "certificat.py", "licence.py"):
