@@ -409,7 +409,7 @@ Rename-Item fournitures\identite-cabinet.json identite-cabinet.json.sauve
 Attendu : refus à l'étape 4, « fournitures\identite-cabinet.json est absent », **avant** toute
 saisie ; **aucun** `config.json` à la racine, aucune clé ni autorité (`dir C:\BilanPosturo`), aucune
 étape 5 dans la sortie. C'est la dernière étape de la fiche : rien n'est rejoué ensuite (sinon, remettre le fichier par
-`Rename-Item identite-cabinet.json.sauve identite-cabinet.json`).
+`Rename-Item fournitures\identite-cabinet.json.sauve identite-cabinet.json`).
 
 À consigner : durée de l'étape 1, durée totale du 7.2 au 7.4 (objectif < 20 min), versions de
 Windows, de Chrome et d'Edge, écarts. Aucun nom de patient, aucun nom de praticien réel.

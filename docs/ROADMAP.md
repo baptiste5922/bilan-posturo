@@ -1028,7 +1028,7 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   **Reste, hors périmètre de d3, versé ici :** (1) `TIERS.md` ne cite pas la licence du Python
 >   embarqué que le paquet poste nu redistribue ; (2) la fenêtre des clés neuves de d2 (réaudit,
 >   faible) ; (3) **le retrait de l'autorité du magasin et du dossier `Pour la tablette` n'a toujours
->   aucun script** (la fiche §7.8 le fait à la main) : à faire par un script avec C3-T3e ; (4) un test de
+>   aucun script** (la fiche §7.7 le fait à la main) : à faire par un script avec C3-T3e ; (4) un test de
 >   bout en bout du paquet poste nu avec les VRAIES épingles exige le réseau et reste manuel (fiche
 >   §7.1) ; (5) **limite W4, précisée par la revue** : la garde du code de sortie de l'import a **deux preuves
 >   qui rougissent seules** : `test_un_mot_de_passe_vide_n_est_pas_un_mot_de_passe` (Windows ; un

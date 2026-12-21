@@ -364,7 +364,7 @@ bilan-posturo/
 │                           preview) in a folder outside any Git repository
 ├── tests/                  Python for the server, Node for the delivery queue
 ├── demarrer-serveur.bat    manual Windows launcher, useful to see errors
-├── preparer-poste.ps1     "bare PC" setup (only in that package): Python, identity, certificate, store
+├── preparer-poste.ps1      "bare PC" setup (only in that package): Python, identity, certificate, store
 ├── installer-demarrage.ps1 registers the two scheduled tasks and the firewall rule
 ├── desinstaller-demarrage.ps1
 └── config.json             not committed; created at the root at setup
