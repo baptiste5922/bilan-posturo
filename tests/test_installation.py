@@ -1367,6 +1367,86 @@ class ProtegerRacine(unittest.TestCase):
         self.assertEqual(self.appels, [])
 
 
+@unittest.skipUnless(os.name == "nt", "droits NTFS et icacls : Windows seulement")
+class DroitsDesSecretsSousWindows(unittest.TestCase):
+    """C3-T3e e3 : aucun secret n'est ouvert à un compte ordinaire, même entre deux opérations de
+    `proteger_racine`. Le vrai `icacls`, sur un dossier jetable à la racine du volume : chaque
+    secret est relu APRÈS CHAQUE appel, par l'argument `lancer` qui enveloppe `lancer_icacls`."""
+
+    SECRETS = ("config.json", "cle.pem", "autorite-cle.pem")
+
+    def setUp(self):
+        import ctypes
+        from test_scripts_installation import dossier_jetable_sous_le_volume
+        if not ctypes.windll.shell32.IsUserAnAdmin():
+            if os.environ.get("GITHUB_ACTIONS"):
+                raise AssertionError("le lanceur CI devrait être administrateur : ce test ne se "
+                                     "saute pas")
+            self.skipTest("console administrateur requise")
+        self.racine = dossier_jetable_sous_le_volume("bilan-cles-")
+        self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
+        for sous in ("serveur", "formulaire"):
+            os.makedirs(os.path.join(self.racine, sous))
+        for nom in ("serveur/serveur.py", "formulaire/index.html", "cle.pem", "certificat.pem",
+                    "autorite-cle.pem", "autorite.crt", "journal.log"):
+            with open(os.path.join(self.racine, nom), "w") as f:
+                f.write("x")
+        ecrire_config(self.racine, port=8000, dossier_pdf="bilans")
+
+    def secrets_ouverts(self):
+        """Les secrets qu'à cet instant un compte ordinaire pourrait lire ou reprendre."""
+        ouverts = []
+        for nom in self.SECRETS:
+            chemin = os.path.join(self.racine, nom)
+            for _, sddl in installation.lire_droits_windows(chemin):
+                protege, motif = serveur.sddl_est_protege(sddl)
+                if not protege:
+                    ouverts.append("%s : %s" % (nom, motif))
+            if serveur.proprietaire_windows(chemin) not in (SY, BA):
+                ouverts.append("%s : propriétaire ordinaire" % nom)
+        return ouverts
+
+    def proteger_en_relisant_apres_chaque_operation(self):
+        constats, operations = [], []
+
+        def lancer(arguments):
+            code = installation.lancer_icacls(arguments)
+            operations.append(arguments)
+            ouverts = self.secrets_ouverts()
+            if ouverts:
+                constats.append("après icacls %s %s : %s" % (
+                    os.path.relpath(arguments[0], self.racine), arguments[1], ", ".join(ouverts)))
+            return code
+        installation.proteger_racine(self.racine, lancer=lancer)
+        # Témoin : sans appel observé, la liste vide ne prouverait rien.
+        self.assertGreater(len(operations), 8)
+        return constats
+
+    def test_une_reinstallation_ne_rouvre_jamais_un_secret_deja_reserve(self):
+        # Le cabinet en service : `installer-demarrage.ps1` rejoue `proteger-racine` sur des
+        # secrets déjà réservés et déjà remplis.
+        installation.proteger_racine(self.racine)
+        self.assertEqual(self.secrets_ouverts(), [])
+        # Témoin : la même lecture voit bien ouvert un fichier qui n'est pas un secret.
+        for _, sddl in installation.lire_droits_windows(os.path.join(self.racine,
+                                                                     "certificat.pem")):
+            self.assertFalse(serveur.sddl_est_protege(sddl)[0], sddl)
+        self.assertEqual(self.proteger_en_relisant_apres_chaque_operation(), [])
+
+    def test_un_secret_laisse_a_un_compte_ordinaire_est_reserve_avant_tout_le_reste(self):
+        # Le bac de la CI est créé par un processus élevé : sans cette pose, les secrets y
+        # naîtraient aux administrateurs et la réservation passerait à vide.
+        utilisateurs = "*" + installation.SID_UTILISATEURS
+        for nom in self.SECRETS:
+            chemin = os.path.join(self.racine, nom)
+            for arguments in ([chemin, "/setowner", utilisateurs],
+                              [chemin, "/grant", utilisateurs + ":F"]):
+                self.assertEqual(installation.lancer_icacls(arguments), 0, arguments)
+            self.assertEqual(serveur.proprietaire_windows(chemin), installation.SID_UTILISATEURS)
+        self.assertEqual(self.proteger_en_relisant_apres_chaque_operation(), [])
+        self.assertEqual(self.secrets_ouverts(), [])
+
+
 class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
     """8.4 de la feuille de route et §4 : hors Windows, et jamais depuis un dépôt."""
 
