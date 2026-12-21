@@ -199,6 +199,9 @@ jobs:
           # La dérogation de chiffrement d'un cabinet (C4-T6) consigne l'état de son
           # disque : elle reste sur son PC, jamais dans le dépôt.
           motif="$motif"'|derogation-chiffrement\.txt$'
+          # Le journal d'installation et le témoin d'une installation inachevée (C3-T3e) :
+          # ils naissent sur le PC d'un client, jamais dans le dépôt.
+          motif="$motif"'|(^|/)installation\.(log|en-cours)$'
           if git -c core.quotePath=false ls-files | grep -Ei "$motif"; then
             echo "::error::Un fichier sensible est versionné."
             exit 1

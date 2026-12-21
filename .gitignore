@@ -91,6 +91,11 @@ mise-a-jour/
 # d'un client : jamais dans le dépôt. La CI la refuse aussi.
 derogation-chiffrement.txt
 
+# Le journal d'installation et le temoin d'installation inachevee (C3-T3e) : ecrits
+# par installer-poste.ps1 a la racine du PC du client, jamais dans le depot.
+installation.log
+installation.en-cours
+
 # Modèles juridiques (C0-T2) : contrat de sous-traitance, registre de l'éditeur
 # (il nomme les clients), notice, CGV. La feuille de route les veut hors du dépôt
 # public ; tests/test_juridique.py vérifie que ce dossier reste ignoré.

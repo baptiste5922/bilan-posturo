@@ -8,8 +8,8 @@
 #
 # La seconde forme (C3-T3d d3) fabrique l'archive ci-dessus PUIS une seconde,
 # BilanPosturo-poste-nu-<client>-AAAA-MM-JJ.zip, pour un PC sans Python : elle y ajoute
-# preparer-poste.ps1, le dossier fournitures/ (Python embarqué et roues épinglés,
-# identité et logo du client) et rien d'autre. L'archive standard ne change pas d'un
+# preparer-poste.ps1, Installer.cmd et installer-poste.ps1 (C3-T3e), le dossier fournitures/
+# (Python embarqué et roues épinglés, identité et logo du client) et rien d'autre. L'archive standard ne change pas d'un
 # octet et ne porte JAMAIS fournitures/ : maj.py refuserait en entier une mise à jour qui
 # en contiendrait un (CHEMIN_PROTEGE), et le paquet poste nu ne sert qu'à installer, il ne se
 # signe pas. <travail> est le dossier de l'atelier (outils/atelier/LISEZMOI.md) : il doit
@@ -249,7 +249,8 @@ if [ "$POSTE_NU" = oui ]; then
     cp -R "$PAQUET" "$PAQUET_NU"
     # Même conversion que les scripts du paquet standard : CRLF, BOM conservé.
     DESTINATION_CRLF="$PAQUET_NU"
-    copier_en_crlf preparer-poste.ps1
+    # Installer.cmd et installer-poste.ps1 (C3-T3e e1) : le double-clic, et ce qu'il enchaîne.
+    copier_en_crlf preparer-poste.ps1 installer-poste.ps1 Installer.cmd
     DESTINATION_CRLF=""
     cp -R "$ASSEMBLAGE/fournitures" "$PAQUET_NU/fournitures"
     find "$PAQUET_NU" -name '.DS_Store' -delete
@@ -327,26 +328,29 @@ if ! unzip -p "$PAQUET.zip" "$PAQUET/formulaire/schema.json" | cmp -s - "clients
     exit 1
 fi
 
-# D-d3 : le paquet standard ne porte jamais fournitures/ ni preparer-poste.ps1. maj.py refuserait
+# D-d3 : le paquet standard ne porte jamais fournitures/, ni preparer-poste.ps1, ni le double-clic. maj.py refuserait
 # l'archive entière (CHEMIN_PROTEGE) : un paquet de mise à jour qui les porterait ne s'appliquerait
 # plus nulle part. Jugé sur l'archive, comme le reste, et non sur la copie qui l'a fabriquée.
-if unzip -Z1 "$PAQUET.zip" | grep -q -e "/fournitures/" -e "/preparer-poste.ps1$"; then
+if unzip -Z1 "$PAQUET.zip" | grep -q -e "/fournitures/" -e "/preparer-poste.ps1$" \
+        -e "/installer-poste.ps1$" -e "/Installer.cmd$"; then
     rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
-    echo "ERREUR : le paquet standard porte fournitures/ ou preparer-poste.ps1." >&2
+    echo "ERREUR : le paquet standard porte fournitures/ ou un script du poste nu." >&2
     echo "Seul le paquet poste nu les porte. Les archives ont été effacées." >&2
     exit 1
 fi
 
 if [ "$POSTE_NU" = oui ]; then
     exiger_les_pieces "$PAQUET_NU.zip" "$PAQUET_NU"
-    # Le script, puis chaque fourniture : exactement celles de l'assemblage, ni une de moins
+    # Les scripts, puis chaque fourniture : exactement celles de l'assemblage, ni une de moins
     # (le poste nu n'aurait pas de Python) ni une de plus (`certificat` refuse un fichier en
     # trop parmi les roues).
-    if ! unzip -l "$PAQUET_NU.zip" "$PAQUET_NU/preparer-poste.ps1" > /dev/null 2>&1; then
-        rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
-        echo "ERREUR : preparer-poste.ps1 manque dans l'archive poste nu. Les archives ont été effacées." >&2
-        exit 1
-    fi
+    for piece in preparer-poste.ps1 installer-poste.ps1 Installer.cmd; do
+        if ! unzip -l "$PAQUET_NU.zip" "$PAQUET_NU/$piece" > /dev/null 2>&1; then
+            rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+            echo "ERREUR : $piece manque dans l'archive poste nu. Les archives ont été effacées." >&2
+            exit 1
+        fi
+    done
     attendu=$(cd "$ASSEMBLAGE" && find fournitures -type f | sort | sed "s|^|$PAQUET_NU/|")
     livre=$(unzip -Z1 "$PAQUET_NU.zip" | grep "^$PAQUET_NU/fournitures/" | grep -v '/$' | sort)
     if [ -z "$attendu" ] || [ "$attendu" != "$livre" ]; then
