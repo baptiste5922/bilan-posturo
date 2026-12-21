@@ -492,3 +492,25 @@ Les classes Windows reprennent `PosteNu` (`tests/test_poste_nu.py:857`) : lanceu
 | Un antivirus garde un fichier du Python embarqué | Moyenne | Retrait incomplet | Attente bornée, message, script rejouable |
 | `SetNamedSecurityInfoW` refuse un fichier créé par le praticien | Faible | `proteger-racine` refuse | Test sur un secret laissé à un compte ordinaire ; repli de e3.2 |
 | La fiche VM n'est jamais jouée | Moyenne | Paquet envoyé sur la foi de la CI | 8.e1.9 et 8.e2.7 conditionnent l'envoi |
+
+## Notes d'implémentation — e3 (21 décembre 2026)
+
+1. **Le constat du §3 est confirmé** : test rouge en CI Windows avant le correctif (exécution
+   50909003524). Le repli de e3.2 n'a pas servi.
+2. **Deux refus ajoutés, que le nouvel ordre impose.** Les secrets étant réservés avant le plan, un
+   secret rangé dans `serveur\`, `formulaire\` ou `fournitures\` serait rouvert par le `/reset /T` de
+   ce dossier et plus rien ne le reprendrait : `proteger_racine` le refuse avant tout effet. Un secret
+   atteint par un lien dans un sous-dossier non parcouru est refusé de même (`reserver_fichier` suit un
+   lien).
+3. **Les fichiers ordinaires se comparent aux secrets par `serveur.forme_comparable`** : `./cle.pem` ou
+   une autre casse dans `config.json` faisait passer la clé pour un fichier ordinaire.
+4. **Le message de retour arrière** dit en plus que la configuration et les clés se rouvrent par
+   `icacls <fichier> /reset` : réservées en premier, elles le restent après un refus, et
+   `/inheritance:e` sur le dossier ne les concerne pas.
+5. **Signatures** : `plan_de_protection` perd `secrets_` ; `proteger_racine` gagne `reserver` ;
+   `reserver_les_cles` et `certificat` prennent `creer` à la place de `lancer`.
+6. **`CreateFileW` porte `FILE_FLAG_OPEN_REPARSE_POINT`** : un lien au nom de la clé est un échec, sa
+   cible n'est pas créée.
+7. **Tests** : outre ceux du §9, `DroitsDesSecretsSousWindows` éprouve un secret laissé à un compte
+   ordinaire et la création sur un fichier ou un lien déjà là.
+

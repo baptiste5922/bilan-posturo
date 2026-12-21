@@ -1009,6 +1009,7 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   moment** ouvrable par un autre compte que SY et BA — par exemple le créer dans un
 >   sous-dossier fermé par `icacls` **avant** toute création de fichier, puis l'y laisser ou
 >   le déplacer. Ne bloque pas la fusion après le jour J ; à reprendre avant l'envoi au prospect.
+>   **Refermé par C3-T3e e3** (ci-dessous) : la clé naît réservée.
 > - **C3-T3d3 — Identité importée et paquet poste nu : livrée sur la branche
 >   `c3-t3d3-identite` (21 décembre 2026), NON fusionnée, EMPILÉE sur d2** (`c3-t3d2-adresse-certificat`) :
 >   **d2 se fusionne avant d3**, et toutes deux après la mise à niveau du pilote. `preparer-poste.ps1`
@@ -1040,8 +1041,29 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   il n'expose rien, mais deux clients fabriqués le même jour se remplacent ; (7) `saisir_cabinet`
 >   (la saisie au clavier) laisse passer un caractère non encodable : `config.json` est désormais
 >   intact, mais le praticien voit une trace au lieu d'un refus.
-> - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
->   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
+> - **C3-T3e — Le geste unique : contrat écrit le 21 décembre 2026** (`docs/contrats/C3-T3e.md`),
+>   **découpé en trois livraisons** : e1 (un double-clic), e2 (la désinstallation), e3 (clés et
+>   licences). Aucun paquet ne part au prospect avant les trois et la fiche VM.
+> - **C3-T3e e3 — Clés et licences : livrée sur la branche `c3-t3e3-cles-et-licences`
+>   (21 décembre 2026), NON fusionnée, EMPILÉE sur d3 puis d2 ; audit et revue à faire.** Les clés
+>   neuves naissent réservées (`CreateFileW`) et les secrets existants le sont en un appel, avant
+>   tout `icacls` ; `TIERS.md` nomme le Python embarqué et les trois roues. **Une fenêtre plus large
+>   que celle du réaudit de d2 était ouverte** : chaque `proteger-racine` rendait `config.json` et les
+>   clés, déjà remplis, lisibles des utilisateurs le temps de deux appels (prouvé en CI avant le
+>   correctif, exécution 50909003524 ; faible, même condition d'exploitation). Le cabinet, sur
+>   `d43350a`, n'a pas `installation.py` ; **le candidat de la mise à niveau (`candidat-cabinet-01`)
+>   la porte** : sans effet à la première pose (les secrets y sont déjà lisibles avant), elle joue à
+>   chaque réinstallation jusqu'à ce qu'e3 y arrive. Pas de motif de rompre le gel. Mises en
+>   échec : `docs/audits/C3-T3e3-mises-en-echec.md`. **Reste, hors périmètre, relevé ici :**
+>   (1) **l'étape 3 de `preparer-poste.ps1` peut s'arrêter sur une exception de
+>   `Get-NetIPConfiguration`** (`Exception setting "NetAdapter"`), vue une fois sur un lanceur
+>   portant un commutateur virtuel (`vEthernet (nat)` sans état) : un PC avec Hyper-V pourrait la
+>   rencontrer ; à traiter avec e1, qui touche cette étape ; (2) `test_maj_reseau`,
+>   `test_des_en_tetes_lents_ne_laissent_aucun_minuteur_ni_fil`, a échoué une fois sur Ubuntu 3.9
+>   (`3 not less than or equal to 2`, exécution 50912681208) ; (3) l'archive du Python embarqué
+>   contient des composants que son `LICENSE.txt` ne nomme pas, et la roue de `cryptography` ne porte
+>   pas les textes d'OpenSSL ni de ses caisses Rust : trois questions au conseil, dans `TIERS.md` (R2).
+> - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**
 >   `serveur/installation.py` et `generer_autorite.py` sont dans `PIECES_INDISPENSABLES`, et un
