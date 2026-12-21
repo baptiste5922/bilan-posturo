@@ -7,10 +7,18 @@ cabinet, l'empreinte ne protège que de la corruption ; la confiance vient d'ici
 
     python3 outils/installateur/fournitures.py rapatrier --vers <dossier>
     python3 outils/installateur/fournitures.py verifier  --dans <dossier>
+    python3 outils/installateur/fournitures.py assembler --depuis <cache> --vers <dossier>
+    python3 outils/installateur/fournitures.py identite  --atelier <travail> --vers <dossier>
 
 Codes de sortie : 0 tout est présent et conforme ; 1 un téléchargement ou une empreinte
-échoue, ou une fourniture manque ; 2 arguments invalides, dont un <dossier> situé dans le
-dépôt (une fourniture n'a pas à y entrer : Git ne doit jamais la voir).
+échoue, ou une fourniture manque, ou l'identité est refusée ; 2 arguments invalides, dont un
+<dossier> situé dans le dépôt (une fourniture n'a pas à y entrer : Git ne doit jamais la voir).
+
+`assembler` et `identite` (C3-T3d d3) fabriquent le dossier `fournitures/` du paquet « poste nu »
+(`outils/faire-paquet.sh --poste-nu --atelier`) : `assembler` y copie EXACTEMENT les fichiers
+épinglés, recalculés, et rien d'autre (`installation.py certificat` refuse un fichier en trop
+parmi les roues) ; `identite` y pose l'identité de l'atelier, relue par le jugement du serveur
+lui-même, et le logo qu'elle désigne. Ni l'une ni l'autre n'imprime une valeur d'identité.
 
 `epingles.json` est la SEULE source des versions, des adresses et des empreintes : cet
 outil, la CI, le paquet et le PC la relisent. L'empreinte du Python est recopiée de la page
@@ -26,6 +34,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import ssl
 import sys
 import tempfile
@@ -222,6 +231,84 @@ def verifier(dossier, epingles, ecrire=print):
     return manques
 
 
+def assembler(depuis, vers, epingles, chemin_epingles=EPINGLES, ecrire=print):
+    """Copie dans `vers` EXACTEMENT les fournitures épinglées de `depuis` (le Python à la racine,
+    les roues sous `roues/`) et `epingles.json`, à l'octet. Chaque fichier est recalculé AVANT
+    d'être copié : un cache n'est jamais cru sur parole. Rend le nombre d'échecs.
+
+    Rien d'autre que le jeu épinglé : un cache qui garde une ancienne roue ne la livre pas
+    (la commande `certificat` du poste nu refuse tout fichier en trop)."""
+    if verifier(depuis, epingles, ecrire=lambda texte: None):
+        ecrire("ÉCHEC : le cache ne contient pas les fournitures épinglées, conformes.")
+        return 1
+    for sous, entree in fournitures(epingles):
+        cible = os.path.join(vers, sous, entree["fichier"]) if sous else \
+            os.path.join(vers, entree["fichier"])
+        os.makedirs(os.path.dirname(cible), exist_ok=True)
+        source = os.path.join(depuis, sous, entree["fichier"]) if sous else \
+            os.path.join(depuis, entree["fichier"])
+        shutil.copyfile(source, cible)
+        # Ce qui est écrit est jugé, pas ce qui a été lu : une copie tronquée ne passe pas.
+        if sha256_du_fichier(cible) != entree["sha256"]:
+            ecrire("ÉCHEC : la copie de %s n'a pas l'empreinte épinglée." % entree["fichier"])
+            return 1
+    shutil.copyfile(chemin_epingles, os.path.join(vers, "epingles.json"))
+    ecrire("Assemblé : %d fournitures et epingles.json." % len(fournitures(epingles)))
+    return 0
+
+
+NOM_DE_L_IDENTITE = "identite-cabinet.json"
+SOUS_DOSSIER_DU_LOGO = "cabinet"
+
+
+def _importer_le_serveur(racine_depot=RACINE_DEPOT):
+    """Le `serveur.py` du dépôt, IMPORTÉ et jamais exécuté, comme `outils/atelier/lire_serveur.py` :
+    le jugement d'une identité vit dans le serveur et n'est jamais retranscrit ici."""
+    dossier = os.path.join(racine_depot, "serveur")
+    if dossier not in sys.path:
+        sys.path.insert(0, dossier)
+    import serveur
+    return serveur
+
+
+def preparer_l_identite(atelier, vers, ecrire=print, serveur=None):
+    """Pose dans `vers` l'identité de l'atelier (`identite-cabinet.json`, copiée à l'octet) et,
+    si elle en désigne un, le logo (`cabinet/<nom>`). Rend 0, ou 1 sur un refus.
+
+    Mêmes règles que `serveur.py --config --identite` (`lire_identite_importee`), puis le logo
+    jugé par `valider_logo` avec l'atelier pour racine web, comme l'atelier. Un logo n'est pas
+    pris dans l'arbre du dépôt : `formulaire/images/cabinet/` n'y existe jamais. Rien n'est
+    écrit avant que tout soit jugé, et aucune valeur d'identité n'est imprimée."""
+    serveur = serveur or _importer_le_serveur()
+    source = os.path.join(atelier, NOM_DE_L_IDENTITE)
+    try:
+        identite = serveur.lire_identite_importee(source)
+    except ValueError as erreur:
+        ecrire("REFUS : %s" % erreur)
+        return 1
+    logo = identite["logo"]
+    copie = None
+    if logo:
+        # Le logo par défaut vit dans formulaire/ du dépôt ; tout autre se juge sous l'atelier.
+        racine_web = None if logo == serveur.LOGO_PAR_DEFAUT else atelier
+        _, motif = serveur.valider_logo(logo, racine_web)
+        if motif:
+            ecrire("REFUS : le logo est refusé par le serveur (motif « %s »)." % motif)
+            return 1
+        if logo != serveur.LOGO_PAR_DEFAUT:
+            # `forme_logo` n'a laissé passer que images/cabinet/<nom> : le nom est sain.
+            copie = (os.path.join(atelier, *logo.split("/")),
+                     os.path.join(vers, SOUS_DOSSIER_DU_LOGO, logo.split("/")[-1]))
+    os.makedirs(vers, exist_ok=True)
+    shutil.copyfile(source, os.path.join(vers, NOM_DE_L_IDENTITE))
+    if copie:
+        os.makedirs(os.path.dirname(copie[1]), exist_ok=True)
+        shutil.copyfile(*copie)
+    ecrire("Identité posée (%d champs), logo : %s." % (len(serveur.CLES_CABINET),
+                                                      "joint" if copie else "aucun à joindre"))
+    return 0
+
+
 def main(argv=None, chemin_epingles=EPINGLES, racine_depot=RACINE_DEPOT,
          schemas=SCHEMAS_ADMIS, ouvrir=None):
     analyseur = argparse.ArgumentParser(
@@ -231,21 +318,49 @@ def main(argv=None, chemin_epingles=EPINGLES, racine_depot=RACINE_DEPOT,
         "--vers", required=True, metavar="DOSSIER")
     commandes.add_parser("verifier", help="recalcule les empreintes").add_argument(
         "--dans", required=True, metavar="DOSSIER")
+    assemblage = commandes.add_parser(
+        "assembler", help="copie exactement les fournitures épinglées d'un cache")
+    assemblage.add_argument("--depuis", required=True, metavar="CACHE")
+    assemblage.add_argument("--vers", required=True, metavar="DOSSIER")
+    identite = commandes.add_parser(
+        "identite", help="pose l'identité et le logo d'un dossier de l'atelier")
+    identite.add_argument("--atelier", required=True, metavar="TRAVAIL")
+    identite.add_argument("--vers", required=True, metavar="DOSSIER")
     arguments = analyseur.parse_args(argv)
-    dossier = arguments.vers if arguments.commande == "rapatrier" else arguments.dans
-    if est_dans_le_depot(dossier, racine_depot):
-        print("REFUS : le dossier des fournitures ne peut pas être dans le dépôt Git.",
-              file=sys.stderr)
-        return 2
+
+    if arguments.commande == "verifier":
+        dossiers = [arguments.dans]
+    elif arguments.commande == "identite":
+        dossiers = [arguments.atelier, arguments.vers]
+    elif arguments.commande == "assembler":
+        dossiers = [arguments.depuis, arguments.vers]
+    else:
+        dossiers = [arguments.vers]
+    for dossier in dossiers:
+        if est_dans_le_depot(dossier, racine_depot):
+            # Une fourniture n'a rien à faire dans le dépôt ; l'identité d'un client non plus
+            # (l'atelier lui-même refuse d'y écrire).
+            print("REFUS : un dossier de fournitures, de cache ou d'atelier ne peut pas être "
+                  "dans le dépôt Git.", file=sys.stderr)
+            return 2
+
+    if arguments.commande == "identite":
+        if not os.path.isdir(arguments.atelier):
+            print("REFUS : le dossier de l'atelier n'existe pas.", file=sys.stderr)
+            return 2
+        return preparer_l_identite(arguments.atelier, arguments.vers,
+                                   serveur=_importer_le_serveur(racine_depot))
     try:
         epingles = lire_epingles(chemin_epingles, schemas)
     except EpinglesInvalides as erreur:
         print("ÉCHEC : epingles.json invalide : %s." % erreur)
         return 1
     if arguments.commande == "rapatrier":
-        echecs = rapatrier(dossier, epingles, schemas=schemas, ouvrir=ouvrir)
+        echecs = rapatrier(arguments.vers, epingles, schemas=schemas, ouvrir=ouvrir)
+    elif arguments.commande == "assembler":
+        echecs = assembler(arguments.depuis, arguments.vers, epingles, chemin_epingles)
     else:
-        echecs = verifier(dossier, epingles)
+        echecs = verifier(arguments.dans, epingles)
     return 0 if echecs == 0 else 1
 
 

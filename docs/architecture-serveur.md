@@ -72,7 +72,9 @@ qu'elle a grossi au fil de trois tâches sans que son titre bouge :
 3. **le refus d'une racine web dangereuse** (C6-T7) —
    `motif_refus_racine_web` ;
 4. **la saisie interactive** `--config` — `saisir_cabinet`,
-   `definir_mot_de_passe`.
+   `definir_mot_de_passe`, et l'import `--config --identite <fichier>` (C3-T3d d3) :
+   `lire_identite_importee`, que `outils/installateur/fournitures.py identite` importe aussi
+   (le jugement d'une identité vit ici seulement).
 
 C'est la seule section du fichier dont le titre induit en erreur. Elle est
 aussi la plus sensible : **trois des quatre sujets sont des barrières de

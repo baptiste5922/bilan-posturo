@@ -49,7 +49,8 @@ sys.path.insert(0, str(RACINE / "outils" / "installateur"))
 
 import fournitures  # noqa: E402
 import installation  # noqa: E402
-from test_integration import MOT_DE_PASSE, UTILISATEUR  # noqa: E402
+import serveur  # noqa: E402
+from test_integration import MOT_DE_PASSE, UTILISATEUR, port_libre  # noqa: E402
 from test_scripts_installation import (  # noqa: E402
     VARIABLE_LANCEUR_JETABLE, _normaliser, dossier_jetable_sous_le_volume,
     environnement_windows_powershell, lancer_powershell)
@@ -168,9 +169,12 @@ class FormeDesEpingles(unittest.TestCase):
                 importes |= {a.name.split(".")[0] for a in noeud.names}
             elif isinstance(noeud, ast.ImportFrom):
                 importes.add((noeud.module or "").split(".")[0])
+        # `serveur` (C3-T3d d3) : le seul module du dépôt, importé et jamais exécuté, pour que le
+        # jugement d'une identité ne soit pas retranscrit ; il est stdlib seule lui aussi.
         self.assertEqual(
-            importes - {"argparse", "hashlib", "json", "os", "re", "ssl", "sys", "tempfile", "urllib"},
-            set())
+            importes - {"argparse", "hashlib", "json", "os", "re", "shutil", "ssl", "sys",
+                        "tempfile", "urllib"},
+            {"serveur"})
         # Jamais `assert` : il s'évaporerait sous `python -O`.
         self.assertEqual([n.lineno for n in ast.walk(arbre) if isinstance(n, ast.Assert)], [])
 
@@ -887,7 +891,9 @@ class PosteNu(object):
         cls.addClassCleanup(effacer, cls.dossier_bilan)
 
     @classmethod
-    def fabriquer_un_bac(cls, epingles_texte=None, archive=None, pour_le_certificat=False):
+    def fabriquer_un_bac(cls, epingles_texte=None, archive=None, pour_le_certificat=False,
+                         poste_nu=False, identite=None, avec_logo=False, avec_config=True,
+                         port=8000, config_extra=None):
         """Un bac à la racine du volume : `serveur\\`, `preparer-poste.ps1` et `fournitures\\`.
         Copié par `git ls-files -z`, jamais par copie d'arborescence (les données réelles d'un
         cabinet vivent à la racine du dépôt).
@@ -895,10 +901,19 @@ class PosteNu(object):
         `pour_le_certificat` (C3-T3d2) : ajoute ce que les étapes 5 à 9 exigent d'un paquet — les
         roues épinglées dans `fournitures\\roues\\`, un dossier `formulaire\\` et un `config.json`
         que le TEST écrit (en d3, c'est l'étape 4 qui le fera, le mot de passe étant saisi par
-        `getpass`, qui lit la console et non l'entrée standard)."""
+        `getpass`, qui lit la console et non l'entrée standard).
+
+        `poste_nu` (C3-T3d d3) : ce que le paquet poste nu livre en plus — les deux scripts
+        d'installation du démarrage, `fournitures\\identite-cabinet.json` (`identite` : ses octets,
+        par défaut une identité fictive valide) et, si `avec_logo`, le logo fictif. `avec_config`
+        faux : pas de `config.json`, l'étape 4 a son travail. `port` : celui du `config.json`."""
+        pour_le_certificat = pour_le_certificat or poste_nu
         bac = dossier_jetable_sous_le_volume("bilan-poste-")
+        fichiers = ["serveur", "preparer-poste.ps1"]
+        if poste_nu:
+            fichiers += ["installer-demarrage.ps1", "desinstaller-demarrage.ps1"]
         liste = subprocess.run(
-            ["git", "ls-files", "-z", "--", "serveur", "preparer-poste.ps1"], cwd=str(RACINE),
+            ["git", "ls-files", "-z", "--"] + fichiers, cwd=str(RACINE),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if liste.returncode != 0:
             raise AssertionError("git ls-files a échoué : "
@@ -930,10 +945,20 @@ class PosteNu(object):
             os.makedirs(os.path.join(bac, "formulaire"))
             with open(os.path.join(bac, "formulaire", "index.html"), "w", encoding="utf-8") as f:
                 f.write("<!doctype html>")
-            with open(os.path.join(bac, "config.json"), "w", encoding="utf-8") as f:
-                json.dump({"port": 8000, "dossier_pdf": "bilans", "utilisateur": UTILISATEUR,
-                           "mot_de_passe": installation.serveur.hacher(MOT_DE_PASSE),
-                           "certificat": "certificat.pem", "cle_privee": "cle.pem"}, f)
+            if avec_config:
+                config = {"port": port, "dossier_pdf": "bilans", "utilisateur": UTILISATEUR,
+                          "mot_de_passe": installation.serveur.hacher(MOT_DE_PASSE),
+                          "certificat": "certificat.pem", "cle_privee": "cle.pem"}
+                config.update(config_extra or {})
+                with open(os.path.join(bac, "config.json"), "w", encoding="utf-8") as f:
+                    json.dump(config, f)
+        if poste_nu:
+            with open(os.path.join(bac, "fournitures", "identite-cabinet.json"), "wb") as f:
+                f.write(identite if identite is not None else octets_d_identite(identite_fictive()))
+            if avec_logo:
+                os.makedirs(os.path.join(bac, "fournitures", "cabinet"))
+                with open(os.path.join(bac, "fournitures", "cabinet", "logo-fictif.png"), "wb") as f:
+                    f.write(PNG_D_ESSAI)
         return bac
 
     @classmethod
@@ -1264,13 +1289,14 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
     def chemin(self, nom):
         return os.path.join(self.bac, nom)
 
-    def test_la_preparation_va_jusqu_a_l_etape_9(self):
+    def test_la_preparation_va_jusqu_a_l_etape_10(self):
         plat = _normaliser(self.sortie)
         self.assertEqual(self.code, 0, self.sortie)
-        positions = [plat.find("Etape%d:" % n) for n in (0, 1, 2, 3, 5, 6, 7, 8, 9)]
+        positions = [plat.find("Etape%d:" % n) for n in range(11)]
         self.assertNotIn(-1, positions, self.sortie)
         self.assertEqual(positions, sorted(positions), self.sortie)
-        self.assertNotIn("Etape4:", plat)
+        # config.json existe (le test l'écrit) : l'étape 4 saute, sans rien redemander ni réécrire.
+        self.assertIn("Identifiantsdejaposes,config.jsonconserve", plat)
 
     def test_l_etape_3_affiche_l_adresse_la_mac_et_la_passerelle_sans_rien_ecrire(self):
         plat = _normaliser(self.sortie)
@@ -1409,6 +1435,776 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
         self.assertEqual(self.empreinte_de_l_autorite(), empreinte)
         self.assertTrue(self.est_dans_le_magasin(empreinte))
         self.assertEqual([n for n in os.listdir(self.bac) if n.startswith(".roues-")], [])
+
+
+# ---------------------------------------------------------------------------
+# C3-T3d d3 : l'identité importée (`serveur.py --config --identite`)
+# ---------------------------------------------------------------------------
+
+MOT_DE_PASSE_D_ESSAI = "motdepasse-d-essai"
+# Un PNG minimal pour la seule signature : `valider_logo` ne lit que les huit premiers octets.
+PNG_D_ESSAI = b"\x89PNG\r\n\x1a\n" + b"fictif"
+LOGO_D_ESSAI = "images/cabinet/logo-fictif.png"
+
+
+def identite_fictive(**retouches):
+    """Les sept clés du serveur, DÉRIVÉES de `CLES_CABINET` (jamais recopiées), des valeurs
+    fictives, uniques : une valeur qui apparaîtrait dans une sortie se reconnaît partout."""
+    identite = {cle: "valeur-fictive-de-" + cle for cle in serveur.CLES_CABINET}
+    identite.update(praticien="Praticienne Fictive-Essai", courriel="contact-cabinet-test",
+                    logo="", convention_nommage="Bilan_{date}_{patient}")
+    identite.update(retouches)
+    return identite
+
+
+def octets_d_identite(identite, complement=0):
+    """Le JSON de l'atelier ; `complement` : des blancs en fin de fichier, pour la taille."""
+    return json.dumps(identite, ensure_ascii=False, indent=2).encode("utf-8") + b" " * complement
+
+
+class IdentiteImportee(unittest.TestCase):
+    """C3-T3d d3, 8.d3.1 à 8.d3.3 : `lire_identite_importee` et `definir_mot_de_passe(fichier)`,
+    en mémoire, dans un `config.json` de bac (jamais celui du dépôt)."""
+
+    def setUp(self):
+        self.travail = os.path.realpath(tempfile.mkdtemp(prefix="bilan-identite-"))
+        self.addCleanup(shutil.rmtree, self.travail, ignore_errors=True)
+        self.config_json = os.path.join(self.travail, "config.json")
+        self.fichier = os.path.join(self.travail, "identite-cabinet.json")
+        patch = unittest.mock.patch.object(serveur, "CONFIG", self.config_json)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ecrire(self, octets):
+        with open(self.fichier, "wb") as f:
+            f.write(octets)
+
+    def lancer(self, saisies_permises=True, identifiant="cabinet-essai"):
+        """Joue `definir_mot_de_passe(fichier)`. Si `saisies_permises` est faux, la moindre
+        saisie (identifiant ou mot de passe) fait échouer le test : un refus ne demande rien."""
+        entrees = []
+
+        def saisie(invite):
+            if not saisies_permises:
+                raise AssertionError("une saisie a été demandée : %r" % invite)
+            entrees.append(invite)
+            return identifiant
+
+        mots = [MOT_DE_PASSE_D_ESSAI] * 2 if saisies_permises else AssertionError("mot de passe")
+        sortie = io.StringIO()
+        with unittest.mock.patch("builtins.input", saisie), \
+                unittest.mock.patch.object(serveur.getpass, "getpass", side_effect=mots) as mdp, \
+                unittest.mock.patch.object(
+                    serveur, "saisir_cabinet",
+                    side_effect=AssertionError("l'identité a été saisie au lieu d'être importée")), \
+                contextlib.redirect_stdout(sortie):
+            code = serveur.definir_mot_de_passe(self.fichier)
+        return code, sortie.getvalue(), entrees, mdp.call_count
+
+    def config_ecrite(self):
+        with open(self.config_json, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_l_identite_importee_est_ecrite_sans_rien_saisir_du_cabinet(self):
+        identite = identite_fictive()
+        self.ecrire(octets_d_identite(identite))
+        code, sortie, entrees, mots_de_passe = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        # Seuls l'identifiant et le mot de passe (deux saisies) sont demandés, comme avant.
+        self.assertEqual(len(entrees), 1)
+        self.assertEqual(mots_de_passe, 2)
+        ecrit = self.config_ecrite()
+        self.assertEqual(ecrit["cabinet"], identite)
+        self.assertEqual(ecrit["utilisateur"], "cabinet-essai")
+        self.assertTrue(serveur.verifier_mot_de_passe(MOT_DE_PASSE_D_ESSAI, ecrit["mot_de_passe"]))
+
+    def test_le_recapitulatif_donne_le_nombre_de_champs_et_aucune_valeur(self):
+        # 8.d3.3. Le nombre est celui du contrat (sept) ET celui du serveur.
+        self.assertEqual(len(serveur.CLES_CABINET), 7)
+        identite = identite_fictive()
+        self.ecrire(octets_d_identite(identite))
+        code, sortie, _, _ = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("Identité du cabinet importée (7 champs)", sortie)
+        for cle, valeur in identite.items():
+            if valeur:
+                with self.subTest(cle=cle):
+                    self.assertNotIn(valeur, sortie)
+
+    def test_un_logo_a_poser_avertit_sans_citer_son_nom(self):
+        # L'avertissement existant reste, et ne cite que son motif : jamais le nom du logo, qui est
+        # une valeur d'identité.
+        self.ecrire(octets_d_identite(identite_fictive(logo=LOGO_D_ESSAI)))
+        code, sortie, _, _ = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("AVERTISSEMENT : ce logo sera refusé au démarrage (absent)", sortie)
+        self.assertNotIn("logo-fictif", sortie)
+
+    def refus(self):
+        """Les contenus que `--identite` doit refuser : (nom, octets, fragment attendu)."""
+        base = identite_fictive()
+        en_trop = dict(base, cle_en_trop="SECRET-DE-LA-CLE-EN-TROP")
+        manquante = {c: v for c, v in base.items() if c != "courriel"}
+        return [
+            ("clé en trop", octets_d_identite(en_trop), "clé(s) en trop : 'cle_en_trop'"),
+            ("clé manquante", octets_d_identite(manquante), "clé(s) absente(s) : 'courriel'"),
+            ("valeur non chaîne : nombre", octets_d_identite(dict(base, nom=12)),
+             "pas des chaînes : 'nom'"),
+            ("valeur non chaîne : null", octets_d_identite(dict(base, adresse=None)),
+             "pas des chaînes : 'adresse'"),
+            ("valeur non chaîne : liste", octets_d_identite(dict(base, telephone=["x"])),
+             "pas des chaînes : 'telephone'"),
+            ("praticien vide", octets_d_identite(dict(base, praticien="")), "« praticien » est vide"),
+            ("praticien de blancs", octets_d_identite(dict(base, praticien="  \t ")),
+             "« praticien » est vide"),
+            ("65 Kio", octets_d_identite(base, complement=65 * 1024), "trop volumineux"),
+            ("JSON invalide", b"{pas du json", "JSON en UTF-8 attendu"),
+            ("vide", b"", "JSON en UTF-8 attendu"),
+            ("UTF-8 invalide", b"\xff\xfe" + octets_d_identite(base), "JSON en UTF-8 attendu"),
+            ("BOM", b"\xef\xbb\xbf" + octets_d_identite(base), "JSON en UTF-8 attendu"),
+            ("racine liste", b"[]", "un objet JSON est attendu"),
+            ("racine chaîne", b'"Docteur"', "un objet JSON est attendu"),
+        ]
+
+    def test_chaque_refus_ne_demande_rien_n_ecrit_rien_et_rend_1(self):
+        # 8.d3.1 : dans chaque cas, `config.json` n'existe pas ensuite, et aucune saisie n'a eu lieu
+        # (`lancer(False)` fait échouer la moindre).
+        for nom, octets, fragment in self.refus():
+            with self.subTest(nom):
+                self.ecrire(octets)
+                code, sortie, _, _ = self.lancer(saisies_permises=False)
+                self.assertEqual(code, 1, sortie)
+                self.assertIn(fragment, sortie)
+                self.assertFalse(os.path.exists(self.config_json), nom)
+
+    def test_un_refus_ne_cite_jamais_une_valeur(self):
+        # 8.d3.3, côté refus : ni la valeur de la clé en trop, ni le praticien.
+        base = identite_fictive()
+        self.ecrire(octets_d_identite(dict(base, cle_en_trop="SECRET-DE-LA-CLE-EN-TROP")))
+        _, sortie, _, _ = self.lancer(saisies_permises=False)
+        self.assertNotIn("SECRET-DE-LA-CLE-EN-TROP", sortie)
+        for valeur in base.values():
+            if valeur:
+                self.assertNotIn(valeur, sortie)
+
+    def test_un_nom_de_cle_demesure_est_tronque(self):
+        # Le nom d'une clé vient du fichier : il ne fait pas enfler une capture d'écran.
+        self.ecrire(octets_d_identite(dict(identite_fictive(), **{"x" * 5000: "y"})))
+        _, sortie, _, _ = self.lancer(saisies_permises=False)
+        self.assertLess(len(sortie), 400, sortie)
+
+    def test_la_limite_est_64_kio_inclus(self):
+        # Le témoin de la borne : 64 Kio exactement passent, un octet de plus non.
+        identite = identite_fictive()
+        base = len(octets_d_identite(identite))
+        self.ecrire(octets_d_identite(identite, complement=64 * 1024 - base))
+        self.assertEqual(os.path.getsize(self.fichier), 64 * 1024)
+        self.assertEqual(serveur.lire_identite_importee(self.fichier), identite)
+        self.ecrire(octets_d_identite(identite, complement=64 * 1024 - base + 1))
+        with self.assertRaises(ValueError):
+            serveur.lire_identite_importee(self.fichier)
+
+    def test_un_fichier_absent_ou_un_dossier_est_refuse(self):
+        for chemin in (os.path.join(self.travail, "absent.json"), self.travail):
+            with self.subTest(chemin=os.path.basename(chemin)):
+                with self.assertRaises(ValueError) as ctx:
+                    serveur.lire_identite_importee(chemin)
+                self.assertIn("illisible", str(ctx.exception))
+                self.assertNotIn(self.travail, str(ctx.exception))
+
+    def test_un_config_existant_survit_a_un_refus(self):
+        avant = b'{"utilisateur": "ancien", "mot_de_passe": "x"}'
+        with open(self.config_json, "wb") as f:
+            f.write(avant)
+        self.ecrire(b"[]")
+        code, _, _, _ = self.lancer(saisies_permises=False)
+        self.assertEqual(code, 1)
+        with open(self.config_json, "rb") as f:
+            self.assertEqual(f.read(), avant)
+
+    def test_les_accents_et_les_caracteres_hors_ascii_passent(self):
+        identite = identite_fictive(nom="Cabinet de l'Étoile — Brest", praticien="Zoé Œuvre")
+        self.ecrire(octets_d_identite(identite))
+        code, sortie, _, _ = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.config_ecrite()["cabinet"], identite)
+
+
+class OptionIdentiteDeMain(unittest.TestCase):
+    """C3-T3d d3 : `--identite` n'est admis qu'avec `--config` (code 2, comme tout usage faux)."""
+
+    def lancer(self, *arguments, **patches):
+        sortie = io.StringIO()
+        with unittest.mock.patch.object(sys, "argv", ["serveur.py"] + list(arguments)), \
+                unittest.mock.patch.object(
+                    serveur, "demarrer", side_effect=AssertionError("le serveur a démarré")), \
+                unittest.mock.patch.object(serveur, "definir_mot_de_passe",
+                                           return_value=patches.get("code", 0)) as definir, \
+                contextlib.redirect_stderr(sortie):
+            try:
+                code = serveur.main()
+            except SystemExit as sortie_de_force:
+                code = sortie_de_force.code
+        return code, sortie.getvalue(), definir
+
+    def test_identite_sans_config_est_une_erreur_d_usage(self):
+        code, sortie, definir = self.lancer("--identite", "fichier.json")
+        self.assertEqual(code, 2)
+        self.assertIn("--identite n'est admis qu'avec --config", sortie)
+        definir.assert_not_called()
+
+    def test_config_avec_identite_passe_le_fichier(self):
+        code, _, definir = self.lancer("--config", "--identite", "fichier.json")
+        self.assertEqual(code, 0)
+        definir.assert_called_once_with("fichier.json")
+
+    def test_config_seul_ne_passe_aucune_identite(self):
+        code, _, definir = self.lancer("--config")
+        self.assertEqual(code, 0)
+        definir.assert_called_once_with(None)
+
+    def test_le_code_de_l_import_remonte_a_main(self):
+        code, _, _ = self.lancer("--config", "--identite", "fichier.json", code=1)
+        self.assertEqual(code, 1)
+
+
+class ConfigSansIdentiteInchangee(unittest.TestCase):
+    """8.d3.2 : sans `--identite`, `--config` écrit le même `config.json` qu'avant, à la saisie
+    près. Le témoin : la même saisie par `definir_mot_de_passe()` et par `main()` (`--config`)."""
+
+    SAISIES = ["cabinet-essai"] + ["saisie-%d" % n for n in range(len(serveur.CLES_CABINET))]
+
+    def jouer(self, par_main):
+        travail = os.path.realpath(tempfile.mkdtemp(prefix="bilan-config-"))
+        self.addCleanup(shutil.rmtree, travail, ignore_errors=True)
+        chemin = os.path.join(travail, "config.json")
+        reponses = iter(self.SAISIES)
+        sortie = io.StringIO()
+        with unittest.mock.patch.object(serveur, "CONFIG", chemin), \
+                unittest.mock.patch("builtins.input", lambda invite: next(reponses)), \
+                unittest.mock.patch.object(serveur.getpass, "getpass",
+                                           side_effect=[MOT_DE_PASSE_D_ESSAI] * 2), \
+                unittest.mock.patch.object(sys, "argv", ["serveur.py", "--config"]), \
+                contextlib.redirect_stdout(sortie):
+            code = serveur.main() if par_main else serveur.definir_mot_de_passe()
+        self.assertEqual(code, 0, sortie.getvalue())
+        with open(chemin, encoding="utf-8") as f:
+            return json.load(f), sortie.getvalue()
+
+    def test_le_config_de_main_est_celui_de_la_fonction_cle_a_cle(self):
+        direct, sortie_directe = self.jouer(par_main=False)
+        par_main, sortie_de_main = self.jouer(par_main=True)
+        self.assertEqual(set(direct), set(par_main))
+        for cle in direct:
+            if cle == "mot_de_passe":
+                # Salé : deux condensés différents du même mot de passe.
+                for ecrit in (direct, par_main):
+                    self.assertTrue(serveur.verifier_mot_de_passe(MOT_DE_PASSE_D_ESSAI, ecrit[cle]))
+            else:
+                with self.subTest(cle=cle):
+                    self.assertEqual(direct[cle], par_main[cle])
+        self.assertEqual(sortie_directe, sortie_de_main)
+        # Et la saisie a bien eu lieu : l'identité est celle qu'on a tapée.
+        self.assertEqual(direct["cabinet"], dict(zip(serveur.CLES_CABINET, self.SAISIES[1:])))
+        self.assertNotIn("importée", sortie_directe)
+
+
+# ---------------------------------------------------------------------------
+# C3-T3d d3 : `fournitures.py identite` et `assembler`
+# ---------------------------------------------------------------------------
+
+class IdentiteDeLAtelier(unittest.TestCase):
+    """`fournitures.py identite --atelier <travail> --vers <dossier>` : l'identité de l'atelier et
+    son logo, jugés par le serveur lui-même, posés dans `fournitures/` du paquet poste nu."""
+
+    def setUp(self):
+        self.atelier = os.path.realpath(tempfile.mkdtemp(prefix="bilan-atelier-"))
+        self.addCleanup(shutil.rmtree, self.atelier, ignore_errors=True)
+        self.vers = os.path.join(self.atelier + "-fournitures", "fournitures")
+        self.addCleanup(shutil.rmtree, self.atelier + "-fournitures", ignore_errors=True)
+
+    def poser(self, identite, avec_logo=True, octets=None):
+        with open(os.path.join(self.atelier, "identite-cabinet.json"), "wb") as f:
+            f.write(octets if octets is not None else octets_d_identite(identite))
+        if avec_logo:
+            os.makedirs(os.path.join(self.atelier, "images", "cabinet"), exist_ok=True)
+            with open(os.path.join(self.atelier, "images", "cabinet", "logo-fictif.png"), "wb") as f:
+                f.write(PNG_D_ESSAI)
+
+    def lancer(self, *arguments, atelier=None, vers=None):
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(sortie):
+            code = fournitures.main(["identite", "--atelier", atelier or self.atelier,
+                                     "--vers", vers or self.vers] + list(arguments),
+                                    racine_depot=str(RACINE))
+        return code, sortie.getvalue()
+
+    def fichiers(self):
+        trouves = []
+        for dossier, _, noms in os.walk(self.vers):
+            trouves += [os.path.relpath(os.path.join(dossier, n), self.vers).replace(os.sep, "/")
+                        for n in noms]
+        return sorted(trouves)
+
+    def test_l_identite_et_le_logo_sont_poses_a_l_octet(self):
+        identite = identite_fictive(logo=LOGO_D_ESSAI)
+        self.poser(identite)
+        code, sortie = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.fichiers(), ["cabinet/logo-fictif.png", "identite-cabinet.json"])
+        with open(os.path.join(self.vers, "identite-cabinet.json"), "rb") as f:
+            self.assertEqual(f.read(), octets_d_identite(identite))
+        with open(os.path.join(self.vers, "cabinet", "logo-fictif.png"), "rb") as f:
+            self.assertEqual(f.read(), PNG_D_ESSAI)
+        # 8.d3.3 : aucune valeur d'identité à l'écran, ni le nom du logo.
+        for valeur in list(identite.values()):
+            if valeur:
+                self.assertNotIn(valeur, sortie)
+        self.assertNotIn("logo-fictif", sortie)
+
+    def test_sans_logo_ou_avec_celui_du_pilote_aucun_logo_n_est_joint(self):
+        for nom, logo in (("vide", ""), ("pilote", serveur.LOGO_PAR_DEFAUT)):
+            with self.subTest(nom):
+                self.poser(identite_fictive(logo=logo), avec_logo=False)
+                code, sortie = self.lancer()
+                self.assertEqual(code, 0, sortie)
+                self.assertEqual(self.fichiers(), ["identite-cabinet.json"])
+                shutil.rmtree(self.vers)
+
+    def test_un_logo_refuse_n_ecrit_rien(self):
+        # Absent de l'atelier ; hors de la forme `images/cabinet/<nom>` ; extension non servie ;
+        # vide ; signature fausse.
+        cas = {"absent": LOGO_D_ESSAI, "forme": "images/autre/logo-fictif.png",
+               "remontee": "../logo-fictif.png", "extension": "images/cabinet/logo-fictif.exe"}
+        for nom, logo in cas.items():
+            with self.subTest(nom):
+                self.poser(identite_fictive(logo=logo), avec_logo=False)
+                code, sortie = self.lancer()
+                self.assertEqual(code, 1, sortie)
+                self.assertIn("logo est refusé", sortie)
+                self.assertFalse(os.path.exists(self.vers))
+        self.poser(identite_fictive(logo=LOGO_D_ESSAI), avec_logo=False)
+        os.makedirs(os.path.join(self.atelier, "images", "cabinet"))
+        for nom, contenu in (("vide", b""), ("signature fausse", b"GIF89a-pas-un-png")):
+            with self.subTest(nom):
+                with open(os.path.join(self.atelier, "images", "cabinet", "logo-fictif.png"), "wb") as f:
+                    f.write(contenu)
+                code, _ = self.lancer()
+                self.assertEqual(code, 1)
+                self.assertFalse(os.path.exists(self.vers))
+
+    def test_une_identite_refusee_n_ecrit_rien_et_le_serveur_juge(self):
+        self.poser(identite_fictive(), avec_logo=False,
+                   octets=octets_d_identite(dict(identite_fictive(), cle_en_trop="SECRET")))
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("clé(s) en trop", sortie)
+        self.assertNotIn("SECRET", sortie)
+        self.assertFalse(os.path.exists(self.vers))
+
+    def test_une_identite_absente_de_l_atelier_est_refusee(self):
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1, sortie)
+        self.assertIn("illisible", sortie)
+        self.assertFalse(os.path.exists(self.vers))
+
+    def test_un_atelier_ou_une_destination_dans_le_depot_est_refuse_sans_rien_ecrire(self):
+        self.poser(identite_fictive(), avec_logo=False)
+        dans_le_depot = str(RACINE / "tests")
+        jamais = os.path.join(dans_le_depot, "bilan-jamais-cree")
+        for nom, arguments in (("atelier", dict(atelier=dans_le_depot)),
+                               ("destination", dict(vers=jamais))):
+            with self.subTest(nom):
+                code, sortie = self.lancer(**arguments)
+                self.assertEqual(code, 2, sortie)
+                self.assertIn("dans le dépôt Git", sortie)
+        self.assertFalse(os.path.exists(jamais))
+        self.assertFalse(os.path.exists(self.vers))
+
+    def test_un_atelier_qui_n_existe_pas_est_une_erreur_d_usage(self):
+        code, sortie = self.lancer(atelier=os.path.join(self.atelier, "absent"))
+        self.assertEqual(code, 2, sortie)
+
+    def test_un_lien_vers_le_depot_compte_comme_le_depot(self):
+        self.poser(identite_fictive(), avec_logo=False)
+        lien = os.path.join(self.atelier, "lien")
+        os.symlink(str(RACINE / "tests"), lien)
+        code, _ = self.lancer(atelier=lien)
+        self.assertEqual(code, 2)
+
+
+class AssemblerLesFournitures(unittest.TestCase):
+    """`fournitures.py assembler` : EXACTEMENT le jeu épinglé, recalculé, et `epingles.json`."""
+
+    PYTHON = b"faux python embarque"
+    ROUE = b"fausse roue"
+    ANCIENNE_ROUE = b"roue d'une ancienne epingle"
+
+    def setUp(self):
+        self.travail = os.path.realpath(tempfile.mkdtemp(prefix="bilan-assemblage-"))
+        self.addCleanup(shutil.rmtree, self.travail, ignore_errors=True)
+        self.cache = os.path.join(self.travail, "cache")
+        self.vers = os.path.join(self.travail, "fournitures")
+        epingles = epingles_valides()
+        epingles["python"].update(sha256=sha(self.PYTHON))
+        epingles["roues"] = [{"fichier": "cffi-1.0-cp314-cp314-win_amd64.whl",
+                              "url": "https://exemple.invalide/w/cffi-1.0-cp314-cp314-win_amd64.whl",
+                              "sha256": sha(self.ROUE)}]
+        self.chemin_epingles = os.path.join(self.travail, "epingles.json")
+        with open(self.chemin_epingles, "w", encoding="utf-8") as f:
+            json.dump(epingles, f)
+        self.poser(os.path.join(self.cache, epingles["python"]["fichier"]), self.PYTHON)
+        self.poser(os.path.join(self.cache, "roues", epingles["roues"][0]["fichier"]), self.ROUE)
+
+    def poser(self, chemin, octets):
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "wb") as f:
+            f.write(octets)
+
+    def lancer(self, *arguments):
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(sortie):
+            code = fournitures.main(["assembler", "--depuis", self.cache, "--vers", self.vers]
+                                    + list(arguments), chemin_epingles=self.chemin_epingles,
+                                    racine_depot=str(RACINE))
+        return code, sortie.getvalue()
+
+    def fichiers(self):
+        trouves = []
+        for dossier, _, noms in os.walk(self.vers):
+            trouves += [os.path.relpath(os.path.join(dossier, n), self.vers).replace(os.sep, "/")
+                        for n in noms]
+        return sorted(trouves)
+
+    def test_le_jeu_epingle_est_copie_avec_les_epingles_a_l_octet(self):
+        code, sortie = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(self.fichiers(), [
+            "epingles.json", "python-3.14.11-embed-amd64.zip",
+            "roues/cffi-1.0-cp314-cp314-win_amd64.whl"])
+        with open(self.chemin_epingles, "rb") as source, \
+                open(os.path.join(self.vers, "epingles.json"), "rb") as copie:
+            self.assertEqual(copie.read(), source.read())
+
+    def test_une_ancienne_roue_du_cache_n_est_jamais_livree(self):
+        # `certificat` refuse tout fichier en trop dans roues\ : le cache d'un éditeur garde les
+        # versions d'avant, la livraison non.
+        self.poser(os.path.join(self.cache, "roues", "cffi-0.9-cp314-cp314-win_amd64.whl"),
+                   self.ANCIENNE_ROUE)
+        self.poser(os.path.join(self.cache, "reste.txt"), b"x")
+        code, sortie = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("roues/cffi-0.9-cp314-cp314-win_amd64.whl", self.fichiers())
+        self.assertNotIn("reste.txt", self.fichiers())
+        self.assertEqual(len(self.fichiers()), 3)
+
+    def test_un_cache_altere_ou_incomplet_n_assemble_rien(self):
+        epingles = fournitures.lire_epingles(self.chemin_epingles)
+        roue = os.path.join(self.cache, "roues", epingles["roues"][0]["fichier"])
+        python = os.path.join(self.cache, epingles["python"]["fichier"])
+        for nom, chemin, octets in (("roue altérée", roue, self.ROUE + b"!"),
+                                    ("python altéré", python, b"autre chose")):
+            with self.subTest(nom):
+                self.poser(chemin, octets)
+                code, sortie = self.lancer()
+                self.assertEqual(code, 1, sortie)
+                self.assertFalse(os.path.exists(self.vers), "rien n'est copié avant le jugement")
+                self.poser(chemin, self.ROUE if chemin == roue else self.PYTHON)
+        os.remove(roue)
+        code, sortie = self.lancer()
+        self.assertEqual(code, 1, sortie)
+        self.assertFalse(os.path.exists(self.vers))
+
+    def test_un_cache_ou_une_destination_dans_le_depot_est_refuse(self):
+        for arguments in (["assembler", "--depuis", str(RACINE / "tests"), "--vers", self.vers],
+                          ["assembler", "--depuis", self.cache, "--vers", str(RACINE / "tests" / "x")]):
+            with self.subTest(arguments[1:]):
+                sortie = io.StringIO()
+                with contextlib.redirect_stderr(sortie):
+                    code = fournitures.main(arguments, chemin_epingles=self.chemin_epingles,
+                                            racine_depot=str(RACINE))
+                self.assertEqual(code, 2)
+        self.assertFalse(os.path.exists(self.vers))
+
+
+# ---------------------------------------------------------------------------
+# C3-T3d d3 : l'étape 4 et le bout en bout, sous Windows
+# ---------------------------------------------------------------------------
+
+@unittest.skipUnless(os.name == "nt", "Python embarqué de Windows : Windows seulement")
+class IdentiteDuPosteNuSousWindows(PosteNu, unittest.TestCase):
+    """C3-T3d d3, 8.d3.8 (M-d3.2, M-d3.5) : l'étape 4 de `preparer-poste.ps1`, pour de bon, avec le
+    vrai Python embarqué. La saisie du mot de passe (`getpass` lit la console, pas l'entrée
+    standard) n'est pas jouable ici : ce sont les CHEMINS DE REFUS et de SAUT, qui s'arrêtent avant
+    toute saisie, qui le sont. La saisie elle-même est la partie d3 de la fiche d'essai (8.d3.7).
+
+    Le script s'arrête après l'étape 4 (`-ArreterApres 4`) : ni protection, ni clé, ni magasin."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_lanceur_jetable()
+        adresses = adresses_privees_de_l_interface(cls.powershell)
+        if not adresses:
+            raise AssertionError("aucune interface en service n'a de passerelle IPv4 et une adresse "
+                                 "privée : voir RELEVE_DES_INTERFACES ci-dessus")
+        cls.adresse = adresses[0]
+
+    def bac_poste_nu(self, **options):
+        bac = self.fabriquer_un_bac(poste_nu=True, **options)
+        self.addCleanup(effacer, bac)
+        return bac
+
+    def preparer_jusqu_a_l_etape_4(self, bac):
+        return self.preparer(bac, "-ArreterApres", "4", "-ReservationFaite", "-Adresse", self.adresse)
+
+    def test_une_identite_refusee_arrete_tout_avant_la_protection_sans_ecrire_config_json(self):
+        # M-d3.2 côté script : le refus du serveur est un refus du script, et `config.json` n'existe
+        # pas ensuite. L'identité fautive porte une valeur reconnaissable : elle n'est jamais citée.
+        faute = octets_d_identite(dict(identite_fictive(), cle_en_trop="SECRET-DE-LA-CLE-EN-TROP"))
+        bac = self.bac_poste_nu(identite=faute, avec_config=False)
+        code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+        plat = _normaliser(sortie)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("Etape4:", plat)
+        # Des fragments ASCII : la console Windows réécrit les accents d'un tube.
+        self.assertIn("cle_en_trop", sortie)
+        self.assertIn("Refus", sortie)
+        self.assertNotIn("SECRET-DE-LA-CLE-EN-TROP", sortie)
+        self.assertNotIn("Etape5:", plat)
+        self.assertFalse(os.path.exists(os.path.join(bac, "config.json")))
+        self.assertEqual([n for n in os.listdir(bac) if n.endswith(".pem") or n == "autorite.crt"], [])
+
+    def test_le_logo_est_copie_avant_l_import_puis_un_refus_ne_le_retire_pas(self):
+        # Le témoin que l'étape a bien atteint l'appel du serveur : le logo, copié AVANT lui, est là.
+        faute = octets_d_identite(dict(identite_fictive(logo=LOGO_D_ESSAI), cle_en_trop="x"))
+        bac = self.bac_poste_nu(identite=faute, avec_config=False, avec_logo=True)
+        code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+        self.assertNotEqual(code, 0, sortie)
+        copie = os.path.join(bac, "formulaire", "images", "cabinet", "logo-fictif.png")
+        with open(copie, "rb") as f:
+            self.assertEqual(f.read(), PNG_D_ESSAI)
+        self.assertNotIn("logo-fictif", sortie)
+
+    def test_une_identite_absente_du_paquet_est_refusee_sans_rien_ecrire(self):
+        bac = self.bac_poste_nu(avec_config=False, avec_logo=True)
+        os.remove(os.path.join(bac, "fournitures", "identite-cabinet.json"))
+        code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("identite-cabinet.jsonestabsent", _normaliser(sortie), sortie)
+        self.assertFalse(os.path.exists(os.path.join(bac, "config.json")))
+        self.assertFalse(os.path.exists(os.path.join(bac, "formulaire", "images", "cabinet")))
+
+    def test_un_logo_de_mauvaise_forme_n_est_jamais_copie(self):
+        # Le nom du logo devient un chemin : sa forme est jugée avant la copie.
+        for nom in ("images/cabinet/.x.png", "images/cabinet/a b.png", "images/cabinet/a\u00e9.png"):
+            with self.subTest(nom):
+                bac = self.bac_poste_nu(identite=octets_d_identite(identite_fictive(logo=nom)),
+                                        avec_config=False, avec_logo=True)
+                code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("n'apaslaformeattendue", _normaliser(sortie))
+                self.assertFalse(os.path.exists(os.path.join(bac, "formulaire", "images", "cabinet")))
+                self.assertFalse(os.path.exists(os.path.join(bac, "config.json")))
+
+    def test_un_config_json_qui_porte_un_mot_de_passe_est_conserve_a_l_octet(self):
+        # M-d3.5 : l'identité du paquet est FAUTIVE ; si l'étape la consultait, elle refuserait.
+        # Elle saute, et config.json est inchangé à l'octet.
+        faute = octets_d_identite(dict(identite_fictive(), cle_en_trop="x"))
+        bac = self.bac_poste_nu(identite=faute)
+        chemin = os.path.join(bac, "config.json")
+        with open(chemin, "rb") as f:
+            avant = f.read()
+        code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+        self.assertEqual(code, 0, sortie)
+        plat = _normaliser(sortie)
+        self.assertIn("Identifiantsdejaposes,config.jsonconserve", plat)
+        self.assertNotIn("Refus", sortie)
+        with open(chemin, "rb") as f:
+            self.assertEqual(f.read(), avant)
+
+    def test_un_mot_de_passe_vide_n_est_pas_un_mot_de_passe(self):
+        faute = octets_d_identite(dict(identite_fictive(), cle_en_trop="x"))
+        for nom, valeur in (("vide", ""), ("blancs", "   "), ("absent", None)):
+            with self.subTest(nom):
+                bac = self.bac_poste_nu(identite=faute, avec_config=False)
+                config = {"port": 8000, "utilisateur": "essai"}
+                if valeur is not None:
+                    config["mot_de_passe"] = valeur
+                with open(os.path.join(bac, "config.json"), "w", encoding="utf-8") as f:
+                    json.dump(config, f)
+                code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertNotIn("deja poses", sortie)
+
+    def test_un_config_json_illisible_n_est_jamais_ecrase(self):
+        bac = self.bac_poste_nu(avec_config=False)
+        chemin = os.path.join(bac, "config.json")
+        with open(chemin, "wb") as f:
+            f.write(b"{ceci n'est pas du json")
+        code, sortie = self.preparer_jusqu_a_l_etape_4(bac)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("config.jsonestillisible", _normaliser(sortie), sortie)
+        with open(chemin, "rb") as f:
+            self.assertEqual(f.read(), b"{ceci n'est pas du json")
+
+
+def _port_libre_du_lanceur():
+    return port_libre()
+
+
+@unittest.skipUnless(os.name == "nt", "magasin de certificats, tâches SYSTEM : Windows seulement")
+class PosteNuSousWindows(PosteNu, unittest.TestCase):
+    """C3-T3d d3, critère 8.d3.6 : le bout en bout. Un bac « poste nu » (fournitures complètes,
+    identité fictive) : `preparer-poste.ps1` (étapes 0 à 10), puis `installer-demarrage.ps1 -Python
+    <cible>\\\\pythonw.exe`, puis `/sante` jugé avec le Python EMBARQUÉ.
+
+    Le test écrit `config.json` (`getpass` lit la console, pas l'entrée standard) : l'étape 4 est donc
+    jouée dans son chemin de saut. Nettoyage : tâches, règle de pare-feu, processus du Python
+    embarqué, autorité du magasin PAR EMPREINTE, dossier public, `Program Files\\\\BilanPosturo`, bac."""
+
+    NOMS_DES_TACHES = ("BilanPosturo", "BilanPosturo-MiseAJour", "BilanPosturo-Sonde")
+    NOM_DE_LA_REGLE = "Bilan posturologique"
+
+    @classmethod
+    def powershell_court(cls, commande, nom):
+        return lancer_powershell(
+            [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", commande],
+            nom=nom, env=environnement_windows_powershell())
+
+    @classmethod
+    def etat_du_poste(cls):
+        code, sortie = cls.powershell_court(
+            "$t = @(Get-ScheduledTask -TaskName 'BilanPosturo*' -ErrorAction SilentlyContinue | "
+            "ForEach-Object { $_.TaskName }); "
+            "$r = [bool](Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue); "
+            "Write-Output ('ETAT|' + ($t -join ',') + '|' + $r)" % cls.NOM_DE_LA_REGLE,
+            "etat-du-poste")
+        trouve = re.search(r"ETAT\|([^|]*)\|(True|False)", sortie)
+        if code != 0 or trouve is None:
+            raise AssertionError("état du poste illisible (code %s) :\n%s" % (code, sortie))
+        return {n for n in trouve.group(1).split(",") if n}, trouve.group(2) == "True"
+
+    @classmethod
+    def nettoyer_le_poste(cls):
+        noms = ",".join("'%s'" % n for n in cls.NOMS_DES_TACHES)
+        prefixe = cls.dossier_bilan.replace("'", "''")
+        cls.powershell_court(
+            "$ErrorActionPreference = 'SilentlyContinue'; "
+            "foreach ($n in %s) { Stop-ScheduledTask -TaskName $n; "
+            "Unregister-ScheduledTask -TaskName $n -Confirm:$false }; "
+            "Remove-NetFirewallRule -DisplayName '%s'; "
+            "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
+            "$_.ExecutablePath.StartsWith('%s', [StringComparison]::OrdinalIgnoreCase) } | "
+            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+            % (noms, cls.NOM_DE_LA_REGLE, prefixe), "nettoyage-du-poste")
+
+    @classmethod
+    def retirer_l_autorite_du_magasin(cls):
+        chemin = os.path.join(cls.bac, "autorite.crt")
+        if not os.path.isfile(chemin):
+            return
+        import ssl
+        with open(chemin, "r", encoding="ascii") as f:
+            empreinte = hashlib.sha1(ssl.PEM_cert_to_DER_cert(f.read())).hexdigest().upper()
+        cls.powershell_court(
+            "$ErrorActionPreference = 'SilentlyContinue'; "
+            "Remove-Item -LiteralPath 'Cert:\\LocalMachine\\Root\\%s' -Force" % empreinte,
+            "retrait-de-l-autorite")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_lanceur_jetable()
+        adresses = adresses_privees_de_l_interface(cls.powershell)
+        if not adresses:
+            raise AssertionError("aucune interface en service n'a de passerelle IPv4 et une adresse "
+                                 "privée : voir RELEVE_DES_INTERFACES ci-dessus")
+        cls.adresse = adresses[0]
+        code, sortie = cls.powershell_court(
+            "[Environment]::GetFolderPath('CommonDesktopDirectory')", "bureau-public")
+        cls.pour_la_tablette = os.path.join(sortie.strip(), "Pour la tablette")
+        if os.path.exists(cls.pour_la_tablette):
+            raise AssertionError("le poste n'est pas vierge : %s existe" % cls.pour_la_tablette)
+        # Le poste est constaté VIERGE avant tout nettoyage : sur un poste qui porte une vraie
+        # installation, l'échec ne retire rien.
+        if cls.etat_du_poste() != (set(), False):
+            raise AssertionError("le poste n'est pas vierge : un essai précédent a laissé des tâches")
+        cls.port = _port_libre_du_lanceur()
+        cls.bac = cls.fabriquer_un_bac(poste_nu=True, port=cls.port)
+        # Ordre inverse à l'exécution : le poste (tâches, processus) d'abord, le bac en dernier.
+        cls.addClassCleanup(effacer, cls.bac)
+        cls.addClassCleanup(effacer, cls.pour_la_tablette)
+        cls.addClassCleanup(cls.retirer_l_autorite_du_magasin)
+        cls.addClassCleanup(cls.nettoyer_le_poste)
+        cls.code, cls.sortie = cls.preparer(cls.bac, "-ReservationFaite", "-Adresse", cls.adresse)
+        cls.code_installation = None
+        cls.sortie_installation = ""
+        if cls.code == 0:
+            code, sortie = lancer_powershell(
+                [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 os.path.join(cls.bac, "installer-demarrage.ps1"), "-Python", cls.pythonw_exe,
+                 "-DerogationChiffrement", "essai CI"],
+                nom="installer-demarrage (poste nu)", env=environnement_windows_powershell())
+            cls.code_installation, cls.sortie_installation = code, sortie
+
+    def test_la_preparation_va_jusqu_au_recapitulatif_dans_l_ordre(self):
+        plat = _normaliser(self.sortie)
+        self.assertEqual(self.code, 0, self.sortie)
+        positions = [plat.find("Etape%d:" % n) for n in range(11)]
+        self.assertNotIn(-1, positions, self.sortie)
+        self.assertEqual(positions, sorted(positions), self.sortie)
+        # config.json existait : l'étape 4 saute, et le dit.
+        self.assertIn("Identifiantsdejaposes,config.jsonconserve", plat)
+
+    def test_le_recapitulatif_donne_la_commande_exacte_de_l_installateur(self):
+        attendu = '.\\installer-demarrage.ps1 -Python "%s"' % self.pythonw_exe
+        self.assertIn(_normaliser(attendu), _normaliser(self.sortie), self.sortie)
+
+    def test_l_installateur_accepte_le_python_embarque_et_demarre_le_serveur(self):
+        self.assertEqual(self.code_installation, 0, self.sortie_installation)
+        taches, regle = self.etat_du_poste()
+        self.assertIn("BilanPosturo", taches)
+        self.assertTrue(regle, "la règle de pare-feu n'a pas été créée")
+
+    def test_la_tache_execute_le_python_embarque_de_program_files(self):
+        code, sortie = self.powershell_court(
+            "Write-Output ('EXE|' + (Get-ScheduledTask -TaskName 'BilanPosturo').Actions[0].Execute)",
+            "action-de-la-tache")
+        trouve = re.search(r"EXE\|(.*)", sortie)
+        self.assertIsNotNone(trouve, sortie)
+        # `Execute` est le chemin tel que l'installateur l'a résolu : celui du Python posé par
+        # l'étape 1, jamais celui du PATH ni du lanceur.
+        self.assertEqual(os.path.normcase(trouve.group(1).strip().strip('"')),
+                         os.path.normcase(self.pythonw_exe))
+        self.assertTrue(os.path.normcase(self.pythonw_exe).startswith(
+            os.path.normcase(os.path.join(programmes(), "BilanPosturo"))))
+
+    def test_sante_est_accepte_avec_le_python_embarque(self):
+        self.assertEqual(self.code_installation, 0, self.sortie_installation)
+        resultat = subprocess.run(
+            [self.python_exe, "-B", os.path.join(self.bac, "serveur", "installation.py"),
+             "sonder-sante", "--port", str(self.port)],
+            cwd=self.bac, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout.decode("utf-8", "replace"))
+
+    def test_le_processus_du_serveur_est_le_python_embarque(self):
+        code, sortie = self.powershell_court(
+            "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | "
+            "ForEach-Object { Write-Output ('PROCESSUS|' + $_.ExecutablePath) }", "processus")
+        executables = {os.path.normcase(m.strip()) for m in re.findall(r"PROCESSUS\|(.*)", sortie)}
+        self.assertIn(os.path.normcase(self.pythonw_exe), executables)
+
+    def test_aucune_adresse_ni_valeur_d_identite_sur_le_disque_en_clair(self):
+        # D-d11 : l'adresse n'est qu'à l'écran et dans le certificat ; l'identité n'est jamais
+        # écrite par le script (seul `serveur.py --config` l'écrit, dans config.json).
+        cible = self.adresse.encode("ascii")
+        for dossier in (self.bac, self.pour_la_tablette, self.dossier_bilan):
+            for chemin, _, fichiers in os.walk(dossier):
+                for nom in fichiers:
+                    if nom.lower().endswith((".exe", ".dll", ".pyd", ".zip", ".whl", ".pyc", ".log")):
+                        continue
+                    with open(os.path.join(chemin, nom), "rb") as f:
+                        self.assertNotIn(cible, f.read(), os.path.join(chemin, nom))
 
 
 if __name__ == "__main__":

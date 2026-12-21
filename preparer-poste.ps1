@@ -1,8 +1,7 @@
 ﻿<#
     Prepare un poste nu : un PC Windows sans Python, sans reseau, sans ligne de commande tapee.
 
-    Livraisons d1 et d2 de C3-T3d : ce script fait pour l'instant les etapes 0 a 3 et 5 a 9.
-    L'etape 4 (identite et identifiants) arrive avec la livraison d3 ; il s'arrete juste avant
+    Livraisons d1 a d3 de C3-T3d : les etapes 0 a 10. Il s'arrete juste avant
     installer-demarrage.ps1, que C3-T3e enchainera.
 
       Etape 0 : prealables. Les pieces du paquet sont la, Windows 10 ou plus recent,
@@ -22,7 +21,13 @@
                 l'adresse, l'adresse MAC et la passerelle, et fait CONFIRMER que la
                 reservation DHCP est faite dans la box (D3) : ce script ne touche jamais au
                 reseau, il ne ferait que le rendre fragile. Rien n'est ecrit sur le disque.
-      Etape 4 : l'identite et les identifiants (livraison d3).
+      Etape 4 : l'identite du cabinet et les identifiants. Si config.json porte deja un mot de
+                passe, l'etape est sautee et config.json n'est pas touche. Sinon,
+                fournitures\identite-cabinet.json (preparee a l'atelier, jamais saisie ici) est
+                importee par serveur.py --config --identite, et le logo qu'elle designe est
+                copie sous formulaire\images\cabinet\. L'identifiant et le mot de passe sont
+                saisis PAR LE PRATICIEN, au clavier, sans echo : ils n'existent dans aucun
+                parametre de ce script, aucune variable d'environnement, aucun fichier du paquet.
       Etape 5 : protege le dossier de l'application (proteger-racine) AVANT qu'une cle n'y
                 soit ecrite : la racine d'un paquet extrait sous C:\ herite du droit de
                 modification des comptes ordinaires. config.json doit exister.
@@ -36,6 +41,7 @@
       Etape 9 : le dossier "Pour la tablette" du Bureau public recoit autorite.crt, le
                 certificat PUBLIC de l'autorite, et la consigne d'installation Android.
                 Jamais une cle.
+      Etape 10 : recapitulatif, et la commande exacte d'installer-demarrage.ps1 a lancer ensuite.
 
     A lancer UNE FOIS, depuis une console WINDOWS PowerShell (5.1) ouverte en administrateur
     depuis le menu Demarrer, PAS depuis PowerShell 7 (pwsh) :
@@ -45,8 +51,9 @@
     dernier, ne charge plus Microsoft.PowerShell.Utility et perd Get-FileHash ; l'etape 1
     echoue alors, avant toute ecriture (mesure de la CI, run 50057781939).
 
-    Ce script ne telecharge rien, ne touche ni a l'adresse reseau du PC ni a la box, et ne
-    demande ni mot de passe ni identifiant.
+    Ce script ne telecharge rien et ne touche ni a l'adresse reseau du PC ni a la box. Il ne
+    prend ni mot de passe ni identifiant en parametre : ils sont saisis a l'etape 4, par
+    serveur.py, dans cette console.
 
     -ArreterApres <n> : s'arrete une fois l'etape n terminee. Reserve aux tests et a
     C3-T3e, qui enchaine les etapes. Sans lui (-1), toutes les etapes se jouent : un defaut
@@ -54,6 +61,9 @@
     -Adresse <ip> : l'adresse de l'interface du reseau du cabinet, quand le PC en a plusieurs.
     -ReservationFaite : declare la reservation faite et remplace la question de l'etape 3.
     Reserve aux tests et a C3-T3e ; le mot de passe, lui, n'a aucune entree non interactive.
+
+    Relancer ce script est sans danger : un Python deja pose est reutilise, config.json est
+    conserve des qu'il porte un mot de passe, un certificat existant est conserve.
 #>
 
 param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite)
@@ -232,12 +242,64 @@ if ($ReservationFaite) {
 }
 Arreter-Si 3
 
-# --- Etape 4 : l'identite et les identifiants (livraison d3) ---------------
+# --- Etape 4 : l'identite et les identifiants ------------------------------
 #
-# Rien ici pour l'instant : config.json doit deja exister (en d2, la CI le pose). Quand l'etape 4
-# existera, elle creera config.json, et l'etape 5 la suivra IMMEDIATEMENT, sans rien entre les
-# deux : c'est ce qui ferme la fenetre ou un compte ordinaire pourrait lire ou remplacer ce que
-# SYSTEM executera (audit C3-T3d1, observation 1).
+# L'etape 5 doit suivre cette etape IMMEDIATEMENT, sans rien entre les deux : config.json vient
+# de naitre sous les droits herites de la racine, et c'est la protection qui ferme la fenetre ou
+# un compte ordinaire pourrait le lire ou le remplacer (audit C3-T3d1, observation 1).
+
+Write-Host "Etape 4 : identite du cabinet et identifiants."
+$fichierConfig = Join-Path $racine "config.json"
+$identifiantsPoses = $false
+if (Test-Path -LiteralPath $fichierConfig) {
+    # Un config.json illisible n'est jamais ecrase en silence : c'est peut-etre celui d'un cabinet.
+    try {
+        $configLue = Get-Content -LiteralPath $fichierConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        throw "config.json est illisible : le corriger ou le retirer, puis relancer. Rien n'a ete modifie."
+    }
+    if ($configLue -and ($configLue.mot_de_passe -is [string]) -and $configLue.mot_de_passe.Trim()) {
+        $identifiantsPoses = $true
+    }
+}
+if ($identifiantsPoses) {
+    Write-Host "Identifiants deja poses, config.json conserve : l'identite et le mot de passe ne sont pas redemandes."
+} else {
+    $fichierIdentite = Join-Path $racine "fournitures\identite-cabinet.json"
+    if (-not (Test-Path -LiteralPath $fichierIdentite)) {
+        throw "fournitures\identite-cabinet.json est absent : le paquet poste nu est incomplet, il se fabrique avec --poste-nu --atelier. Rien n'a ete ecrit."
+    }
+    try {
+        $identite = Get-Content -LiteralPath $fichierIdentite -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        throw "fournitures\identite-cabinet.json est illisible. Rien n'a ete ecrit."
+    }
+    # Le logo vient du paquet, jamais du reseau. Sa forme est jugee ici (le serveur la rejuge au
+    # demarrage) : le nom devient un chemin, il ne sort jamais de formulaire\images\cabinet.
+    $logo = $identite.logo
+    if (($logo -is [string]) -and $logo.StartsWith("images/cabinet/")) {
+        if ($logo -notmatch '^images/cabinet/[A-Za-z0-9_-][A-Za-z0-9._-]*\z') {
+            throw "Le logo de l'identite n'a pas la forme attendue. Rien n'a ete ecrit."
+        }
+        $nomLogo = $logo.Substring("images/cabinet/".Length)
+        $sourceLogo = Join-Path $racine ("fournitures\cabinet\" + $nomLogo)
+        if (-not (Test-Path -LiteralPath $sourceLogo)) {
+            throw "Le logo designe par l'identite est absent de fournitures\cabinet\. Rien n'a ete ecrit."
+        }
+        $dossierLogo = Join-Path $racine "formulaire\images\cabinet"
+        New-Item -ItemType Directory -Force -Path $dossierLogo | Out-Null
+        Copy-Item -LiteralPath $sourceLogo -Destination (Join-Path $dossierLogo $nomLogo) -Force
+    }
+    # Au premier plan : c'est le praticien qui tape son identifiant et son mot de passe.
+    & $pythonConsole -B $serveurPy --config --identite $fichierIdentite
+    if ($LASTEXITCODE -ne 0) {
+        throw "La saisie des identifiants ou l'import de l'identite est refuse (motif ci-dessus). Relancer ce script."
+    }
+    if (-not (Test-Path -LiteralPath $fichierConfig)) {
+        throw "config.json n'a pas ete ecrit. Relancer ce script."
+    }
+}
+Arreter-Si 4
 
 # --- Etape 5 : la protection du dossier de l'application ------------------
 
@@ -305,8 +367,15 @@ $consigne = @(
 Set-Content -LiteralPath (Join-Path $pourLaTablette "Installer sur la tablette.txt") -Value $consigne -Encoding ASCII
 Arreter-Si 9
 
+# --- Etape 10 : le recapitulatif -------------------------------------------
+
 Write-Host ""
-Write-Host "Etapes 0 a 3 et 5 a 9 terminees : le Python embarque est en place, l'autorite est dans le magasin du PC."
-Write-Host "Python : $pythonw"
-Write-Host "Dossier a porter sur la tablette : $pourLaTablette"
-Write-Host "L'etape 4 (identite) et le recapitulatif arrivent avec C3-T3d3."
+Write-Host "Etape 10 : recapitulatif."
+Write-Host "Python embarque          : $pythonw"
+Write-Host "Adresse reservee du PC   : $adressePc (a laisser reservee dans la box)"
+Write-Host "Autorite du cabinet      : posee dans le magasin du PC"
+Write-Host "Dossier pour la tablette : $pourLaTablette"
+Write-Host ""
+Write-Host "Preparation terminee. Installer maintenant le demarrage automatique, dans cette console :"
+Write-Host ""
+Write-Host "    .\installer-demarrage.ps1 -Python `"$pythonw`""

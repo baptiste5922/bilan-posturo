@@ -960,6 +960,50 @@ def valider_logo(chemin, racine_web=None):
     return chemin, None
 
 
+# Un fichier d'identité de l'atelier pèse quelques centaines d'octets : au-delà, ce n'est
+# plus lui (C3-T3d d3).
+IDENTITE_IMPORTEE_TAILLE_MAX = 64 * 1024
+
+
+def lire_identite_importee(chemin):
+    """Rend l'identité du cabinet lue dans un fichier préparé à l'atelier, ou lève ValueError
+    (message français, sans jamais citer une valeur : il peut finir dans une capture).
+
+    Les clés sont EXACTEMENT CLES_CABINET, toutes des chaînes, praticien renseigné : un fichier
+    qui n'est pas celui de l'atelier ne s'importe pas à moitié. Aucune entrée-sortie hors la
+    lecture du fichier.
+    """
+    try:
+        with open(chemin, "rb") as f:
+            brut = f.read(IDENTITE_IMPORTEE_TAILLE_MAX + 1)
+    except OSError:
+        raise ValueError("fichier d'identité illisible.")
+    if len(brut) > IDENTITE_IMPORTEE_TAILLE_MAX:
+        raise ValueError("fichier d'identité trop volumineux (64 Kio au plus).")
+    try:
+        identite = json.loads(brut.decode("utf-8"))
+    except ValueError:                  # JSON invalide, ou octets qui ne sont pas de l'UTF-8
+        raise ValueError("fichier d'identité : JSON en UTF-8 attendu.")
+    if not isinstance(identite, dict):
+        raise ValueError("fichier d'identité : un objet JSON est attendu.")
+    # Des noms de clés seulement, tronqués et échappés : jamais une valeur.
+    def noms(cles):
+        return ", ".join(ascii(c[:40]) for c in sorted(cles)[:5])
+    en_trop = set(identite) - set(CLES_CABINET)
+    absentes = set(CLES_CABINET) - set(identite)
+    pas_chaines = [c for c in CLES_CABINET if c in identite and not isinstance(identite[c], str)]
+    if en_trop:
+        raise ValueError("fichier d'identité : clé(s) en trop : {}.".format(noms(en_trop)))
+    if absentes:
+        raise ValueError("fichier d'identité : clé(s) absente(s) : {}.".format(noms(absentes)))
+    if pas_chaines:
+        raise ValueError("fichier d'identité : valeur(s) qui ne sont pas des chaînes : {}."
+                         .format(noms(pas_chaines)))
+    if not identite_renseignee({"cabinet": identite}):
+        raise ValueError("fichier d'identité : « praticien » est vide (l'export serait refusé).")
+    return identite
+
+
 def saisir_cabinet(config):
     """Demande chaque champ de l'identité du cabinet, valeur courante entre
     crochets ; une saisie vide la conserve. Ne fait aucune entrée-sortie
@@ -985,7 +1029,17 @@ def saisir_cabinet(config):
     return config
 
 
-def definir_mot_de_passe():
+def definir_mot_de_passe(fichier_identite=None):
+    identite = None
+    if fichier_identite is not None:
+        # Avant toute question et avant tout fichier : une identité refusée ne fait rien
+        # saisir et n'écrit rien (C3-T3d d3).
+        try:
+            identite = lire_identite_importee(fichier_identite)
+        except ValueError as erreur:
+            print("Refusé : {}".format(erreur))
+            return 1
+
     config = charger_config() or dict(CONFIG_DEFAUT)
 
     utilisateur = input("Identifiant [{}] : ".format(config["utilisateur"])).strip()
@@ -1000,7 +1054,10 @@ def definir_mot_de_passe():
         print("Refusé : les deux saisies diffèrent.")
         return 1
 
-    config = saisir_cabinet(config)
+    if identite is None:
+        config = saisir_cabinet(config)
+    else:
+        config["cabinet"] = identite
 
     # On avertit sans empêcher (décision D11) : l'installateur peut poser le
     # fichier après avoir saisi la configuration.
@@ -1017,6 +1074,9 @@ def definir_mot_de_passe():
 
     print("\nConfiguration écrite dans config.json (permissions 600).")
     print("Identifiant : {}".format(config["utilisateur"]))
+    if identite is not None:
+        # Le nombre de champs, jamais une valeur.
+        print("Identité du cabinet importée ({} champs).".format(len(CLES_CABINET)))
     return 0
 
 
@@ -4282,10 +4342,15 @@ def main():
         description="Serveur du bilan posturologique.")
     analyseur.add_argument("--config", action="store_true",
                            help="configure l'identifiant et le mot de passe")
+    analyseur.add_argument("--identite", metavar="FICHIER",
+                           help="avec --config : importe l'identité du cabinet d'un fichier "
+                                "préparé à l'atelier, au lieu de la saisir")
     arguments = analyseur.parse_args()
 
+    if arguments.identite is not None and not arguments.config:
+        analyseur.error("--identite n'est admis qu'avec --config")
     if arguments.config:
-        return definir_mot_de_passe()
+        return definir_mot_de_passe(arguments.identite)
     return demarrer()
 
 

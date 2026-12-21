@@ -107,6 +107,47 @@ PREMIÈRE INSTALLATION — dans l'ordre
    console administrateur.
 
 
+POSTE NU — un PC Windows sans Python (paquet « poste nu »)
+-----------------------------------------------------------
+
+Le paquet « poste nu » (BilanPosturo-poste-nu-AAAA-MM-JJ.zip, fabriqué
+par l'éditeur pour ce cabinet) remplace les étapes 3 à 7 ci-dessus :
+il porte son propre Python, et l'identité du cabinet déjà préparée.
+Il ne se met jamais à jour tout seul : il ne sert qu'à installer.
+
+1. Extraire le paquet, renommer le dossier en BilanPosturo et le
+   placer à la racine d'un disque : C:\BilanPosturo (étape 1
+   ci-dessus).
+
+2. Ouvrir une console WINDOWS POWERSHELL (pas PowerShell 7) EN
+   ADMINISTRATEUR (menu Démarrer, taper PowerShell, puis
+   « Exécuter en tant qu'administrateur »), et lancer :
+
+       cd C:\BilanPosturo
+       .\preparer-poste.ps1
+
+3. Le script pose le Python du paquet, affiche l'adresse du PC et
+   demande de confirmer que cette adresse est RÉSERVÉE dans la box
+   (répondre « oui » seulement quand c'est fait), puis demande
+   l'identifiant et le mot de passe : c'est le praticien qui les
+   tape, eux seuls ne sont dans aucun fichier du paquet. Il fabrique
+   ensuite le certificat et pose l'autorité du cabinet dans le
+   magasin de ce PC. Le dossier « Pour la tablette », sur le Bureau
+   public, contient le fichier à installer sur la tablette.
+
+4. À la fin, le script écrit la commande à lancer ensuite, avec le
+   chemin exact du Python qu'il a posé :
+
+       .\installer-demarrage.ps1 -Python "C:\Program Files\BilanPosturo\python-3.14.11\pythonw.exe"
+
+   Puis reprendre à l'étape 9 pour le reste (démarrage automatique,
+   pare-feu, adresse à utiliser sur la tablette).
+
+Le script peut être relancé : un Python déjà posé est réutilisé, un
+config.json qui porte déjà un mot de passe est conservé, un certificat
+existant est conservé.
+
+
 CHAQUE MATIN
 ------------
 

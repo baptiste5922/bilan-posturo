@@ -4,6 +4,18 @@
 # ni node_modules.
 #
 #     sh outils/faire-paquet.sh <client>        (par exemple : cabinet-01)
+#     sh outils/faire-paquet.sh <client> --poste-nu --atelier <travail>
+#
+# La seconde forme (C3-T3d d3) fabrique l'archive ci-dessus PUIS une seconde,
+# BilanPosturo-poste-nu-AAAA-MM-JJ.zip, pour un PC sans Python : elle y ajoute
+# preparer-poste.ps1, le dossier fournitures/ (Python embarqué et roues épinglés,
+# identité et logo du client) et rien d'autre. L'archive standard ne change pas d'un
+# octet et ne porte JAMAIS fournitures/ : maj.py refuserait en entier une mise à jour qui
+# en contiendrait un (CHEMIN_PROTEGE), et le paquet poste nu ne sert qu'à installer, il ne se
+# signe pas. <travail> est le dossier de l'atelier (outils/atelier/LISEZMOI.md) : il doit
+# être HORS du dépôt, et contenir identite-cabinet.json et, le cas échéant, images/cabinet/.
+# Les fournitures se téléchargent (une seule fois, vérifiées par empreinte) dans un cache hors
+# du dépôt : $BILAN_CACHE_FOURNITURES, sinon ~/.cache/bilan-posturo/fournitures.
 #
 # Le client est un argument OBLIGATOIRE, sans valeur par défaut : le schéma du
 # formulaire qui part dans l'archive est celui de clients/<client>/schema.json
@@ -33,7 +45,9 @@ set -e
 # et évalue le calcul de racine de chaque script à l'endroit où l'archive le
 # dépose. Déplacer un script dans le paquet fait rougir ce test.
 
-# Se placer à la racine du projet, quel que soit le dossier d'appel.
+# Se placer à la racine du projet, quel que soit le dossier d'appel. Le dossier d'appel est
+# retenu d'abord : un <travail> relatif se lit depuis lui, non depuis la racine du projet.
+DOSSIER_D_APPEL=$(pwd)
 cd "$(dirname "$0")/.." || exit 1
 
 # Tout contrôle de l'argument a lieu AVANT la première copie : un refus ne
@@ -47,13 +61,46 @@ clients_disponibles() {
     done
 }
 
-if [ "$#" -ne 1 ]; then
-    echo "ERREUR : un seul argument attendu, le client (par exemple : sh outils/faire-paquet.sh cabinet-01)." >&2
+erreur_d_usage() {
+    echo "ERREUR : $1" >&2
+    echo "Usage : sh outils/faire-paquet.sh <client> [--poste-nu --atelier <travail>]" >&2
     echo "Clients disponibles :" >&2
     clients_disponibles >&2
     exit 2
+}
+
+if [ "$#" -lt 1 ]; then
+    erreur_d_usage "le client est attendu en premier argument (par exemple : sh outils/faire-paquet.sh cabinet-01)."
 fi
 CLIENT="$1"
+shift
+POSTE_NU=non
+ATELIER=""
+ATELIER_DONNE=non
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --poste-nu)
+            POSTE_NU=oui
+            shift
+            ;;
+        --atelier)
+            if [ "$#" -lt 2 ]; then
+                erreur_d_usage "--atelier attend le dossier de l'atelier."
+            fi
+            ATELIER="$2"
+            ATELIER_DONNE=oui
+            shift 2
+            ;;
+        *)
+            erreur_d_usage "argument inattendu après le client."
+            ;;
+    esac
+done
+# Les deux ensemble ou aucune : un poste nu sans l'identité du client n'a rien à importer, et
+# une identité sans paquet poste nu ne servirait à rien.
+if [ "$POSTE_NU" != "$ATELIER_DONNE" ]; then
+    erreur_d_usage "--poste-nu et --atelier <travail> vont ensemble."
+fi
 # `case` d'abord : il juge la chaîne ENTIÈRE, retours à la ligne compris, là où
 # `grep` ne juge que ligne par ligne (« cabinet-01<saut>../x » passerait).
 case "$CLIENT" in
@@ -84,8 +131,57 @@ if [ -e formulaire/images/cabinet ]; then
     exit 2
 fi
 
+# Le poste nu se prépare ENTIÈREMENT avant la première copie du paquet standard : un refus (atelier
+# dans le dépôt, identité fausse, fournitures non conformes) ne laisse ni archive ni dossier, et
+# surtout pas la moitié d'une paire.
+if [ "$POSTE_NU" = oui ]; then
+    case "$ATELIER" in
+        /*) ;;
+        *) ATELIER="$DOSSIER_D_APPEL/$ATELIER" ;;
+    esac
+    if [ ! -d "$ATELIER" ]; then
+        echo "ERREUR : le dossier de l'atelier n'existe pas." >&2
+        exit 2
+    fi
+    CACHE_FOURNITURES="${BILAN_CACHE_FOURNITURES:-$HOME/.cache/bilan-posturo/fournitures}"
+    case "$CACHE_FOURNITURES" in
+        /*) ;;
+        *) CACHE_FOURNITURES="$DOSSIER_D_APPEL/$CACHE_FOURNITURES" ;;
+    esac
+    # Un dossier d'assemblage jetable, hors du dépôt, effacé quoi qu'il arrive.
+    ASSEMBLAGE=$(mktemp -d "${TMPDIR:-/tmp}/bilan-poste-nu.XXXXXX") || exit 1
+    trap 'rm -rf "$ASSEMBLAGE"' EXIT
+    # `-I -B` : ni le dossier courant ni PYTHONPATH n'y entrent, et rien n'est écrit sous serveur/
+    # par l'import du serveur.
+    fournitures_py() {
+        python3 -I -B outils/installateur/fournitures.py "$@"
+    }
+    # L'identité d'abord : c'est elle qui refuse un atelier dans le dépôt (code 2) ou fautif (1).
+    fournitures_py identite --atelier "$ATELIER" --vers "$ASSEMBLAGE/fournitures" || {
+        code=$?
+        echo "ERREUR : l'identité de l'atelier est refusée (voir ci-dessus). Rien n'a été fabriqué." >&2
+        exit "$code"
+    }
+    fournitures_py rapatrier --vers "$CACHE_FOURNITURES" || {
+        code=$?
+        echo "ERREUR : les fournitures épinglées n'ont pas pu être rapatriées. Rien n'a été fabriqué." >&2
+        exit "$code"
+    }
+    fournitures_py verifier --dans "$CACHE_FOURNITURES" || {
+        code=$?
+        echo "ERREUR : les fournitures du cache ne sont pas conformes aux épingles. Rien n'a été fabriqué." >&2
+        exit "$code"
+    }
+    fournitures_py assembler --depuis "$CACHE_FOURNITURES" --vers "$ASSEMBLAGE/fournitures" || {
+        code=$?
+        echo "ERREUR : les fournitures n'ont pas pu être assemblées. Rien n'a été fabriqué." >&2
+        exit "$code"
+    }
+fi
+
 PAQUET="BilanPosturo-$(date +%Y-%m-%d)"
-rm -rf "$PAQUET" "$PAQUET.zip"
+PAQUET_NU="BilanPosturo-poste-nu-$(date +%Y-%m-%d)"
+rm -rf "$PAQUET" "$PAQUET.zip" "$PAQUET_NU" "$PAQUET_NU.zip"
 mkdir -p "$PAQUET"
 
 # Les scripts qui s'exécutent sous Windows partent TOUJOURS en CRLF, quel que soit l'arbre
@@ -94,7 +190,7 @@ mkdir -p "$PAQUET"
 # multi-lignes, étiquettes). Le BOM des .ps1 est un octet comme un autre : il passe tel quel.
 copier_en_crlf() {
     for source in "$@"; do
-        cible="$PAQUET/$(basename "$source")"
+        cible="${DESTINATION_CRLF:-$PAQUET}/$(basename "$source")"
         # Deux étapes et non un tube : le statut d'un tube est celui de sa dernière commande, et
         # une source illisible donnait un script vide avec le code 0.
         if tr -d '\r' < "$source" > "$cible.lf" && awk '{ printf "%s\r\n", $0 }' < "$cible.lf" > "$cible" \
@@ -102,7 +198,7 @@ copier_en_crlf() {
             rm -f "$cible.lf"
         else
             echo "ERREUR : conversion en CRLF de $source impossible, ou script vide." >&2
-            rm -rf "$PAQUET" "$PAQUET.zip"
+            rm -rf "$PAQUET" "$PAQUET.zip" "$PAQUET_NU" "$PAQUET_NU.zip"
             exit 1
         fi
     done
@@ -143,8 +239,26 @@ find "$PAQUET" -name '.DS_Store' -delete
 find "$PAQUET" -name '._*' -delete
 find "$PAQUET" -name '__pycache__' -type d -exec rm -rf {} +
 
+# Le paquet poste nu est une COPIE du paquet standard, faite avant son archivage, à laquelle on
+# ajoute ses seules pièces propres. Le standard n'est pas touché : il reste ce que maj.py sait
+# recevoir, et ce que la mise à jour du pilote attend.
+if [ "$POSTE_NU" = oui ]; then
+    cp -R "$PAQUET" "$PAQUET_NU"
+    # Même conversion que les scripts du paquet standard : CRLF, BOM conservé.
+    DESTINATION_CRLF="$PAQUET_NU"
+    copier_en_crlf preparer-poste.ps1
+    DESTINATION_CRLF=""
+    cp -R "$ASSEMBLAGE/fournitures" "$PAQUET_NU/fournitures"
+    find "$PAQUET_NU" -name '.DS_Store' -delete
+    find "$PAQUET_NU" -name '._*' -delete
+fi
+
 zip -r -q -X "$PAQUET.zip" "$PAQUET"
 rm -rf "$PAQUET"
+if [ "$POSTE_NU" = oui ]; then
+    zip -r -q -X "$PAQUET_NU.zip" "$PAQUET_NU"
+    rm -rf "$PAQUET_NU"
+fi
 
 # Le contrôle porte sur la présence effective des pièces obligatoires, et non
 # sur les dernières lignes du listing : LICENSE et TIERS.md sont triés en tête
@@ -168,36 +282,85 @@ rm -rf "$PAQUET"
 # Depuis C3-T3d1, serveur/generer_autorite.py y figure aussi : la commande `certificat` du poste
 # nu (C3-T3d2) l'importe, et maj.py l'exige désormais parmi ses pièces indispensables.
 # Les trois scripts Windows y figurent aussi : l'archive est jugée sur ce qu'elle contient.
-for obligatoire in "$PAQUET/LICENSE" "$PAQUET/TIERS.md" \
-                   "$PAQUET/demarrer-serveur.bat" "$PAQUET/installer-demarrage.ps1" \
-                   "$PAQUET/desinstaller-demarrage.ps1" \
-                   "$PAQUET/formulaire/index.html" "$PAQUET/formulaire/index-v1.html" \
-                   "$PAQUET/formulaire/moteur/rendu.js" "$PAQUET/formulaire/schema.json" \
-                   "$PAQUET/formulaire/version.json" \
-                   "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
-                   "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py" \
-                   "$PAQUET/serveur/licence.py" "$PAQUET/serveur/installation.py" \
-                   "$PAQUET/serveur/generer_autorite.py"; do
-    if ! unzip -l "$PAQUET.zip" "$obligatoire" > /dev/null 2>&1; then
-        # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
-        # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet
-        # valide, et c'est celui que l'on emporterait au cabinet.
-        rm -f "$PAQUET.zip"
-        echo "ERREUR : $obligatoire manque dans l'archive." >&2
-        echo "Le paquet ne doit pas partir incomplet : ni sans licence, ni sans moteur de rendu ni schéma." >&2
-        echo "L'archive a été effacée." >&2
-        exit 1
-    fi
-done
+# Jouée sur chaque archive : le paquet poste nu est jugé sur les mêmes pièces que le standard.
+# Un échec efface LES DEUX archives : la moitié d'une paire a l'air d'un paquet valide.
+exiger_les_pieces() {
+    archive="$1"
+    racine="$2"
+    for obligatoire in "$racine/LICENSE" "$racine/TIERS.md" \
+                       "$racine/demarrer-serveur.bat" "$racine/installer-demarrage.ps1" \
+                       "$racine/desinstaller-demarrage.ps1" \
+                       "$racine/formulaire/index.html" "$racine/formulaire/index-v1.html" \
+                       "$racine/formulaire/moteur/rendu.js" "$racine/formulaire/schema.json" \
+                       "$racine/formulaire/version.json" \
+                       "$racine/serveur/signature_ed25519.py" "$racine/serveur/paquet_signe.py" \
+                       "$racine/serveur/maj.py" "$racine/serveur/certificat.py" \
+                       "$racine/serveur/licence.py" "$racine/serveur/installation.py" \
+                       "$racine/serveur/generer_autorite.py"; do
+        if ! unzip -l "$archive" "$obligatoire" > /dev/null 2>&1; then
+            # L'archive incomplète est effacée, comme pour le contrôle du schéma plus
+            # bas : un BilanPosturo-*.zip laissé sur le disque a l'air d'un paquet
+            # valide, et c'est celui que l'on emporterait au cabinet.
+            rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+            echo "ERREUR : $obligatoire manque dans l'archive." >&2
+            echo "Le paquet ne doit pas partir incomplet : ni sans licence, ni sans moteur de rendu ni schéma." >&2
+            echo "L'archive a été effacée." >&2
+            exit 1
+        fi
+    done
+}
+
+exiger_les_pieces "$PAQUET.zip" "$PAQUET"
 
 # Ce que contient l'archive est ce que le client a décrit, octet pour octet :
 # le contrôle relit l'archive elle-même, pas la copie qui l'a fabriquée.
 if ! unzip -p "$PAQUET.zip" "$PAQUET/formulaire/schema.json" | cmp -s - "clients/$CLIENT/schema.json"; then
-    rm -f "$PAQUET.zip"
+    rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
     echo "ERREUR : le formulaire/schema.json de l'archive n'est pas celui de clients/$CLIENT/schema.json." >&2
     echo "L'archive a été effacée : le paquet ne doit pas partir avec le schéma d'un autre." >&2
     exit 1
 fi
 
+# D-d3 : le paquet standard ne porte jamais fournitures/ ni preparer-poste.ps1. maj.py refuserait
+# l'archive entière (CHEMIN_PROTEGE) : un paquet de mise à jour qui les porterait ne s'appliquerait
+# plus nulle part. Jugé sur l'archive, comme le reste, et non sur la copie qui l'a fabriquée.
+if unzip -Z1 "$PAQUET.zip" | grep -q -e "/fournitures/" -e "/preparer-poste.ps1$"; then
+    rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+    echo "ERREUR : le paquet standard porte fournitures/ ou preparer-poste.ps1." >&2
+    echo "Seul le paquet poste nu les porte. Les archives ont été effacées." >&2
+    exit 1
+fi
+
+if [ "$POSTE_NU" = oui ]; then
+    exiger_les_pieces "$PAQUET_NU.zip" "$PAQUET_NU"
+    # Le script, puis chaque fourniture : exactement celles de l'assemblage, ni une de moins
+    # (le poste nu n'aurait pas de Python) ni une de plus (`certificat` refuse un fichier en
+    # trop parmi les roues).
+    if ! unzip -l "$PAQUET_NU.zip" "$PAQUET_NU/preparer-poste.ps1" > /dev/null 2>&1; then
+        rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+        echo "ERREUR : preparer-poste.ps1 manque dans l'archive poste nu. Les archives ont été effacées." >&2
+        exit 1
+    fi
+    attendu=$(cd "$ASSEMBLAGE" && find fournitures -type f | sort | sed "s|^|$PAQUET_NU/|")
+    livre=$(unzip -Z1 "$PAQUET_NU.zip" | grep "^$PAQUET_NU/fournitures/" | grep -v '/$' | sort)
+    if [ -z "$attendu" ] || [ "$attendu" != "$livre" ]; then
+        rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+        echo "ERREUR : le contenu de fournitures/ dans l'archive poste nu n'est pas celui de l'assemblage." >&2
+        echo "Les archives ont été effacées." >&2
+        exit 1
+    fi
+    # L'identité livrée est celle de l'atelier, octet pour octet.
+    if ! unzip -p "$PAQUET_NU.zip" "$PAQUET_NU/fournitures/identite-cabinet.json" \
+            | cmp -s - "$ATELIER/identite-cabinet.json"; then
+        rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+        echo "ERREUR : l'identité de l'archive poste nu n'est pas celle de l'atelier. Les archives ont été effacées." >&2
+        exit 1
+    fi
+fi
+
 echo "Archive créée : $PAQUET.zip (client : $CLIENT)"
 unzip -l "$PAQUET.zip"
+if [ "$POSTE_NU" = oui ]; then
+    echo "Archive poste nu créée : $PAQUET_NU.zip (client : $CLIENT)"
+    unzip -l "$PAQUET_NU.zip"
+fi
