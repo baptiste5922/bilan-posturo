@@ -997,18 +997,18 @@ class PlanDeProtection(unittest.TestCase):
                     if os.path.isfile(os.path.join(self.racine, n))]
         secrets_ = installation.fichiers_secrets(self.racine, self.config)
         ordinaires = [f for f in fichiers if f not in secrets_]
-        return installation.plan_de_protection(self.racine, ordinaires, secrets_, bilans)
+        return installation.plan_de_protection(self.racine, ordinaires, bilans)
 
     def test_fournitures_est_remis_a_zero_et_a_un_proprietaire_sur(self):
         # C3-T3d2 : `certificat` y lit les roues qu'il exécute en administrateur.
         dossier = os.path.join(self.racine, "fournitures")
-        plan = installation.plan_de_protection(self.racine, [], [], None, dossier)
+        plan = installation.plan_de_protection(self.racine, [], None, dossier)
         admins = installation._sid(serveur.SID_ADMINISTRATEURS)
         self.assertIn([dossier, "/reset", "/T", "/Q"], plan)
         self.assertIn([dossier, "/setowner", admins, "/T", "/Q"], plan)
         self.assertLess(plan.index([dossier, "/reset", "/T", "/Q"]),
                         plan.index([dossier, "/setowner", admins, "/T", "/Q"]))
-        sans = installation.plan_de_protection(self.racine, [], [], None)
+        sans = installation.plan_de_protection(self.racine, [], None)
         self.assertFalse([a for a in sans if a[0] == dossier])
 
     def test_la_racine_d_abord_jamais_en_recursif(self):
@@ -1042,40 +1042,21 @@ class PlanDeProtection(unittest.TestCase):
         for nom in ("Administrators", "Administrateurs", "SYSTEM", "Users", "Utilisateurs"):
             self.assertNotIn(nom, texte)
 
-    def test_les_secrets_sont_pour_sy_et_ba_seulement(self):
-        plan = self.plan()
-        secrets_ = {os.path.join(self.racine, n)
-                    for n in ("config.json", "cle.pem", "autorite-cle.pem")}
-        vus = set()
-        for arguments in plan:
-            if arguments[0] in secrets_ and "/grant:r" in arguments:
-                vus.add(arguments[0])
-                self.assertIn("/inheritance:r", arguments)
-                droits = [a for a in arguments if a.startswith("*S-")]
-                self.assertEqual(sorted(droits), sorted(["*S-1-5-18:F", "*S-1-5-32-544:F"]))
-        self.assertEqual(vus, secrets_)
-        # Le certificat public, lui, n'a rien de secret.
-        self.assertNotIn(os.path.join(self.racine, "certificat.pem"), vus)
-
-    def test_chaque_secret_est_remis_a_zero_avant_d_etre_reserve(self):
-        # Une entrée explicite du créateur survivrait à `/inheritance:r` seul.
-        plan = self.plan()
+    def test_le_plan_ne_nomme_aucun_secret(self):
+        # C3-T3e e3 : les secrets se réservent en une opération, hors d'`icacls`. Un `/reset` sur
+        # l'un d'eux rendrait à un fichier rempli les droits hérités de la racine.
+        plan = self.plan(os.path.join(self.racine, "bilans"))
+        nommes = {a[0] for a in plan}
         for secret in ("config.json", "cle.pem", "autorite-cle.pem"):
-            chemin = os.path.join(self.racine, secret)
-            indices = [i for i, a in enumerate(plan) if a[0] == chemin]
-            self.assertEqual(plan[indices[0]], [chemin, "/reset"], secret)
-            self.assertIn("/inheritance:r", plan[indices[-1]], secret)
+            self.assertNotIn(os.path.join(self.racine, secret), nommes, secret)
+        # Témoin : le certificat public, lui, y est.
+        self.assertIn(os.path.join(self.racine, "certificat.pem"), nommes)
 
-    def test_chaque_secret_change_de_proprietaire_avant_d_etre_reserve(self):
-        # Audit C3-T3b (moyen) : `--config` et `generer_autorite.py`, lancés sans élévation,
-        # les ont créés au nom du praticien ; la relecture exige un propriétaire sûr.
-        plan = self.plan()
-        for secret in ("config.json", "cle.pem", "autorite-cle.pem"):
-            chemin = os.path.join(self.racine, secret)
-            commandes = [a for a in plan if a[0] == chemin]
-            self.assertEqual([a[1] for a in commandes],
-                             ["/reset", "/setowner", "/inheritance:r"], secret)
-            self.assertEqual(commandes[1][2], "*S-1-5-32-544", secret)
+    def test_le_descripteur_des_secrets_est_pour_sy_et_ba_seulement(self):
+        protege, motif = serveur.sddl_est_protege(installation.SDDL_SECRET)
+        self.assertTrue(protege, motif)
+        # Propriétaire Administrateurs : la relecture exige un propriétaire sûr (audit C3-T3b).
+        self.assertTrue(installation.SDDL_SECRET.startswith("O:BA"), installation.SDDL_SECRET)
 
     def test_les_noms_des_secrets_viennent_du_serveur(self):
         # Une liste recopiée ici finirait par diverger : on change les noms du serveur,
@@ -1148,13 +1129,19 @@ class ProtegerRacine(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.racine, ignore_errors=True)
         ecrire_config(self.racine, port=8000, dossier_pdf="bilans")
         self.appels = []
+        # Les réservations et les appels à icacls, dans l'ordre où ils ont eu lieu.
+        self.ordre = []
         patch = unittest.mock.patch.object(installation, "est_windows", lambda: True)
         patch.start()
         self.addCleanup(patch.stop)
 
     def lancer_bon(self, arguments):
         self.appels.append(list(arguments))
+        self.ordre.append(("icacls", arguments[0]))
         return 0
+
+    def reserver_bon(self, chemin):
+        self.ordre.append(("reservation", chemin))
 
     @staticmethod
     def lire_sain(chemin, recursif):
@@ -1164,11 +1151,16 @@ class ProtegerRacine(unittest.TestCase):
         options.setdefault("lancer", self.lancer_bon)
         options.setdefault("lire", self.lire_sain)
         options.setdefault("proprietaire", lambda chemin: BA)
+        options.setdefault("reserver", self.reserver_bon)
         return installation.proteger_racine(self.racine, **options)
+
+    def secrets(self):
+        return [os.path.join(self.racine, n)
+                for n in ("config.json", "cle.pem", "autorite-cle.pem")]
 
     def test_accepte_quand_la_relecture_est_saine(self):
         nombre = self.proteger()
-        self.assertEqual(nombre, len(self.appels))
+        self.assertEqual(nombre, len(self.ordre))
         self.assertTrue(os.path.isdir(os.path.join(self.racine, "bilans")))
 
     def poser_fournitures(self):
@@ -1325,6 +1317,76 @@ class ProtegerRacine(unittest.TestCase):
                 self.assertIn("/inheritance:e", message)
                 self.assertNotIn("\n", message)
 
+    # --- les secrets, en une opération et avant tout (C3-T3e e3) ------------------------------
+
+    def test_les_secrets_sont_reserves_avant_le_premier_icacls(self):
+        self.proteger()
+        nombre = len(self.secrets())
+        self.assertEqual([genre for genre, _ in self.ordre[:nombre]], ["reservation"] * nombre)
+        self.assertEqual([chemin for _, chemin in self.ordre[:nombre]], self.secrets())
+        self.assertNotIn("reservation", [genre for genre, _ in self.ordre[nombre:]])
+        self.assertFalse(set(self.secrets()) & {a[0] for a in self.appels})
+
+    def test_un_secret_designe_autrement_n_est_pas_remis_a_zero(self):
+        # `./cle.pem` dans config.json : comparé comme du texte, `cle.pem` passait pour un fichier
+        # ordinaire et le `/reset` le rouvrait après sa réservation.
+        ecrire_config(self.racine, port=8000, dossier_pdf="bilans", cle_privee="./cle.pem")
+        self.proteger()
+        cle = os.path.join(self.racine, "cle.pem")
+        self.assertNotIn(cle, [a[0] for a in self.appels])
+        self.assertEqual(len([g for g, _ in self.ordre if g == "reservation"]), 3)
+
+    def test_une_reservation_qui_echoue_refuse_sans_lancer_icacls(self):
+        def reserver(chemin):
+            raise OSError("SetNamedSecurityInfoW a échoué (code 5)")
+        with self.assertRaises(installation.Refus) as ctx:
+            self.proteger(reserver=reserver)
+        message = str(ctx.exception)
+        self.assertIn("config.json", message)
+        self.assertIn("code 5", message)
+        self.assertNotIn(self.racine, message)
+        self.assertNotIn("\n", message)
+        self.assertIn("/inheritance:e", message)
+        self.assertEqual(self.appels, [])
+
+    def test_un_secret_range_dans_un_dossier_remis_a_zero_est_refuse_avant_tout_effet(self):
+        # Le `/reset /T` de serveur, formulaire ou fournitures le rouvrirait après sa réservation.
+        self.poser_fournitures()
+        for sous_dossier in ("serveur", "formulaire", "fournitures"):
+            with self.subTest(sous_dossier):
+                with open(os.path.join(self.racine, sous_dossier, "cle-rangee.pem"), "w") as f:
+                    f.write("x")
+                ecrire_config(self.racine, port=8000, dossier_pdf="bilans",
+                              cle_privee=sous_dossier + "/cle-rangee.pem")
+                with self.assertRaises(installation.Refus) as ctx:
+                    self.proteger()
+                self.assertIn("cle-rangee.pem", str(ctx.exception))
+                self.assertIn(sous_dossier, str(ctx.exception))
+                self.assertNotIn(self.racine, str(ctx.exception))
+                self.assertEqual(self.ordre, [])
+                os.remove(os.path.join(self.racine, sous_dossier, "cle-rangee.pem"))
+
+    def test_un_secret_atteint_par_un_lien_est_refuse_avant_tout_effet(self):
+        # La réservation suit un lien : un sous-dossier que les parcours ne visitent pas.
+        os.mkdir(os.path.join(self.racine, "cles"))
+        with open(os.path.join(self.racine, "cles", "cle.pem"), "w") as f:
+            f.write("x")
+        ecrire_config(self.racine, port=8000, dossier_pdf="bilans", cle_privee="cles/cle.pem")
+        reel = installation.liens_dans_le_chemin
+        faux = os.path.join(self.racine, "cles")
+
+        def liens(chemin):
+            if serveur.chemin_contient(serveur.forme_comparable(faux),
+                                       serveur.forme_comparable(chemin)):
+                return [faux]
+            return reel(chemin)
+        with unittest.mock.patch.object(installation, "liens_dans_le_chemin", liens):
+            with self.assertRaises(installation.Refus) as ctx:
+                self.proteger()
+        self.assertIn("lien", str(ctx.exception))
+        self.assertNotIn(self.racine, str(ctx.exception))
+        self.assertEqual(self.ordre, [])
+
     def test_jamais_de_commande_sur_mise_a_jour(self):
         self.proteger()
         for arguments in self.appels:
@@ -1445,6 +1507,21 @@ class DroitsDesSecretsSousWindows(unittest.TestCase):
             self.assertEqual(serveur.proprietaire_windows(chemin), installation.SID_UTILISATEURS)
         self.assertEqual(self.proteger_en_relisant_apres_chaque_operation(), [])
         self.assertEqual(self.secrets_ouverts(), [])
+
+    def test_la_creation_reservee_ne_suit_ni_un_fichier_ni_un_lien_deja_la(self):
+        # `CREATE_NEW` sans suivre les points de reprise : un lien posé au nom de la clé ne fait
+        # rien créer à sa cible, et un fichier présent n'est pas touché.
+        with self.assertRaises(OSError):
+            installation.creer_fichier_reserve(os.path.join(self.racine, "cle.pem"))
+        with open(os.path.join(self.racine, "cle.pem")) as f:
+            self.assertEqual(f.read(), "x")
+        cible = os.path.join(self.racine, "cible-du-lien.pem")
+        lien = os.path.join(self.racine, "lien.pem")
+        os.symlink(cible, lien)
+        with self.assertRaises(OSError) as ctx:
+            installation.creer_fichier_reserve(lien)
+        self.assertNotIn(self.racine, str(ctx.exception))
+        self.assertFalse(os.path.exists(cible))
 
 
 class CommandesAEffetRefuseesHorsCabinet(unittest.TestCase):
@@ -1706,7 +1783,7 @@ class CertificatDuPosteNu(unittest.TestCase):
         }
         self.poser_les_roues(self.roues)
         self.appels = []
-        self.icacls = []
+        self.creations = []
         patch = unittest.mock.patch.object(installation, "est_windows", lambda: True)
         patch.start()
         self.addCleanup(patch.stop)
@@ -1748,15 +1825,16 @@ class CertificatDuPosteNu(unittest.TestCase):
                 f.write("x")
         return 0, "Autorité créée : autorite.crt\n"
 
-    def lancer_icacls(self, arguments):
-        """Un icacls factice : il consigne l'appel et rend 0. Les droits ne se posent pas ici
-        (`CertificatSousWindows` les mesure sur un vrai Windows)."""
-        self.icacls.append(list(arguments))
-        return 0
+    def creer_cle(self, chemin):
+        """Une création factice : elle consigne l'appel et pose le fichier vide. Les droits ne se
+        posent pas ici (`CertificatSousWindows` les mesure sur un vrai Windows)."""
+        self.creations.append(chemin)
+        with open(chemin, "xb"):
+            pass
 
     def fabriquer(self, **options):
         options.setdefault("generateur", self.generateur)
-        options.setdefault("lancer", self.lancer_icacls)
+        options.setdefault("creer", self.creer_cle)
         options.setdefault("lire", lambda chemin, recursif: [(os.path.basename(chemin), SAIN)])
         options.setdefault("proprietaire", lambda chemin: BA)
         return installation.certificat(ADRESSE, self.racine, **options)
@@ -1837,7 +1915,7 @@ class CertificatDuPosteNu(unittest.TestCase):
                 self.fabriquer(**options)
         lecture.assert_not_called()
         self.assertEqual(self.appels, [])
-        self.assertEqual(self.icacls, [])
+        self.assertEqual(self.creations, [])
         self.assertEqual(self.les_roues_oubliees(), [])
         return str(ctx.exception)
 
@@ -1896,7 +1974,7 @@ class CertificatDuPosteNu(unittest.TestCase):
             chemin = os.path.join(racine, nom)
             vu[nom] = (os.path.exists(chemin),
                        os.path.getsize(chemin) if os.path.exists(chemin) else None,
-                       [a for a in self.icacls if a[0] == chemin])
+                       self.creations.count(chemin))
         self.cles_vues = vu
         return self.generateur(racine, dossier, adresse)
 
@@ -1904,14 +1982,11 @@ class CertificatDuPosteNu(unittest.TestCase):
         self.fabriquer(generateur=self.generateur_qui_regarde_les_cles)
         for nom in ("autorite-cle.pem", "cle.pem"):
             with self.subTest(nom):
-                existe, taille, appels = self.cles_vues[nom]
+                existe, taille, creations = self.cles_vues[nom]
                 self.assertTrue(existe)
                 self.assertEqual(taille, 0)
-                # Les trois appels du plan des secrets, dans l'ordre, SY et BA seuls.
-                self.assertEqual([a[1] for a in appels], ["/reset", "/setowner", "/inheritance:r"])
-                self.assertIn("/grant:r", appels[2])
-                self.assertEqual(sorted(a for a in appels[2][3:]),
-                                 sorted(["*S-1-5-18:F", "*S-1-5-32-544:F"]))
+                # Née par la création réservée, et par elle seule.
+                self.assertEqual(creations, 1)
 
     def cles_restantes(self):
         return [n for n in ("autorite-cle.pem", "cle.pem")
@@ -1971,11 +2046,19 @@ class CertificatDuPosteNu(unittest.TestCase):
         self.assertIn("n'a pas produit cle.pem", str(ctx.exception))
         self.assertEqual(self.cles_restantes(), [])
 
-    def test_les_droits_d_une_cle_non_poses_refusent_avant_toute_ecriture(self):
-        # Un icacls qui échoue : le générateur n'est pas lancé, aucune clé ne reste.
+    def test_une_cle_qui_ne_peut_pas_naitre_reservee_refuse_avant_toute_ecriture(self):
+        # La seconde création échoue : le générateur n'est pas lancé, et la première clé, déjà
+        # créée, ne reste pas.
+        def creer(chemin):
+            if self.creations:
+                raise OSError("CreateFileW a échoué (code 1307)")
+            self.creer_cle(chemin)
         with self.assertRaises(installation.Refus) as ctx:
-            self.fabriquer(lancer=lambda arguments: 5)
+            self.fabriquer(creer=creer)
+        self.assertEqual(len(self.creations), 1)
         self.assertIn("rien n'a été écrit", str(ctx.exception))
+        self.assertIn("code 1307", str(ctx.exception))
+        self.assertNotIn(self.racine, str(ctx.exception))
         self.assertEqual(self.appels, [])
         for nom in ("autorite-cle.pem", "cle.pem"):
             self.assertFalse(os.path.exists(os.path.join(self.racine, nom)), nom)
@@ -2001,7 +2084,7 @@ class CertificatDuPosteNu(unittest.TestCase):
         with open(os.path.join(self.racine, "autorite-cle.pem"), "w") as f:
             f.write("x")
         self.fabriquer(generateur=self.generateur_qui_regarde_les_cles)
-        self.assertEqual(self.cles_vues["autorite-cle.pem"][2], [])
+        self.assertEqual(self.cles_vues["autorite-cle.pem"][2], 0)
         self.assertEqual(self.cles_vues["autorite-cle.pem"][1], 1)       # intacte, non vide
         self.assertEqual(self.cles_vues["cle.pem"][1], 0)
 
@@ -2020,14 +2103,6 @@ class CertificatDuPosteNu(unittest.TestCase):
         with self.assertRaises(installation.Refus):
             self.fabriquer(generateur=regarde)
         self.assertFalse(vu["cle"])
-
-    def test_le_plan_des_cles_est_celui_de_la_protection_de_la_racine(self):
-        # Une seule source : la protection des clés neuves ne diverge pas de celle des clés.
-        systeme, admins = installation._sid(serveur.SID_SYSTEME), installation._sid(
-            serveur.SID_ADMINISTRATEURS)
-        chemin = os.path.join(self.racine, "cle.pem")
-        plan = installation.plan_de_protection(self.racine, [], [chemin], None)
-        self.assertEqual(plan[-3:], installation.plan_d_un_secret(chemin, systeme, admins))
 
     # --- les roues épinglées -------------------------------------------------------------
 
@@ -2375,7 +2450,7 @@ class CertificatDuPosteNu(unittest.TestCase):
                                         lambda racine, dossier, adresse: (0, "Autorité créée\n")), \
                 unittest.mock.patch.object(installation, "defauts_de_droits",
                                            lambda *a, **k: []), \
-                unittest.mock.patch.object(installation, "lancer_icacls", lambda arguments: 0), \
+                unittest.mock.patch.object(installation, "creer_fichier_reserve", self.creer_cle), \
                 contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
             code = installation.main(["certificat", "--adresse", ADRESSE], self.racine)
         self.assertEqual(code, 1, sortie.getvalue())           # le faux générateur n'écrit pas les clés
@@ -2602,6 +2677,30 @@ class GardesDuModule(unittest.TestCase):
             Info(_stat.S_IFDIR, installation.ATTRIBUT_POINT_DE_REPRISE)))
         self.assertFalse(installation._est_un_lien(Info(_stat.S_IFDIR, 0x10)))
         self.assertFalse(installation._est_un_lien(Info(_stat.S_IFREG)))
+
+    def test_chaque_appel_windows_des_droits_a_son_prototype(self):
+        # C3-T3e e3 : sans `argtypes` ni `restype`, ctypes tronque un pointeur ou un descripteur de
+        # fichier en entier de 32 bits. Dérivé de l'AST : les appels, puis leurs prototypes.
+        fonctions = {n.name: n for n in self.arbre.body if isinstance(n, ast.FunctionDef)}
+
+        def attribut(noeud):
+            if isinstance(noeud, ast.Attribute) and isinstance(noeud.value, ast.Name) \
+                    and noeud.value.id in ("avance", "noyau"):
+                return noeud.attr
+            return None
+        appeles = set()
+        for nom in ("_descripteur_des_secrets", "creer_fichier_reserve", "reserver_fichier"):
+            appeles |= {attribut(n.func) for n in ast.walk(fonctions[nom])
+                        if isinstance(n, ast.Call)} - {None}
+        poses = {"argtypes": set(), "restype": set()}
+        for noeud in ast.walk(fonctions["_api_des_droits"]):
+            if isinstance(noeud, ast.Assign):
+                for cible in noeud.targets:
+                    if isinstance(cible, ast.Attribute) and cible.attr in poses:
+                        poses[cible.attr].add(attribut(cible.value))
+        self.assertGreaterEqual(len(appeles), 7)
+        self.assertEqual(sorted(appeles - poses["argtypes"]), [])
+        self.assertEqual(sorted(appeles - poses["restype"]), [])
 
     def test_le_serveur_n_importe_jamais_l_installateur(self):
         for nom in ("serveur.py", "maj.py", "certificat.py", "licence.py"):
