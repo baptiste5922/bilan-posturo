@@ -1009,6 +1009,22 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   moment** ouvrable par un autre compte que SY et BA — par exemple le créer dans un
 >   sous-dossier fermé par `icacls` **avant** toute création de fichier, puis l'y laisser ou
 >   le déplacer. Ne bloque pas la fusion après le jour J ; à reprendre avant l'envoi au prospect.
+> - **C3-T3d3 — Identité importée et paquet poste nu : livrée sur la branche
+>   `c3-t3d3-identite` (21 décembre 2026), NON fusionnée, EMPILÉE sur d2** (`c3-t3d2-adresse-certificat`) :
+>   **d2 se fusionne avant d3**, et toutes deux après la mise à niveau du pilote. `preparer-poste.ps1`
+>   étapes 4 et 10 ; `serveur.py --config --identite <fichier>` (+68 lignes, refus avant toute saisie,
+>   aucune valeur dans un message) ; `faire-paquet.sh <client> --poste-nu --atelier <dossier>` (paquet
+>   standard inchangé à l'octet, jugé sans `fournitures/` ni `preparer-poste.ps1`) ;
+>   `fournitures.py assembler` et `identite` ; `maj.py` refuse déjà les deux chemins (CHEMIN_PROTEGE).
+>   Mises en échec : `docs/audits/C3-T3d3-mises-en-echec.md` ; fiche : `docs/essais/C3-T3d-windows.md` §7
+>   (8.d3.7 : VM neuve, de l'extraction à `/sante`, chronométrée, **à jouer par Baptiste**). **La CI ne
+>   prouve pas** la saisie réelle par `getpass` sous Windows ni la copie du logo par l'étape 4 : seuls
+>   les chemins de saut et de refus sont joués, la fiche couvre le reste. **Reste, hors périmètre de d3 :**
+>   (1) `TIERS.md` ne cite pas la licence du Python embarqué que le paquet poste nu redistribue ;
+>   (2) la fenêtre des clés neuves de d2 (réaudit, faible) ; (3) la suppression du dossier
+>   `Pour la tablette` et de l'autorité du magasin n'a toujours aucun script (la fiche §7.8 le fait à la
+>   main) : à traiter avec C3-T3e ; (4) un test de bout en bout du paquet poste nu avec les VRAIES
+>   épingles exige le réseau et reste manuel (fiche §7.1).
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
 >   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :

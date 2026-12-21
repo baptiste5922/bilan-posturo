@@ -270,15 +270,19 @@ dépôt, copié (seule sa forme `images/cabinet/<nom>` compte) :
 
 ```sh
 mkdir -p ~/essai-atelier/images/cabinet
-cp formulaire/images/empreintes_pieds.png ~/essai-atelier/images/cabinet/logo-essai.png
+cp formulaire/images/favicon.jpeg ~/essai-atelier/images/cabinet/logo-essai.jpeg
 cat > ~/essai-atelier/identite-cabinet.json <<'FIN'
 {"nom": "Cabinet d'essai", "praticien": "Praticienne Fictive",
  "adresse": "1 rue de l'Essai, Ville-Fictive", "courriel": "contact-cabinet-test",
- "telephone": "tel-fictif", "logo": "images/cabinet/logo-essai.png",
+ "telephone": "tel-fictif", "logo": "images/cabinet/logo-essai.jpeg",
  "convention_nommage": "Bilan_{date}_{patient}"}
 FIN
-sh outils/faire-paquet.sh cabinet-01 --poste-nu --atelier ~/essai-atelier
+PATH=/usr/bin:$PATH sh outils/faire-paquet.sh cabinet-01 --poste-nu --atelier ~/essai-atelier
 ```
+
+(`PATH=/usr/bin:$PATH` : le Python d'Apple valide les certificats TLS du système, ce que ne fait pas
+toujours celui de python.org. Le logo doit peser moins de 512 Kio : `empreintes_pieds.png` est refusé, c'est
+le contrôle qui joue.)
 
 Attendu : **deux** archives dans le dépôt, `BilanPosturo-AAAA-MM-JJ.zip` (le paquet standard, **sans**
 `fournitures/`) et `BilanPosturo-poste-nu-AAAA-MM-JJ.zip`. Le Python et les roues se téléchargent une
@@ -293,7 +297,7 @@ Certificates.command », ou `/usr/bin/python3`. Les deux archives sont ignorées
 **administrateur** : `Get-ChildItem C:\BilanPosturo -Recurse | Unblock-File` (l'automatisation de ce
 geste est C3-T3e). Vérifier le contenu : `dir C:\BilanPosturo` doit montrer `preparer-poste.ps1`,
 `serveur`, `formulaire`, **`fournitures`**, `installer-demarrage.ps1` ; `dir C:\BilanPosturo\fournitures`
-et `\roues` : l'archive Python, `epingles.json`, `identite-cabinet.json`, `cabinet\logo-essai.png`
+et `\roues` : l'archive Python, `epingles.json`, `identite-cabinet.json`, `cabinet\logo-essai.jpeg`
 et exactement trois roues `.whl`. Prendre l'instantané. **Démarrer le chronomètre ici.**
 
 **7.3 `preparer-poste.ps1`.** Console **Windows PowerShell 5.1** ouverte en administrateur depuis le
@@ -316,7 +320,7 @@ suivante, avec le chemin exact du Python. Noter la durée de l'étape 1 et le to
 Contrôles, console administrateur :
 
 - `icacls C:\BilanPosturo\config.json` : SYSTEM et Administrateurs seulement ;
-- `dir C:\BilanPosturo\formulaire\images\cabinet` : `logo-essai.png` ;
+- `dir C:\BilanPosturo\formulaire\images\cabinet` : `logo-essai.jpeg` ;
 - le dossier `Pour la tablette` du Bureau public : deux fichiers, `autorite.crt` et `Installer sur la
   tablette.txt` ;
 - aucun mot de passe nulle part : `Get-Content C:\BilanPosturo\config.json` ne montre qu'un
