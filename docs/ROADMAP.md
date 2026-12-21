@@ -1012,7 +1012,7 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 > - **C3-T3d3 — Identité importée et paquet poste nu : livrée sur la branche
 >   `c3-t3d3-identite` (21 décembre 2026), NON fusionnée, EMPILÉE sur d2** (`c3-t3d2-adresse-certificat`) :
 >   **d2 se fusionne avant d3**, et toutes deux après la mise à niveau du pilote. `preparer-poste.ps1`
->   étapes 4 et 10 ; `serveur.py --config --identite <fichier>` (+68 lignes, refus avant toute saisie,
+>   étapes 4 et 10 ; `serveur.py --config --identite <fichier>` (+77 lignes pour un plafond de 70, écart consigné au contrat §6 note 6 ; refus avant toute saisie,
 >   aucune valeur dans un message) ; `faire-paquet.sh <client> --poste-nu --atelier <dossier>` (paquet
 >   standard inchangé à l'octet, jugé sans `fournitures/` ni `preparer-poste.ps1`) ;
 >   `fournitures.py assembler` et `identite` ; `maj.py` refuse déjà les deux chemins (CHEMIN_PROTEGE).
@@ -1030,8 +1030,12 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   faible) ; (3) **le retrait de l'autorité du magasin et du dossier `Pour la tablette` n'a toujours
 >   aucun script** (la fiche §7.8 le fait à la main) : à faire par un script avec C3-T3e ; (4) un test de
 >   bout en bout du paquet poste nu avec les VRAIES épingles exige le réseau et reste manuel (fiche
->   §7.1) ; (5) **limite W4** : sous Windows, la garde du code de sortie de l'import n'est prouvée que
->   par les cas de mot de passe vide (un refus d'identité se voit aussi par `config.json` absent) ;
+>   §7.1) ; (5) **limite W4, précisée par la revue** : la garde du code de sortie de l'import a **deux preuves
+>   qui rougissent seules** : `test_un_mot_de_passe_vide_n_est_pas_un_mot_de_passe` (Windows ; un
+>   `config.json` préexistant empêche la relecture `Test-Path` d'intervenir) et la garde statique
+>   mutée (`test_chaque_regle_de_l_identite_rougit_pour_sa_raison`). Seule la garde de relecture (« config.json
+>   n'a pas été écrit », pour un import qui rendrait 0 sans écrire) n'a que sa garde statique : faire mentir
+>   le vrai Python n'est pas possible en CI ;
 >   (6) le paquet **standard** garde un nom sans client (`BilanPosturo-AAAA-MM-JJ.zip`) : sans identité,
 >   il n'expose rien, mais deux clients fabriqués le même jour se remplacent ; (7) `saisir_cabinet`
 >   (la saisie au clavier) laisse passer un caractère non encodable : `config.json` est désormais

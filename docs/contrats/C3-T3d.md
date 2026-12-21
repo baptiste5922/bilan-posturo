@@ -504,7 +504,8 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
     passe (deux `getpass`) sont demandés comme aujourd'hui ; l'avertissement de logo
     (l. 1001-1006) reste. Le récapitulatif affiche « Identité du cabinet importée
     (7 champs) » et **aucune valeur d'identité**. Sans `--identite`, comportement
-    inchangé à l'octet près. *Bon si* : `git diff --numstat` ≤ 70 ajouts ; tests purs
+    inchangé : mêmes clés, mêmes valeurs, mêmes phrases ; seuls les sauts de ligne de `config.json`
+    sont toujours LF (écriture binaire, voulue : voir la note 6, sous Windows le mode texte donnait CRLF). *Bon si* : `git diff --numstat` ≤ 70 ajouts ; tests purs
     avec `input`/`getpass` simulés, sous `-O` aussi.
 
 20. **Étape 4 de `preparer-poste.ps1`.** Si `config.json` existe avec un `mot_de_passe`
@@ -547,7 +548,7 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
 > 1. **Étape 19 : le refus précède toute saisie.** `definir_mot_de_passe(fichier)` juge l'identité
 >    AVANT de demander l'identifiant, donc avant toute saisie : un fichier refusé ne fait rien taper et
 >    n'écrit rien. Le message dit les clés (tronquées à 40 caractères, cinq au plus, échappées par
->    `ascii`), jamais une valeur. `serveur.py` : +68 lignes (plafond 70), `--identite` seulement.
+>    `ascii`), jamais une valeur. `serveur.py` : **+77 lignes pour un plafond de 70** (écart justifié, voir la note 6), `--identite` seulement.
 > 2. **Étape 21 : `fournitures.py` gagne DEUX commandes, pas une.** `identite` (contrat) et
 >    `assembler`, que le contrat n'avait pas prévue : `rapatrier` vers un cache y laisse les versions
 >    d'avant, et `installation.py certificat` **refuse tout fichier en trop** parmi les roues. Copier
@@ -585,7 +586,9 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
 >      ordinaires : `config.json`, réservé à SYSTEM et aux administrateurs par l'étape 5, perdrait sa
 >      réservation à la première relance de `--config` sur un cabinet installé. L'écriture reste donc
 >      sur place (les droits et l'inode sont conservés), et le seul reliquat est une panne d'entrée-sortie
->      pendant l'écriture (disque plein), comme avant d3. Éprouvé : `test_un_config_json_reserve_le_reste…`
+>      pendant l'écriture (disque plein), comme avant d3. **Conséquence connue (revue de d3) :** l'écriture est binaire (octets UTF-8 encodés avant l'ouverture) : sous Windows,
+>      `config.json` sort en LF et non plus en CRLF, avec ou sans `--identite`. Aucun lecteur ne s'en soucie (JSON), et le mode texte
+>      rouvrirait l'écart d'encodage que ce correctif ferme. Éprouvé : `test_un_config_json_reserve_le_reste…`
 >      (Windows, CI) rejoue la vraie fonction sur un `config.json` réservé.
 >    - **Plafond des 70 lignes de `serveur.py` : 77 ajouts** (`git diff --numstat` contre d2), soit 7 de
 >      plus, tous ceux du correctif ci-dessus et du `RecursionError` ci-dessous ; le contrat dit de

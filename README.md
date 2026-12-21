@@ -350,15 +350,21 @@ bilan-posturo/
 ├── docs/                   practitioner guides, French and English
 ├── outils/
 │   ├── faire-paquet.sh     builds the archive to install at the practice:
-│   │                       `sh outils/faire-paquet.sh cabinet-01` (client is required)
+│   │                       `sh outils/faire-paquet.sh cabinet-01` (client is required);
+│   │                       `--poste-nu --atelier <workshop folder>` also builds the "bare PC"
+│   │                       package for a Windows PC with no Python (it carries `preparer-poste.ps1`,
+│   │                       the pinned embedded Python and the client's identity, C3-T3d)
 │   ├── partager-paquet.sh  serves that archive over the local network
 │   ├── signer-paquet.py    publisher tool: key, signature, check of a package
 │   │                       (`docs/cle-publication.md`, French)
 │   ├── composer-schema.js  workshop tool: composes and checks a client schema
+│   ├── installateur/       `epingles.json` (the pinned embedded Python and wheels) and `fournitures.py`
+│   │                       (downloads, verifies and assembles them for the "bare PC" package)
 │   └── atelier/            workshop tool: builds a whole client (schema, identity, logo,
 │                           preview) in a folder outside any Git repository
 ├── tests/                  Python for the server, Node for the delivery queue
 ├── demarrer-serveur.bat    manual Windows launcher, useful to see errors
+├── preparer-poste.ps1     "bare PC" setup (only in that package): Python, identity, certificate, store
 ├── installer-demarrage.ps1 registers the two scheduled tasks and the firewall rule
 ├── desinstaller-demarrage.ps1
 └── config.json             not committed; created at the root at setup

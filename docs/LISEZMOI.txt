@@ -111,13 +111,16 @@ POSTE NU — un PC Windows sans Python (paquet « poste nu »)
 -----------------------------------------------------------
 
 Le paquet « poste nu » (BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ.zip, fabriqué
-par l'éditeur pour ce cabinet) remplace les étapes 3 à 7 ci-dessus :
+par l'éditeur pour ce cabinet) remplace les étapes 3 à 6 ci-dessus :
 il porte son propre Python, et l'identité du cabinet déjà préparée.
+L'étape 7 reste à faire pour la TABLETTE : l'autorité s'y installe
+toujours à la main (voir l'étape 7 ci-dessus).
 Il ne se met jamais à jour tout seul : il ne sert qu'à installer.
 
-1. Extraire le paquet, renommer le dossier en BilanPosturo et le
-   placer à la racine d'un disque : C:\BilanPosturo (étape 1
-   ci-dessus).
+1. Extraire le paquet (« Extraire tout » crée DEUX dossiers imbriqués
+   du même nom : renommer en BilanPosturo le dossier INTÉRIEUR, celui
+   qui contient preparer-poste.ps1) et le placer à la racine d'un
+   disque : C:\BilanPosturo (étape 1 ci-dessus).
 
 2. Ouvrir une console WINDOWS POWERSHELL (pas PowerShell 7) EN
    ADMINISTRATEUR (menu Démarrer, taper PowerShell, puis
@@ -139,6 +142,10 @@ Il ne se met jamais à jour tout seul : il ne sert qu'à installer.
    chemin exact du Python qu'il a posé :
 
        .\installer-demarrage.ps1 -Python "C:\Program Files\BilanPosturo\python-3.14.11\pythonw.exe"
+
+   (Exemple : le numéro de version peut différer, il vient de
+   fournitures\epingles.json. Recopier la commande affichée par le
+   script, pas celle-ci.)
 
    Puis reprendre à l'étape 9 pour le reste (démarrage automatique,
    pare-feu, adresse à utiliser sur la tablette).

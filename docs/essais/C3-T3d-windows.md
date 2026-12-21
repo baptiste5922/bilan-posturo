@@ -172,8 +172,9 @@ ls /tmp/essai-poste/fournitures /tmp/essai-poste/fournitures/roues    # epingles
 ```
 
 (`rapatrier`, au §0, a déjà téléchargé et vérifié les trois roues dans `.../fournitures/roues`.)
-Copier le tout sur la VM, en `C:\BilanPosturo-essai`, comme au §0. **L'étape 4 (l'identité et le mot de
-passe) n'existe pas avant d3** : `config.json` se crée à la main, une fois, en 6.1.
+Copier le tout sur la VM, en `C:\BilanPosturo-essai`, comme au §0. **Le §6 pose `config.json` à la main**, une fois, en 6.1 :
+l'étape 4 (l'identité et le mot de passe, depuis d3) le respecte et se saute (« Identifiants deja poses »).
+C'est le §7 qui joue l'étape 4 pour de bon.
 
 **6.1 Exécution.**
 
@@ -190,7 +191,8 @@ passe) n'existe pas avant d3** : `config.json` se crée à la main, une fois, en
 ```
 
 Attendu : l'adresse, l'adresse MAC et la passerelle s'affichent ; la confirmation de la réservation dans
-la box est demandée (répondre `oui`) ; les étapes 5 à 9 passent ; le dossier `Pour la tablette` du
+la box est demandée (répondre `oui`) ; **« Etape 4 : identite du cabinet et identifiants. » puis « Identifiants
+deja poses, config.json conserve… »**, sans aucune saisie ; les étapes 5 à 9 passent ; le dossier `Pour la tablette` du
 bureau public contient **deux** fichiers seulement, `autorite.crt` et `Installer sur la tablette.txt`.
 Aucun dossier `.roues-*` ne reste à la racine. **Relancer (c)** : « Certificat existant conserve », et
 les dates de `autorite.crt` et `certificat.pem` ne changent pas.
@@ -255,12 +257,14 @@ nouvelle. L'état est alors celui d'avant d2 (autorité sans contrainte), à doc
 **Écrite le 21 décembre 2026, à jouer par Baptiste.** Ne conditionne pas la fusion de d3 (la CI joue
 le bout en bout, sauf la saisie du mot de passe : `getpass` lit la console) ; **conditionne l'envoi
 d'un paquet au prospect**. Objectif : **moins de 20 minutes** du paquet extrait à `/sante` accepté.
+Les chemins citent `python-3.14.11`, l'épingle de `outils/installateur/epingles.json` à la date d'écriture ;
+s'ils diffèrent, c'est le récapitulatif de l'étape 10 (ou ce fichier) qui fait foi.
 Cette partie remplace les §0, §2 et §6.0 : c'est le **vrai** paquet, fabriqué par le vrai script,
 qui est joué, plus un dossier assemblé à la main.
 
 **Conditions de la VM.** Windows 11 Pro **neuve**, sans aucun Python (§1), réseau en accès par pont,
 catégorie « Privé » (`Get-NetConnectionProfile`). Un **instantané « avant 7.3 »** de la VM est pris
-avant de lancer le script : il sert au 7.7. Le disque de la VM n'est pas chiffré par BitLocker :
+avant de lancer le script : il sert au 7.8. Le disque de la VM n'est pas chiffré par BitLocker :
 l'installateur le refusera sans `-DerogationChiffrement`, qu'on passe donc **en connaissance de
 cause** (essai, jamais au cabinet).
 
@@ -293,8 +297,9 @@ Certificates.command », ou `/usr/bin/python3`. Les deux archives sont ignorées
 (`BilanPosturo-*.zip`) ; **les effacer après l'essai**.
 
 **7.2 Poser le paquet sur la VM.** Copier **seulement** `BilanPosturo-poste-nu-cabinet-01-….zip`. L'extraire
-(« Extraire tout »), renommer le dossier extrait `BilanPosturo` et le placer à la racine d'un disque :
-`C:\BilanPosturo`. Si Windows marque les fichiers « provenant d'Internet », console PowerShell
+(« Extraire tout » crée DEUX dossiers imbriqués du même nom, celui de l'archive : renommer le dossier
+**intérieur**, celui qui contient `preparer-poste.ps1`, en `BilanPosturo`) et le placer à la racine d'un
+disque : `C:\BilanPosturo`. Si Windows marque les fichiers « provenant d'Internet », console PowerShell
 **administrateur** : `Get-ChildItem C:\BilanPosturo -Recurse | Unblock-File` (l'automatisation de ce
 geste est C3-T3e). Vérifier le contenu : `dir C:\BilanPosturo` doit montrer `preparer-poste.ps1`,
 `serveur`, `formulaire`, **`fournitures`**, `installer-demarrage.ps1` ; `dir C:\BilanPosturo\fournitures`
@@ -363,20 +368,9 @@ Attendu : `Python embarque deja en place, reutilise tel quel` ; à l'étape 4, *
 config.json conserve`** et **aucune** saisie demandée ; `Certificat existant conserve` ; même
 `LastWriteTime` pour `config.json`. Le serveur continue de répondre (`https://localhost:8000/etat`).
 
-**7.7 Le refus d'une identité absente (depuis l'instantané « avant 7.3 »).** Restaurer l'instantané,
-puis :
-
-```powershell
-cd C:\BilanPosturo
-Rename-Item fournitures\identite-cabinet.json identite-cabinet.json.sauve
-.\preparer-poste.ps1 -ReservationFaite -Adresse <l'adresse de la VM>
-```
-
-Attendu : refus à l'étape 4, « fournitures\identite-cabinet.json est absent », **avant** toute
-saisie ; **aucun** `config.json` à la racine, aucune clé ni autorité (`dir C:\BilanPosturo`), aucune
-étape 5 dans la sortie. Remettre le fichier (`Rename-Item ... identite-cabinet.json`) avant de rejouer.
-
-**7.8 Retour à l'état neuf complet (après le 7.4).** Console administrateur, **dans cet ordre** (la
+**7.7 Retour à l'état neuf complet (après le 7.4, AVANT toute restauration d'instantané).** C'est le retour
+arrière manuel que l'on éprouve : il se joue donc sur l'état réel laissé par le 7.4, et la restauration
+de l'instantané (7.8) ne vient qu'après. Console administrateur, **dans cet ordre** (la
 suppression de `C:\BilanPosturo` vient en dernier : la tâche exécute le serveur qui y vit, et l'empreinte
 de l'autorité se lit dans `autorite.crt`) :
 
@@ -401,6 +395,21 @@ cabinet. Si `Remove-Item` refuse un fichier du dossier protégé (propriétaire 
 réservés), relancer la console **en administrateur** et, au besoin, `takeown /F C:\BilanPosturo /R /D O` puis
 `icacls C:\BilanPosturo /grant *S-1-5-32-544:(OI)(CI)F /T`. Sur le Mac : effacer `BilanPosturo-*.zip` et
 `~/essai-atelier`. Sur la tablette, s'il y a eu un essai de §6.3 : retirer l'autorité installée.
+
+**7.8 Le refus d'une identité absente (dernière étape, depuis l'instantané « avant 7.3 »).** Une fois le
+retour du 7.7 constaté, restaurer l'instantané (il rend le paquet extrait, avant tout `config.json`),
+puis :
+
+```powershell
+cd C:\BilanPosturo
+Rename-Item fournitures\identite-cabinet.json identite-cabinet.json.sauve
+.\preparer-poste.ps1 -ReservationFaite -Adresse <l'adresse de la VM>
+```
+
+Attendu : refus à l'étape 4, « fournitures\identite-cabinet.json est absent », **avant** toute
+saisie ; **aucun** `config.json` à la racine, aucune clé ni autorité (`dir C:\BilanPosturo`), aucune
+étape 5 dans la sortie. C'est la dernière étape de la fiche : rien n'est rejoué ensuite (sinon, remettre le fichier par
+`Rename-Item identite-cabinet.json.sauve identite-cabinet.json`).
 
 À consigner : durée de l'étape 1, durée totale du 7.2 au 7.4 (objectif < 20 min), versions de
 Windows, de Chrome et d'Edge, écarts. Aucun nom de patient, aucun nom de praticien réel.
