@@ -111,48 +111,59 @@ POSTE NU — un PC Windows sans Python (paquet « poste nu »)
 -----------------------------------------------------------
 
 Le paquet « poste nu » (BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ.zip, fabriqué
-par l'éditeur pour ce cabinet) remplace les étapes 3 à 6 ci-dessus :
-il porte son propre Python, et l'identité du cabinet déjà préparée.
-L'étape 7 reste à faire pour la TABLETTE : l'autorité s'y installe
-toujours à la main (voir l'étape 7 ci-dessus).
+par l'éditeur pour ce cabinet) remplace les étapes 1 à 6, 8 et 9
+ci-dessus : il porte son propre Python, et l'identité du cabinet
+déjà préparée. L'étape 7 reste à faire pour la TABLETTE : l'autorité
+s'y installe toujours à la main (voir plus haut).
 Il ne se met jamais à jour tout seul : il ne sert qu'à installer.
 
-1. Extraire le paquet (« Extraire tout » crée DEUX dossiers imbriqués
-   du même nom : renommer en BilanPosturo le dossier INTÉRIEUR, celui
-   qui contient preparer-poste.ps1) et le placer à la racine d'un
-   disque : C:\BilanPosturo (étape 1 ci-dessus).
+Avant de commencer : le disque du PC doit être protégé (BitLocker ou
+« chiffrement de l'appareil » de Windows), et la box doit permettre de
+réserver l'adresse du PC.
 
-2. Ouvrir une console WINDOWS POWERSHELL (pas PowerShell 7) EN
-   ADMINISTRATEUR (menu Démarrer, taper PowerShell, puis
-   « Exécuter en tant qu'administrateur »), et lancer :
+1. Ouvrir le menu du fichier .zip (bouton droit) et choisir
+   « Extraire tout… ». Dans la case du dossier de destination, effacer ce qui est proposé, taper
+   C:\ puis « Extraire ». Le dossier doit se trouver à la racine
+   du disque (C:\BilanPosturo-poste-nu-…), nulle part ailleurs : ni
+   Bureau, ni Documents, ni Téléchargements. Ne plus le déplacer ni
+   le renommer après l'installation.
 
-       cd C:\BilanPosturo
+2. Ouvrir ce dossier et double-cliquer sur « Installer » (type
+   « Script de commande Windows »). Si Windows demande confirmation
+   avant d'ouvrir un fichier venu d'Internet, confirmer. S'il refuse
+   de l'ouvrir, ne rien désactiver : appeler le support.
+
+3. Répondre « Oui » à l'autorisation d'administrateur.
+
+4. Une seconde fenêtre s'ouvre. Elle demande seulement :
+   - un numéro, si le PC est relié au réseau de deux façons (Wi-Fi
+     et câble) : celui du réseau du cabinet ;
+   - « oui », une fois l'adresse affichée RÉSERVÉE dans la box ;
+   - l'identifiant, puis le mot de passe deux fois : c'est le
+     praticien qui les tape. Rien ne s'affiche en tapant le mot de
+     passe.
+
+5. À la fin, la fenêtre affiche l'adresse à ouvrir sur la tablette
+   (https://…). Installer d'abord l'autorité sur la tablette : le
+   fichier est dans le dossier « Pour la tablette », sur le Bureau.
+
+Si l'installation s'arrête (erreur, fenêtre fermée, PC éteint),
+relire le message, puis double-cliquer de nouveau sur « Installer » :
+elle reprend. Ce qui est acquis n'est pas redemandé. Le fichier
+installation.log, dans le même dossier, peut être envoyé au support :
+il ne contient ni adresse, ni nom, ni mot de passe.
+
+En secours, si le double-clic ne fonctionne pas, les mêmes scripts se
+lancent à la main, dans une console WINDOWS POWERSHELL (pas
+PowerShell 7) ouverte EN ADMINISTRATEUR :
+
+       cd C:\<dossier du paquet>
+       Get-ChildItem -Recurse | Unblock-File
        .\preparer-poste.ps1
+       .\installer-demarrage.ps1 -Python "<chemin affiché à la fin>"
 
-3. Le script pose le Python du paquet, affiche l'adresse du PC et
-   demande de confirmer que cette adresse est RÉSERVÉE dans la box
-   (répondre « oui » seulement quand c'est fait), puis demande
-   l'identifiant et le mot de passe : c'est le praticien qui les
-   tape, eux seuls ne sont dans aucun fichier du paquet. Il fabrique
-   ensuite le certificat et pose l'autorité du cabinet dans le
-   magasin de ce PC. Le dossier « Pour la tablette », sur le Bureau
-   public, contient le fichier à installer sur la tablette.
-
-4. À la fin, le script écrit la commande à lancer ensuite, avec le
-   chemin exact du Python qu'il a posé :
-
-       .\installer-demarrage.ps1 -Python "C:\Program Files\BilanPosturo\python-3.14.11\pythonw.exe"
-
-   (Exemple : le numéro de version peut différer, il vient de
-   fournitures\epingles.json. Recopier la commande affichée par le
-   script, pas celle-ci.)
-
-   Puis reprendre à l'étape 9 pour le reste (démarrage automatique,
-   pare-feu, adresse à utiliser sur la tablette).
-
-Le script peut être relancé : un Python déjà posé est réutilisé, un
-config.json qui porte déjà un mot de passe est conservé, un certificat
-existant est conservé.
+La seconde commande est écrite, avec le chemin exact du Python, à la
+fin de la première.
 
 
 CHAQUE MATIN

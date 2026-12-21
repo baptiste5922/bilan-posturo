@@ -1,0 +1,207 @@
+# C3-T3e — fiche d'essai sur Windows (le geste unique)
+
+**Statut :** partie e1 écrite le 22 décembre 2026, **à jouer par Baptiste** (critère 8.e1.9). La
+partie e2 (désinstallation) s'ajoutera avec e2.
+
+Elle **ne conditionne pas la fusion** d'e1 (la CI joue l'enchaînement, les refus, la reprise et le
+journal) ; elle conditionne, avec 8.11 de C3-T3b et 8.d3.7, **l'envoi d'un paquet au prospect**.
+Seule une machine virtuelle prouve ce qui suit : le double-clic, l'invite d'autorisation,
+SmartScreen et Smart App Control, la saisie au clavier, Ctrl+C, une fenêtre fermée, la durée.
+
+**Ne jamais jouer cette fiche sur le PC du cabinet pilote**, ni avec l'identité d'un vrai cabinet.
+
+## 0. La machine virtuelle
+
+- Windows 11 (Pro de préférence) **neuve**, installée pour cet essai, **sans aucun Python**, réseau
+  en accès par pont (« Bridged »), sur le même réseau que la tablette.
+- Le disque **protégé par BitLocker** : c'est le cas d'un PC de prospect, et le double-clic ne
+  propose aucune dérogation. Il faut une puce TPM virtuelle (la plupart des logiciels de
+  virtualisation la proposent). Paramètres, Confidentialité et sécurité, « Chiffrement de
+  l'appareil » (ou Panneau de configuration, « Chiffrement de lecteur BitLocker », « Activer
+  BitLocker » sur C:). Noter la clé de récupération. Vérifier dans une console administrateur :
+  `manage-bde -status C:` doit dire que la protection est **activée** (attendre la fin du
+  chiffrement).
+- Réseau de catégorie « Privé » : `Get-NetConnectionProfile`, et au besoin
+  `Set-NetConnectionProfile -NetworkCategory Private`.
+- État de Smart App Control, à **relever** avant tout : Sécurité Windows, « Contrôle des applications
+  et du navigateur », « Paramètres du Contrôle intelligent des applications » (Activé, Évaluation ou
+  Désactivé), et dans une console administrateur
+  `(Get-MpComputerStatus).SmartAppControlState`.
+- Prendre un instantané **« neuf »**.
+
+Vérifier qu'il n'y a pas de Python : console PowerShell ordinaire, `where.exe python` ne rend rien,
+ou seulement `...\WindowsApps\python.exe` (l'alias du Store).
+
+## 1. Fabriquer le paquet (sur le Mac)
+
+Un atelier **fictif, hors du dépôt** :
+
+```sh
+mkdir -p ~/essai-atelier/images/cabinet ~/essai-partage
+cp formulaire/images/favicon.jpeg ~/essai-atelier/images/cabinet/logo-essai.jpeg
+cat > ~/essai-atelier/identite-cabinet.json <<'FIN'
+{"nom": "Cabinet d'essai", "praticien": "Praticienne Fictive",
+ "adresse": "1 rue de l'Essai, Ville-Fictive", "courriel": "contact-cabinet-test",
+ "telephone": "tel-fictif", "logo": "images/cabinet/logo-essai.jpeg",
+ "convention_nommage": "Bilan_{date}_{patient}"}
+FIN
+PATH=/usr/bin:$PATH sh outils/faire-paquet.sh cabinet-01 --poste-nu --atelier ~/essai-atelier
+cp BilanPosturo-poste-nu-cabinet-01-*.zip ~/essai-partage/
+ipconfig getifaddr en0
+python3 -m http.server 9000 --directory ~/essai-partage
+```
+
+Laisser la dernière commande tourner pendant le téléchargement (Ctrl+C ensuite).
+
+## 2. Télécharger, par le navigateur de la VM
+
+Démarrer le **chronomètre**. Dans Edge : `http://<adresse du Mac>:9000/`, cliquer sur le fichier
+`BilanPosturo-poste-nu-cabinet-01-AAAA-MM-JJ.zip`. Relever **mot pour mot** les avertissements du
+navigateur (« ne peut pas être téléchargé de manière sécurisée », par exemple).
+
+Vérifier que Windows a marqué le fichier comme venant d'Internet (sans quoi l'essai ne prouve rien
+sur les avertissements), dans une console PowerShell ordinaire :
+
+```powershell
+Get-Content "$env:USERPROFILE\Downloads\BilanPosturo-poste-nu-cabinet-01-*.zip" -Stream Zone.Identifier
+```
+
+Attendu : `ZoneId=3`. Sinon, le relever.
+
+## 3. Les deux façons de se tromper
+
+**3.1 Double-clic dans le zip.** Dans l'Explorateur, ouvrir le .zip (sans l'extraire), ouvrir le
+dossier qu'il contient, double-cliquer sur « Installer ». Relever ce que Windows affiche. Attendu,
+si le script se lance : « Extraire d'abord tout le paquet ». **Aucune** autorisation demandée.
+
+**3.2 Extraction à l'endroit proposé.** « Extraire tout… » sans changer la destination : Windows
+crée **deux dossiers imbriqués** du même nom sous Téléchargements :
+`…\Downloads\BilanPosturo-poste-nu-cabinet-01-AAAA-MM-JJ\BilanPosturo-poste-nu-cabinet-01-AAAA-MM-JJ\`.
+Ouvrir le dossier **intérieur**, double-cliquer sur « Installer », répondre « Oui ». Attendu : la
+seconde fenêtre dit « Ce dossier n'est pas a la racine d'un disque… extraire le paquet vers C:\ »,
+et rien n'est installé (`C:\Program Files\BilanPosturo` n'existe pas). Fermer, supprimer le dossier
+extrait.
+
+## 4. Extraire vers C:\
+
+« Extraire tout… », effacer la destination proposée, taper `C:\`, « Extraire ». Relever : Windows
+demande-t-il une confirmation d'administrateur pour écrire à la racine ? Attendu : **un seul**
+dossier, `C:\BilanPosturo-poste-nu-cabinet-01-AAAA-MM-JJ\`, qui contient directement « Installer ».
+
+Dans ce dossier, les deux noms voisins sont `Installer` (le seul à double-cliquer) et les scripts
+`installer-poste` et `installer-demarrage`. Relever si l'un se confond avec l'autre à l'écran.
+
+## 5. Le double-clic, l'autorisation
+
+1. Double-cliquer sur « Installer ». Relever **mot pour mot** tout avertissement (« Ouvrir le
+   fichier - Avertissement de sécurité », « Windows a protégé votre ordinateur », un message de
+   Smart App Control) et leur nombre.
+2. À l'invite d'autorisation, répondre **Non**. Attendu : « Autorisation refusee : rien n'a ete
+   touche », la fenêtre attend une touche.
+3. Double-cliquer de nouveau, répondre **Oui**. Attendu : une seconde fenêtre, `Etape 0` à `Etape 3`.
+4. À la question de la réservation, taper `oui` (la réservation dans la box n'est pas nécessaire
+   pour l'essai).
+
+## 6. Ctrl+C à l'étape 4, puis fenêtre fermée à l'étape 6
+
+1. À l'invite `Identifiant [...]` (étape 4) : **l'invite s'affiche-t-elle ?** C'est le point
+   principal. Faire **Ctrl+C**. Relever ce qui s'affiche et si la fenêtre reste ouverte.
+2. Console administrateur : `Get-Content C:\BilanPosturo-poste-nu-*\installation.en-cours` rend
+   `autorite=neuve`.
+3. Double-cliquer sur « Installer » (réponses comme au §5). Attendu : `Python embarque deja en
+   place`. Taper l'identifiant `praticien-essai` et un mot de passe d'essai de huit caractères au
+   moins, **jamais un vrai**, sans écho.
+4. Dès que `Etape 6` s'affiche, **fermer la fenêtre** par la croix.
+5. Double-cliquer de nouveau. Attendu : l'identifiant et le mot de passe **ne sont pas** redemandés
+   (`Identifiants deja poses`), et l'installation va au bout.
+
+Résidu connu, à ne pas signaler comme un écart : une interruption **entre les étapes 4 et 5** laisse
+`config.json` sous les droits hérités du dossier jusqu'à la relance.
+
+## 7. La fin
+
+Attendu, en dernier à l'écran : `Installation terminee.`, puis **une seule** adresse
+`https://<adresse>:8000`, et « installer d'abord l'autorite ». Plus haut,
+`installer-demarrage.ps1` peut lister d'autres adresses : relever si cela a fait hésiter.
+**Arrêter le chronomètre.** Objectif : moins de 20 minutes depuis le §2 (hors essais d'erreur du
+§3 et du §6 : noter les deux durées).
+
+Contrôles, console administrateur :
+
+```powershell
+(Get-ScheduledTask -TaskName BilanPosturo).State                     # Running
+Test-Path C:\BilanPosturo-poste-nu-*\installation.en-cours           # False
+Get-Content C:\BilanPosturo-poste-nu-*\installation.log
+```
+
+Dans `installation.log` : des lignes `DEBUT`, `ETAPE`, `DEMARRAGE`, `REUSSITE`, `FIN` ; **aucune**
+adresse, aucun nom (ni celui du PC, ni de la session, ni du cabinet), aucun `\`.
+
+## 8. La tablette
+
+Copier `autorite.crt` (dossier « Pour la tablette » du Bureau public) sur la tablette et l'installer
+(Réglages, Sécurité, Chiffrement et identifiants, Installer depuis la mémoire, Certificat CA).
+Ouvrir l'adresse du §7 dans Chrome : **aucun avertissement**. Saisir un bilan d'essai (nom de
+patient fictif), l'exporter ; le PDF arrive dans
+`C:\BilanPosturo-poste-nu-cabinet-01-AAAA-MM-JJ\bilans\`.
+
+Redémarrer la VM sans ouvrir de session, attendre une minute, recharger la page sur la tablette :
+elle répond.
+
+## 9. Deux interfaces
+
+VM éteinte, ajouter une **seconde** carte réseau en pont, redémarrer. `ipconfig` doit montrer deux
+adresses avec une passerelle. Double-cliquer sur « Installer » : attendu, « Ce PC porte deja une
+installation en service », taper `oui` ; à l'étape 3, **deux lignes numérotées** avec le nom de
+chaque carte, et la demande d'un numéro. Taper le numéro : l'installation continue, sans redemander
+ni mot de passe ni certificat (si l'adresse choisie est celle d'avant). Relever si les noms de
+cartes suffisent à choisir. Retirer la seconde carte.
+
+## 10. Smart App Control actif
+
+Restaurer l'instantané « neuf », activer le Contrôle intelligent des applications (**Activé**),
+redémarrer, puis rejouer les §2, §4, §5 et §7. Relever pour chaque élément s'il est bloqué :
+`Installer.cmd`, les `.ps1`, le Python embarqué à l'étape 2, les modules de `cryptography` à
+l'étape 6. En cas de blocage : Observateur d'événements, Journaux des applications et des services,
+Microsoft, Windows, CodeIntegrity, Operational (événements 3076 et 3077) : noter les noms de
+fichiers cités. **Ne rien contourner** : la suite revient à la décision R1 du contrat.
+
+Si le réglage « Activé » n'est pas proposé (déjà désactivé sur cette image), le relever : il ne se
+rallume pas sans réinstaller Windows.
+
+## 11. Retour arrière complet
+
+Console **administrateur**, **dans cet ordre** (la suppression du dossier vient en dernier :
+l'empreinte de l'autorité se lit dans `autorite.crt`).
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+$d = @(Get-ChildItem C:\ -Directory -Filter "BilanPosturo-poste-nu-*")
+$d.Count                                                  # 1 attendu : sinon s'arreter ici
+$d = $d[0].FullName
+$empreinte = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList "$d\autorite.crt").Thumbprint
+cd $d
+.\desinstaller-demarrage.ps1
+Remove-NetFirewallRule -DisplayName "Bilan posturologique" -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "C:\Program Files\BilanPosturo\*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$empreinte"
+Remove-Item -Recurse -Force "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Pour la tablette"
+cd C:\
+Remove-Item -Recurse -Force "C:\Program Files\BilanPosturo"
+Remove-Item -Recurse -Force $d
+```
+
+Cette suite **efface les bilans d'essai** avec le dossier : ne la jouer que sur la VM.
+
+Vérifier : `Get-ScheduledTask -TaskName 'BilanPosturo*'` ne rend rien ;
+`Get-NetFirewallRule -DisplayName 'Bilan posturologique'` non plus ;
+`Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -like "*Cabinet*" }` non plus.
+Sur la tablette, retirer l'autorité installée. Sur le Mac, effacer `BilanPosturo-*.zip`,
+`~/essai-atelier` et `~/essai-partage`.
+
+## Résultat
+
+À consigner : date, version de Windows, avertissements (nombre et texte), état de Smart App Control,
+invite d'identifiant affichée ou non, comportement de Ctrl+C et de la croix, durée totale, écarts.
+Aucune adresse, aucun nom de patient ni de praticien.
