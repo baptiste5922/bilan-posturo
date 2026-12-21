@@ -123,3 +123,35 @@ Windows sont sautées, comme attendu.
 `getpass` avec un praticien devant la console, et la copie du logo par l'étape 4 jusqu'au bout (le bac
 du bout en bout a déjà un `config.json` : l'étape 4 y est sautée). Ces deux chemins sont la fiche
 `docs/essais/C3-T3d-windows.md` §7 (critère 8.d3.7), à jouer par Baptiste.
+
+## Reprise de l'audit de d3 (21 décembre 2026, constats « moyen » et « faibles »)
+
+Même méthode : copie jetable `git ls-files -z` (dépôt neuf sans origine), témoin vert avant chaque
+interpréteur, restauration par `git checkout`, copie propre vérifiée. Épreuves : `IdentiteImportee` et
+`IdentiteDeLAtelier` (23), `PaquetPosteNu` (22) pour le nom.
+
+| Id | Mutation | Épreuves qui rougissent | 3.14 | 3.14 `-O` | 3.9.6 | 3.9.6 `-O` |
+|---|---|---|---|---|---|---|
+| M-a1 | le réencodage de l'identité à la validation retiré (substitut isolé admis) | « substitut isolé » (praticien, nom), refus qui ne demande rien, config existant intact (5) | rouge | rouge | rouge | rouge |
+| M-a2 | `config.json` ouvert AVANT l'encodage (retour à `json.dump` sur le fichier) | `test_un_echec_d_encodage_ne_vide_jamais_config_json` (1) | rouge | rouge | rouge | rouge |
+| M-a3 | `RecursionError` non interceptée | « imbriqué sans fin », « imbriqué puis fermé », `IdentiteDeLAtelier` (3 erreurs) | **vert** (voir ci-dessous) | **vert** | rouge | rouge |
+| M-a4 | la copie du logo suit la chaîne brute | logo de blancs (3 formes, 3 erreurs) | rouge | rouge | rouge | rouge |
+| M-a4b | l'identité est copiée AVANT le jugement du logo | refus qui ne laissent rien (6) | rouge | rouge | rouge | rouge |
+| M-a5 | le client n'est plus dans le nom du paquet poste nu | `test_le_nom_du_paquet_poste_nu_porte_son_client…` (1) | rouge | — | rouge | — |
+| M-a6 | `config.json` REMPLACÉ (`ecrire_atomiquement`) au lieu d'être écrit sur place | `test_un_config_existant_reste_sur_place_et_en_600` (inode, POSIX) (1) ; Windows : voir ci-dessous | rouge | rouge | rouge | rouge |
+
+**M-a3 reste verte sous 3.14, et c'est le fait, pas un oubli :** mesuré, `json.loads` de Python 3.14.3 rend `JSONDecodeError` pour 60 000 `[` et charge sans erreur 30 000
+paires `[]`, sans jamais lever `RecursionError` (3.9.6 la lève dans les deux cas) : l'interception n'y est
+d'aucun effet. La mutation n'est jouée, et n'a d'effet, que sous 3.9.6 : **c'est le plancher du dépôt**
+et la seule version qui montrait l'erreur (audit). Le témoin est vert sous 3.14 et 3.9.6.
+
+**M-a6 sous Windows (ce qui justifie l'écart « écrit sur place »).** Branche jetable
+`essai-mutation-d3-reprise` (`ecrire_atomiquement(CONFIG, contenu)` à la place de l'écriture sur place),
+poussée, jouée en CI (run 50793035383), puis supprimée. Job `windows-latest, 3.14` : **un seul échec**,
+`CertificatSousWindows.test_un_config_json_reserve_le_reste_apres_un_nouveau_config`,
+avec le message « droits hérités du dossier parent » : le fichier remplacé n'est plus protégé. Sur
+`ubuntu-24.04, 3.14`, le seul échec est `test_un_config_existant_reste_sur_place_et_en_600` (l'inode).
+Sur le code corrigé (`4abd722`), le même test Windows est `ok` (run 50793026505).
+
+(Les mutations M-a1 à M-a6 sont celles du correctif ; M-d3.1 à M-d3.22 plus haut restent valables, rejouées
+vertes avant ce correctif et après : la suite complète passe.)
