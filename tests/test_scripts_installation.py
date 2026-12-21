@@ -1332,6 +1332,18 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
     # L'étape 3 ne choisit qu'une interface en service avec une passerelle, et refuse l'ambiguïté.
     if "Get-NetIPConfiguration" not in code:
         defauts.append("l'adresse n'est pas relevée")
+    # C3-T3e e1 : une carte que Windows n'arrive pas à décrire (Hyper-V) est écartée, pas fatale.
+    if "Get-NetIPConfiguration -ErrorAction SilentlyContinue |" not in code:
+        defauts.append("une carte illisible arrête le relevé")
+    # C3-T3e e1 : le suivi est appelé à la fin de chaque étape, et sous lui seul le choix d'une
+    # interface se fait à l'écran, une réponse hors de la liste étant refusée.
+    if not re.search(r"function Arreter-Si\(\[int\]\$etape\) \{\s*"
+                     r"if \(\$Suivi\) \{ & \$Suivi \$etape \$adressePc \$pythonw \}", code):
+        defauts.append("le suivi n'est plus appelé à la fin de chaque étape")
+    if not re.search(r"if \(\$choix\.Count -gt 1 -and \$Suivi\) \{", code):
+        defauts.append("le choix à l'écran n'est pas réservé au suivi")
+    if not re.search(r"-or \[int\]\$numero -gt \$choix\.Count\) \{\s*throw", code):
+        defauts.append("un numéro hors de la liste n'est pas refusé")
     if not re.search(r'Where-Object \{[^}]*\$_\.NetAdapter\.Status -eq "Up"[^}]*\$_\.IPv4DefaultGateway', code):
         defauts.append("la passerelle (interface en service) n'est pas exigée")
     for condition, motif in (("$interfaces.Count -eq 0", "l'absence d'interface n'est pas refusée"),
@@ -1441,8 +1453,8 @@ def defauts_de_la_preparation(brut):
     if not re.search(r"^\$racine = \$PSScriptRoot\s*$", texte, re.MULTILINE):
         defauts.append("la racine n'est pas le dossier du script")
     if not re.search(r'param\(\[int\]\$ArreterApres = -1, \[string\]\$Adresse = "", '
-                     r"\[switch\]\$ReservationFaite\)", texte):
-        defauts.append("-ArreterApres, -Adresse ou -ReservationFaite absent")
+                     r"\[switch\]\$ReservationFaite, \[scriptblock\]\$Suivi\)", texte):
+        defauts.append("-ArreterApres, -Adresse, -ReservationFaite ou -Suivi absent")
     code = _retirer_commentaires(texte)
     for m in APPELS_INTERDITS_A_LA_PREPARATION.finditer(code):
         defauts.append("appel interdit « %s »" % m.group(0))
@@ -1561,8 +1573,8 @@ class PreparationDuPoste(unittest.TestCase):
             "ErrorActionPreference retiré": self.muter('$ErrorActionPreference = "Stop"', "$x = 1"),
             "racine ailleurs": self.muter("$racine = $PSScriptRoot", "$racine = (Get-Location).Path"),
             "-ArreterApres retiré": self.muter(
-                'param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite)',
-                "param()"),
+                'param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite, '
+                '[scriptblock]$Suivi)', "param()"),
             "M-d1.7 Set-NetIPAddress": self.muter(
                 "Arreter-Si 0" + crlf, "Arreter-Si 0" + crlf + "Set-NetIPAddress -IPAddress x" + crlf),
             "New-NetIPAddress": self.muter(
@@ -1628,14 +1640,23 @@ class PreparationDuPoste(unittest.TestCase):
             "écriture entre l'étape 3 et la protection": (self.muter(
                 "Arreter-Si 3" + crlf, "Arreter-Si 3" + crlf + "Set-Content x y" + crlf),
                 "entre l'étape 3"),
-            "réservation jamais demandée": (self.muter("Read-Host", "Write-Host"),
+            "réservation jamais demandée": (self.muter("$reponse = Read-Host", "$reponse = Write-Host"),
                                             "réservation"),
             "-ReservationFaite retiré": (self.muter(
                 "if ($ReservationFaite) {", "if ($false) {"), "réservation"),
             "interface sans passerelle admise": (self.muter(
                 "$_.IPv4DefaultGateway -and ", ""), "passerelle"),
             "plusieurs interfaces admises": (self.muter(
-                "$choix.Count -gt 1", "$choix.Count -gt 99"), "plusieurs interfaces"),
+                "if ($choix.Count -gt 1) {", "if ($choix.Count -gt 99) {"), "plusieurs interfaces"),
+            "une carte illisible redevient fatale": (self.muter(
+                " -ErrorAction SilentlyContinue | Where-Object", " | Where-Object"), "illisible"),
+            "le suivi n'est plus appelé": (self.muter(
+                "    if ($Suivi) { & $Suivi $etape $adressePc $pythonw }" + crlf, ""), "suivi"),
+            "le choix à l'écran sans suivi": (self.muter(
+                "$choix.Count -gt 1 -and $Suivi", "$choix.Count -gt 1 -and $true"),
+                "réservé au suivi"),
+            "un numéro hors de la liste admis": (self.muter(
+                " -or [int]$numero -gt $choix.Count", ""), "hors de la liste"),
             "aucune interface admise": (self.muter(
                 "$interfaces.Count -eq 0", "$interfaces.Count -eq 99"), "absence d'interface"),
             "plages privées non jugées": (self.muter(
@@ -1730,7 +1751,7 @@ class PreparationDuPoste(unittest.TestCase):
         # Le mot de passe n'a aucune entrée non interactive (D6) : la signature du script est gardée.
         for ajout in ("[string]$MotDePasse = \"\"", "[string]$Identifiant = \"\""):
             with self.subTest(ajout):
-                octets = self.muter("[switch]$ReservationFaite)", "[switch]$ReservationFaite, " + ajout + ")")
+                octets = self.muter("[scriptblock]$Suivi)", "[scriptblock]$Suivi, " + ajout + ")")
                 self.assertTrue(defauts_de_la_preparation(octets))
 
     def test_la_forme_du_logo_du_script_est_celle_du_serveur(self):

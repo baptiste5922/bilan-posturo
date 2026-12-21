@@ -61,12 +61,14 @@
     -Adresse <ip> : l'adresse de l'interface du reseau du cabinet, quand le PC en a plusieurs.
     -ReservationFaite : declare la reservation faite et remplace la question de l'etape 3.
     Reserve aux tests et a C3-T3e ; le mot de passe, lui, n'a aucune entree non interactive.
+    -Suivi <bloc> : reserve a installer-poste.ps1 ; appele a la fin des etapes 0 a 9 avec l'etape,
+    l'adresse et pythonw.exe. Avec lui, plusieurs interfaces se departagent a l'ecran.
 
     Relancer ce script est sans danger : un Python deja pose est reutilise, config.json est
     conserve des qu'il porte un mot de passe, un certificat existant est conserve.
 #>
 
-param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite)
+param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite, [scriptblock]$Suivi)
 
 #Requires -RunAsAdministrator
 
@@ -90,6 +92,7 @@ function Poser-Droits([string]$dossier, [string[]]$arguments) {
 }
 
 function Arreter-Si([int]$etape) {
+    if ($Suivi) { & $Suivi $etape $adressePc $pythonw }
     if ($ArreterApres -eq $etape) {
         Write-Host "Arret demande apres l'etape $etape."
         exit 0
@@ -97,6 +100,8 @@ function Arreter-Si([int]$etape) {
 }
 
 # --- Etape 0 : les prealables ---------------------------------------------
+
+$adressePc = ""
 
 Write-Host "Etape 0 : prealables."
 $serveurPy = Join-Path $racine "serveur\serveur.py"
@@ -196,10 +201,12 @@ Arreter-Si 2
 Write-Host "Etape 3 : adresse du PC."
 # Les interfaces en service qui ont une passerelle IPv4 par defaut : celles par lesquelles le PC
 # joint la box. Une carte virtuelle ou un VPN sans passerelle n'entre pas dans le choix.
-$interfaces = @(Get-NetIPConfiguration | Where-Object {
+# -ErrorAction : avec Hyper-V, une carte virtuelle peut faire echouer le releve de SA propriete
+# NetAdapter. Elle est alors ecartee par le filtre, au lieu d'arreter l'installation.
+$interfaces = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object {
     $_.NetAdapter.Status -eq "Up" -and $_.IPv4DefaultGateway -and $_.IPv4Address })
 if ($interfaces.Count -eq 0) {
-    throw "PC non relie au reseau du cabinet : aucune interface en service n'a de passerelle IPv4. Brancher le cable ou rejoindre le Wi-Fi du cabinet, puis relancer. Aucune adresse n'a ete touchee."
+    throw "PC non relie au reseau du cabinet : aucune interface en service n'a de passerelle IPv4. Brancher le cable ou rejoindre le Wi-Fi du cabinet, puis relancer. Si le PC y est deja, desactiver les cartes reseau virtuelles inutilisees (Hyper-V) et redemarrer. Aucune adresse n'a ete touchee."
 }
 $choix = @()
 foreach ($interface in $interfaces) {
@@ -211,6 +218,17 @@ foreach ($interface in $interfaces) {
 }
 if ($choix.Count -eq 0) {
     throw "L'adresse designee par -Adresse n'est portee par aucune interface en service ayant une passerelle. Aucune adresse n'a ete touchee."
+}
+# Sous installer-poste.ps1 (-Suivi), le choix se fait a l'ecran : -Adresse serait une ligne de commande.
+if ($choix.Count -gt 1 -and $Suivi) {
+    for ($i = 0; $i -lt $choix.Count; $i++) {
+        Write-Host ("  {0}. {1} : {2}" -f ($i + 1), $choix[$i].Interface.InterfaceAlias, $choix[$i].Adresse.IPAddress)
+    }
+    $numero = "$(Read-Host 'Numero de la ligne du reseau du cabinet')".Trim()
+    if ($numero -notmatch '^[1-9][0-9]?\z' -or [int]$numero -gt $choix.Count) {
+        throw "Numero hors de la liste : relancer et taper l'un des numeros affiches. Aucune adresse n'a ete touchee."
+    }
+    $choix = @($choix[[int]$numero - 1])
 }
 if ($choix.Count -gt 1) {
     throw "Ce PC a plusieurs interfaces ou adresses en service (Wi-Fi et Ethernet, par exemple) : relancer avec -Adresse <adresse du reseau du cabinet>. Aucune adresse n'a ete touchee."
