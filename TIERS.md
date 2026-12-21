@@ -78,9 +78,9 @@ source est `outils/installateur/epingles.json` (adresse et empreinte SHA-256).
 
 Ce qui est dit d'eux ici a été lu le 21 décembre 2026 **dans les archives
 épinglées elles-mêmes**, empreintes vérifiées : leurs textes de licence, leurs
-métadonnées et les informations de version de leurs binaires. C'est un relevé,
-non un avis juridique (voir « Questions pour le conseil »). Une version montée
-dans `epingles.json` impose de relire l'archive neuve et de reprendre sa section.
+métadonnées, les informations de version et les chaînes de leurs binaires. C'est
+un relevé, non un avis juridique. Une version montée dans `epingles.json` impose
+de relire l'archive neuve et de reprendre sa section.
 
 ## Python (distribution embarquable pour Windows)
 
@@ -103,10 +103,13 @@ Composants que ce `LICENSE.txt` énumère :
 | (sans intitulé) | Le texte de l'Apache License 2.0, sans dire quel composant il couvre |
 | (sans intitulé) | Deux textes aux noms des Regents of the University of California, de Sun Microsystems, Scriptics, ActiveState et autres (le second ajoute Apple Inc.), sans dire quel composant ils couvrent |
 
-L'archive contient aussi des composants que `LICENSE.txt` **ne nomme pas** :
+D'autres composants, que `LICENSE.txt` **ne nomme pas**, ont été constatés dans
+les binaires de l'archive. Ce relevé n'est pas exhaustif :
 
-| Fichier de l'archive | Ce que le binaire déclare |
+| Fichier de l'archive | Ce qui y a été constaté |
 |---|---|
+| `python314.dll` | zlib-ng (chaîne « 1.3.1.zlib-ng »), mimalloc (messages « mimalloc: »), HACL\* (sources `Modules\_hacl`) |
+| `_lzma.pyd` | liblzma (messages « liblzma ») |
 | `libcrypto-3.dll`, `libssl-3.dll` | OpenSSL 3.5.10, « Copyright 1998-2026 The OpenSSL Authors » |
 | `sqlite3.dll` | SQLite 3.50.4 |
 | `libtommath.dll` | Aucune information de version |
@@ -194,16 +197,3 @@ La roue compile d'autres composants dans
 - **Licence :** BSD-3-Clause, Eli Bendersky
 - **Site :** <https://github.com/eliben/pycparser>
 - **Texte :** `pycparser-3.12.dist-info/licenses/LICENSE`
-
-## Questions pour le conseil (paquet poste nu)
-
-À poser avec celles de `docs/juridique/`, avant le premier envoi :
-
-1. Que demande à l'éditeur la clause Microsoft qui veut que les utilisateurs
-   acceptent des conditions protégeant ce code au moins autant que les siennes ?
-2. Faut-il joindre au paquet les textes que les archives ne portent pas :
-   composants non nommés du Python embarqué, OpenSSL et caisses Rust de
-   `cryptography` ?
-3. Les roues ne sont pas installées : elles ne sont extraites que le temps de
-   fabriquer le certificat, mais partent dans le paquet et restent dans
-   `fournitures/roues/`. Cela change-t-il ce qui est dû ?

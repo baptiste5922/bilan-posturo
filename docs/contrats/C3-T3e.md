@@ -513,4 +513,8 @@ Les classes Windows reprennent `PosteNu` (`tests/test_poste_nu.py:857`) : lanceu
    cible n'est pas créée.
 7. **Tests** : outre ceux du §9, `DroitsDesSecretsSousWindows` éprouve un secret laissé à un compte
    ordinaire et la création sur un fichier ou un lien déjà là.
+8. **Reprise d'audit et de revue (22 décembre).** Un secret qui porte un second nom (lien dur,
+   `st_nlink > 1`) est refusé avant tout effet ; le retour arrière n'est plus conseillé quand la
+   toute première réservation échoue ; la relecture d'une clé neuve juge aussi la lecture
+   (`defauts_de_reservation`, partagée avec `proteger_racine`).
 

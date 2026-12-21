@@ -217,8 +217,17 @@ in the session may have modified it (`sitecustomize.py`). For example
 `icacls C:\BilanPosturo /inheritance:e` (inheritance from `C:\` comes back; the protected
 `mise-a-jour\` is untouched). **This command reopens the hole this task closes**: inheritance from
 `C:\` gives authenticated users the right to modify `serveur\`, which the SYSTEM task runs while it
-is installed. Run `.\installer-demarrage.ps1` again as soon as the cause is removed. An installer
-refusal **after** the permissions were set says so and gives this same command.
+is installed. Run `.\installer-demarrage.ps1` again as soon as the cause is removed.
+
+**This first command is not enough.** The installer reserves the configuration and the keys to
+SYSTEM and administrators, so they inherit nothing: `demarrer-serveur.bat` without elevation can no
+longer read them. Reopen them one by one, after the first command (default names, see
+`config.json`):
+`icacls C:\BilanPosturo\config.json /reset`, `icacls C:\BilanPosturo\cle.pem /reset`,
+`icacls C:\BilanPosturo\autorite-cle.pem /reset`. **This second step reopens, to every account on
+the PC, for reading and writing,** the password hash, the practice identity and the private keys.
+Running the installer again reserves them once more. An installer refusal that happens **after a
+first permission was set** says so and gives both steps.
 
 Before a remote installation, run the check-only mode first: it verifies the script's
 location, `config.json`, `pythonw.exe` and its permissions, the bills folder (location, drive)

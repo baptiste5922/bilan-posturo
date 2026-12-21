@@ -1045,7 +1045,8 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   **découpé en trois livraisons** : e1 (un double-clic), e2 (la désinstallation), e3 (clés et
 >   licences). Aucun paquet ne part au prospect avant les trois et la fiche VM.
 > - **C3-T3e e3 — Clés et licences : livrée sur la branche `c3-t3e3-cles-et-licences`
->   (21 décembre 2026), NON fusionnée, EMPILÉE sur d3 puis d2 ; audit et revue à faire.** Les clés
+>   (22 décembre 2026), NON fusionnée, EMPILÉE sur d3 puis d2 ; audit CONFORME (4 faibles,
+>   `docs/audits/C3-T3e3.md`), revue faite et corrigée (`docs/revues/C3-T3e3.md`).** Les clés
 >   neuves naissent réservées (`CreateFileW`) et les secrets existants le sont en un appel, avant
 >   tout `icacls` ; `TIERS.md` nomme le Python embarqué et les trois roues. **Une fenêtre plus large
 >   que celle du réaudit de d2 était ouverte** : chaque `proteger-racine` rendait `config.json` et les
@@ -1062,7 +1063,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   `test_des_en_tetes_lents_ne_laissent_aucun_minuteur_ni_fil`, a échoué une fois sur Ubuntu 3.9
 >   (`3 not less than or equal to 2`, exécution 50912681208) ; (3) l'archive du Python embarqué
 >   contient des composants que son `LICENSE.txt` ne nomme pas, et la roue de `cryptography` ne porte
->   pas les textes d'OpenSSL ni de ses caisses Rust : trois questions au conseil, dans `TIERS.md` (R2).
+>   pas les textes d'OpenSSL ni de ses caisses Rust : à poser au conseil avec les autres questions
+>   (R2), avant le premier envoi ; (4) **un `config.json` ou une clé supprimés puis recréés à la main**
+>   sous une racine protégée (`serveur.py --config`, `generer_autorite.py`) héritent de la lecture des
+>   utilisateurs jusqu'au `proteger-racine` suivant (antérieur à e3) ; (5) **à jouer sur VM** : un
+>   secret sans entrée pour les administrateurs (refus attendu, et le `/reset` conseillé y échouerait),
+>   et un refus tardif suivi du retour arrière documenté. **Accepté :** un lien échangé entre le
+>   contrôle et la pose des droits, à la première pose, ne peut que réserver un fichier étranger (déni
+>   d'accès, jamais une ouverture).
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**

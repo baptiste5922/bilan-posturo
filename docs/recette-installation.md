@@ -40,6 +40,10 @@ redémarrage suivant, et peut détourner chaque bilan saisi sur la tablette.
    d'abord la tâche (`.\desinstaller-demarrage.ps1`), puis, console administrateur,
    `icacls C:\BilanPosturo /inheritance:e` ; `mise-a-jour\` n'est pas touché. **Ce geste rouvre la
    faille** : l'héritage de `C:\` rend `serveur\` modifiable par les utilisateurs authentifiés.
+   Ce geste ne touche pas la configuration ni les clés, réservées par l'installateur. Pour les
+   rouvrir, ensuite : `icacls C:\BilanPosturo\config.json /reset`, puis de même sur `cle.pem` et
+   `autorite-cle.pem`. **Cela rouvre à tous les comptes du PC, en lecture et en écriture,**
+   l'empreinte du mot de passe, l'identité du cabinet et les clés privées.
    Relancer l'installateur dès que la cause est levée.
 
 ## Étape : chiffrement du disque (bloquante)
