@@ -2032,7 +2032,7 @@ gratuits.
 
 > **Ouverte le 22 décembre 2026**, par C7-T3a. Défauts du produit **constatés, non
 > corrigés**. Tâche candidate, à cadrer : `formulaire/script.js` seul, sauf avis
-> contraire du contrat. Chaque défaut sauf P7 est décrit par un cas `CONSTAT` de
+> contraire du contrat. Chaque défaut sauf P7 et P9 est décrit par un cas `CONSTAT` de
 > `tests/test_file_navigateur.js`, à inverser avec la correction. Mesures : Chrome de
 > bureau, panne provoquée ou injectée ; aucune n'a été observée au cabinet.
 
@@ -2046,6 +2046,7 @@ gratuits.
 | P4 | Le bandeau orange « Envoi au PC différé » reste affiché après le départ réussi du bilan |
 | P6 | Page rechargée PC éteint : page d'erreur de Chrome, aucun compteur visible ; les bilans restent en file |
 | P8 | Ligne coupée pendant l'envoi alors que `/sante` répond : « le PC refuse le dépôt (serveur injoignable) », deux affirmations contraires |
+| P9 | Un message d'erreur persistant affiché moins de 6 s après un succès est masqué par la minuterie de ce succès (`annoncer` ne l'annule que pour un message non persistant) ; mesuré en isolant la fonction, hors suite |
 
 - **Ordre proposé :** P7 et P5 d'abord (l'écran affirme un dépôt qui n'a pas eu
   lieu), P1 et P2 ensuite (doublon chez un patient), le reste est affaire de libellés.

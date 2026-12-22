@@ -343,11 +343,14 @@ class Page {
     }
 
     async pret() {
+        // Les images aussi : une planche qui arrive déplace tout ce qui la suit,
+        // et un clic mesuré avant tomberait à côté.
         const etat = await attendre("l'application est démarrée", () => this.evaluer(
             "({ neuve: !window.__ancienne, largeur: window.innerWidth,"
+          + " images: Array.from(document.images).every((i) => i.complete),"
           + " demarree: typeof applicationDemarree !== 'undefined' && applicationDemarree"
           + "           && identiteUtilisable() })"),
-            (e) => e.neuve && e.demarree);
+            (e) => e.neuve && e.demarree && e.images);
         assert.strictEqual(etat.largeur, LARGEUR, "largeur relue dans la page");
     }
 
@@ -515,12 +518,17 @@ class Scenario {
         this.bilans().forEach((f) => fs.unlinkSync(path.join(dossier, f.nom)));
     }
 
-    /** L'empreinte du PDF que la tablette a gardé ; Chrome ne le nomme qu'entier. */
+    /**
+     * L'empreinte du PDF que la tablette a gardé. L'existence ne suffit pas :
+     * Chrome réserve le nom définitif par un fichier VIDE avant d'y mettre le
+     * PDF. On attend un fichier entier, de l'en-tête à la marque de fin.
+     */
     async telecharge(tablette, nom) {
         const chemin = path.join(tablette.telechargements, nom);
-        await attendre("le PDF " + nom + " est sur la tablette", () => fs.existsSync(chemin));
-        const octets = fs.readFileSync(chemin);
-        assert.strictEqual(octets.subarray(0, 4).toString(), "%PDF");
+        const octets = await attendre("le PDF " + nom + " est entier sur la tablette",
+            () => fs.existsSync(chemin) ? fs.readFileSync(chemin) : Buffer.alloc(0),
+            (o) => o.subarray(0, 4).toString() === "%PDF"
+                   && o.subarray(-16).toString().trimEnd().endsWith("%%EOF"));
         return empreinte(octets);
     }
 
@@ -740,7 +748,9 @@ async function n5(s) {
 
     // Réponse perdue après écriture.
     const muet = nomBilan("Essai-muet");
-    s.relais.taire(() => s.bilans().some((f) => f.nom === muet));
+    // Le seul nom définitif, qui apparaît d'un coup (renommage atomique) : lire
+    // tout le dossier tomberait sur un `.part` en train de disparaître.
+    s.relais.taire(() => fs.existsSync(path.join(s.bac.dossier, "bilans", muet)));
     vu = await page.exporter("Essai-muet");
     assert.strictEqual(vu.message, INJOIGNABLE);
     assert.strictEqual(s.relais.etat.retenues, 1, "le relais n'a retenu aucune réponse");
