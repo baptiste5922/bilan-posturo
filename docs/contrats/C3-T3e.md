@@ -647,3 +647,28 @@ Ces notes **priment** sur celles qui précèdent quand elles les contredisent
   serveur : à dire au support ;
 - la suppression récursive n'efface rien derrière une jonction sous Windows PowerShell
   5.1.26100 (mesuré, run 50981250015) ; **Windows 10 n'est pas mesuré** (fiche §11.5).
+
+## Notes d'implémentation — e4 (22 décembre 2026)
+
+Deux défauts relevés en CI après e2. Branche `c3-t3e4-carte-reseau`, sur `c3-t3e2-retour`.
+Ces notes **priment** sur le point 2 des notes d'e1 et le point 5 de ses corrections quant à la
+façon de relever les cartes ; les règles de choix qu'ils posent ne changent pas.
+
+1. **Cause prouvée** (run 51144371547, puis essai rouge 51172784766). `Get-NetIPConfiguration` est
+   une fonction de Windows qui décrit toutes les cartes dans un même appel. Sur une carte virtuelle,
+   son affectation `NetAdapter` peut recevoir un tableau : erreur qui n'arrête que l'instruction.
+   Sans `try`, `-ErrorAction SilentlyContinue` la retient ; sous le `try` d'un appelant, PowerShell
+   la lève sans consulter la préférence, et **toutes** les cartes sont perdues.
+2. **`preparer-poste.ps1` ne l'appelle plus.** Les routes par défaut IPv4 (`Get-NetRoute`) désignent
+   les cartes, lues une à une par `Get-NetAdapter` et `Get-NetIPAddress`, chaque lecture sous son
+   propre `try`. Une carte virtuelle sans passerelle, comme celle qui a fait échouer la CI, n'est
+   plus lue du tout : elle n'entrait pas dans le choix.
+3. **Deux adaptateurs au même numéro** valent « carte illisible » : rien ne dit lequel est le bon.
+4. **Le refus total ne recopie plus l'erreur** de Windows à la suite de sa phrase : elle reste dans
+   l'avertissement affiché au-dessus.
+5. **Les erreurs `CmdletizationQuery_NotFound*`** restent écartées (notes d'e1).
+6. **Test intermittent de C5-T2** (`ArretCoteClient`, run 51151598374) : le faux serveur écrivait
+   `arret.reponse` en un seul essai, refusé par Windows quand le client le lit. Le vrai serveur
+   reprend (`ecrire_atomiquement_patient`, 40 essais à 50 ms) : seul le test change.
+7. **Résidu** : si `Get-NetRoute` lui-même échoue, aucune carte n'est relevée et le refus total
+   s'affiche ; aucune lecture de secours.
