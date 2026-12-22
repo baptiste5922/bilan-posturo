@@ -975,9 +975,11 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
                     a if a.startswith("-") else "'%s'" % a
                     for a in ["-Confirme"] + self.arguments_de_ci())
                 with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
-                    # Sans `param` : `Get-NetIPConfiguration` appelle lui aussi ce cmdlet, avec
-                    # des paramètres que la fonction de remplacement doit avaler.
+                    # `Get-NetIPConfiguration` appelle lui aussi ce cmdlet, par interface, et
+                    # n'accepte qu'un vrai profil : à ces appels-là, rien n'est rendu.
                     f.write("function global:Get-NetConnectionProfile { "
+                            "param($InterfaceAlias, $InterfaceIndex) "
+                            "if ($InterfaceAlias -or $InterfaceIndex) { return } "
                             "[pscustomobject]@{ Name = 'essai'; NetworkCategory = '%s' } }\n"
                             "& '%s' %s\nexit $LASTEXITCODE\n" % (
                                 categorie, self.chemin("installer-poste.ps1").replace("'", "''"),
@@ -1311,6 +1313,8 @@ class RepriseSousWindows(Poste, unittest.TestCase):
                     if empreinte:
                         self.retirer_du_magasin(empreinte)
                     nu.effacer(self.pour_la_tablette)
+                    # Un cas qui rougit peut avoir installé : le suivant repart d'un poste nu.
+                    self.nettoyer_le_poste()
 
     def test_une_cle_seule_avec_un_temoin_neuve_est_refaite(self):
         bac = self.paquet()
