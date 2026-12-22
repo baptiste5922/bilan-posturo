@@ -9,7 +9,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
 (vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01` (`25364a6`). Attendent sur leur branche,
-relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`.
+relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -91,7 +91,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C0 | Cadre juridique et licence | T1 **livré** ; **T2 rédigée** (modèles dans `docs/juridique/`, ignoré par Git), relecture d'un conseil à faire |
 | C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b, **T7 (un seul espace d'`id`) livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
-| C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`) sur branche** ; VM à faire ; T3e2, T3f, T4 |
+| C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`) sur branche** ; VM à faire ; T3f, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
@@ -136,7 +136,7 @@ bilans réels : `docs/production/mise-a-niveau-cabinet-01.md`. **Reste la répé
 (annexe B, Baptiste) ; une correction de code déplace l'étiquette et oblige à répéter.
 D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 2 093 Python sur `c3-t3e1-double-clic` (sautés sur le Mac : bacs Windows) et 19 suites Node, verts
+**Tests :** 2 142 Python sur `c3-t3e2-retour` (sautés sur le Mac : bacs Windows) et 19 suites Node, verts
 au 22 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.14. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
@@ -166,6 +166,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-22 — Désinstaller sans rien perdre](docs/resumes/2026-12-22-retour.md) :
+  C3-T3e e2 livrée sur branche, audit CONFORME au réaudit ; C3-T3e écrite en entier, fiche VM à jouer.
 - [2026-12-22 — Un double-clic installe tout](docs/resumes/2026-12-22-double-clic.md) :
   C3-T3e e1 livrée sur branche, audit CONFORME au réaudit ; essai sur un vrai PC x64 à faire.
 - [2026-12-22 — Une clé ne s'ouvre plus, même un instant](docs/resumes/2026-12-22-cles-et-licences.md) :
@@ -174,8 +176,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C3-T3d (d1 fusionnée ; d2, d3 sur branche), C7-T8 sur branche ; fiche du jour J et SHA gelé.
 - [2026-12-15 — Les modèles juridiques, hors du dépôt public](docs/resumes/2026-12-15-modeles-juridiques.md) :
   C0-T2 rédigée (contrat art. 28, registre, notice, CGV) ; durée des journaux gardée par test.
-- [2026-12-14 — Ce que SYSTEM exécute, et les réserves du certificat levées](docs/resumes/2026-12-14-systeme-et-reserves-du-certificat.md) :
-  C3-T3 découpée (D1-D6 à trancher) ; C3-T3b, C3-T3c, C7-T7 (intermittents C5-T2) livrées.
 
 ## Comment on travaille ici
 
