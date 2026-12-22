@@ -581,9 +581,484 @@ async function n1(s) {
     assert.deepStrictEqual(await page.file(), []);
 }
 
+// Ce que la personne lit, en entier (textes de formulaire/script.js).
+const DIFFERE = "Bilan téléchargé sur la tablette. Envoi au PC différé : ";
+const PARTIRA = "Il partira automatiquement.";
+const SERVEUR_MUET = DIFFERE + "le serveur du cabinet ne répond pas. " + PARTIRA;
+const UN_EN_ATTENTE = "1 bilan en attente d'envoi vers le PC. Il partira automatiquement.";
+const enAttente = (n) => n + " bilans en attente d'envoi vers le PC. Ils partiront automatiquement.";
+const TOUT_DEPOSE = "Tout est déposé sur le PC.";
+const TOUJOURS_MUET = "Le serveur du cabinet ne répond toujours pas. "
+                    + "Vérifier qu'il est bien démarré sur le PC.";
+
+const parNom = (liste) => liste.slice().sort((a, b) => (a.nom < b.nom ? -1 : 1));
+const noms = (liste) => liste.map((f) => f.nom);
+
+/** Page chargée serveur en marche, puis bilan exporté serveur arrêté : il attend. */
+async function mettreEnAttente(s, tablette, patient) {
+    await s.serveur.arreter();
+    const vu = await tablette.page.exporter(patient);
+    assert.strictEqual(vu.message, SERVEUR_MUET);
+    const nom = nomBilan(patient);
+    return { nom, sha: await s.telecharge(tablette, nom) };
+}
+
+async function n2(s) {
+    const tablette = await s.ouvrir();
+    await tablette.page.charger(s.base);
+    const bilan = await mettreEnAttente(s, tablette, "Essai-deux");
+    assert.strictEqual((await tablette.page.etat()).barre, UN_EN_ATTENTE);
+    assert.deepStrictEqual(await tablette.page.file(), [bilan]);
+    assert.deepStrictEqual(s.bilans(), []);
+
+    // CONSTAT P6, à inverser quand le défaut sera corrigé : rechargée PC éteint,
+    // la tablette montre la page d'erreur de Chrome, sans aucun compteur.
+    const motif = await tablette.page.aller(s.base + "/index.html");
+    assert.ok(motif, "la page s'est chargée sans serveur");
+    await attendre("la page d'erreur de Chrome", () => tablette.page.evaluer(
+        "({ adresse: location.protocol, pret: document.readyState,"
+      + " barre: !!document.getElementById('barre-attente') })"),
+        (e) => e.adresse === "chrome-error:" && e.pret === "complete" && !e.barre);
+    console.log("    CONSTAT P6 : " + motif);
+
+    await tablette.chrome.fermerProprement();
+    await s.serveur.demarrer();
+    const reprise = await s.ouvrir({ reprendre: tablette });
+    await reprise.page.charger(s.base);
+    await attendre("la file est vide", () => reprise.page.file(), (f) => f.length === 0);
+    assert.deepStrictEqual(s.bilans(), [bilan]);
+
+    // « Une fois » se juge après un écoulement complet de plus.
+    await reprise.page.evaluer("ecoulerFile()");
+    assert.deepStrictEqual(s.bilans(), [bilan]);
+    assert.strictEqual((await reprise.page.etat()).barre, null);
+}
+
+async function n3(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    const bilan = await mettreEnAttente(s, tablette, "Essai-trois");
+
+    // Aucun geste : on ne regarde que le disque du PC, pendant que la minuterie
+    // de la page fait son tour.
+    await s.serveur.demarrer();
+    const depart = Date.now();
+    await attendre("le bilan part seul", () => s.bilans(), (b) => b.length > 0, 80000);
+    console.log("    parti seul après " + ((Date.now() - depart) / 1000).toFixed(1) + " s");
+    await attendre("la file est vide", () => page.file(), (f) => f.length === 0);
+    const vu = await page.etat();
+    assert.strictEqual(vu.barre, null);
+
+    // CONSTAT P4, à inverser quand le défaut sera corrigé : le bandeau orange
+    // reste affiché alors que le bilan est parti.
+    assert.strictEqual(vu.message, SERVEUR_MUET);
+    assert.strictEqual(vu.classe, "message avertissement");
+
+    await page.evaluer("ecoulerFile()");
+    assert.deepStrictEqual(s.bilans(), [bilan]);
+}
+
+async function n4(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    await s.serveur.arreter();
+
+    const bilans = [];
+    for (const patient of ["Essai-A", "Essai-B", "Essai-C"]) {
+        const vu = await page.exporter(patient);
+        assert.strictEqual(vu.message, bilans.length === 0 ? SERVEUR_MUET
+            : DIFFERE + "le serveur du cabinet ne répond pas. "
+              + (bilans.length + 1) + " bilans partiront automatiquement.");
+        const nom = nomBilan(patient);
+        bilans.push({ nom, sha: await s.telecharge(tablette, nom) });
+    }
+    assert.strictEqual((await page.etat()).barre, enAttente(3));
+    assert.deepStrictEqual(await page.file(), bilans);
+
+    // Le premier part ; le serveur s'arrête pendant que le deuxième est retenu.
+    await s.serveur.demarrer();
+    await page.effacerMessage();
+    page.retenirDepot(2);
+    await page.cliquer("#btn-reessayer");
+    await page.attendreRetenue();
+    assert.deepStrictEqual(s.bilans(), [bilans[0]]);
+    await s.serveur.arreter();
+    await page.relacher();
+    await page.attendreMessage(TOUJOURS_MUET);
+    assert.deepStrictEqual(await page.file(), [bilans[1], bilans[2]]);
+    assert.strictEqual((await page.etat()).barre, enAttente(2));
+
+    // « Réessayer maintenant », PC éteint puis rallumé.
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(TOUJOURS_MUET);
+    await s.serveur.demarrer();
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(TOUT_DEPOSE);
+    assert.deepStrictEqual(await page.file(), []);
+    assert.strictEqual((await page.etat()).barre, null);
+    assert.deepStrictEqual(s.bilans(), bilans);
+    assert.strictEqual(new Set(bilans.map((b) => b.sha)).size, 3);
+}
+
+/** Les lignes de technique.log du seul événement demandé (jeton exact, jamais un préfixe). */
+function lignesTechniques(s, evenement) {
+    const chemin = path.join(s.bac.dossier, "technique.log");
+    if (!fs.existsSync(chemin)) return [];
+    return fs.readFileSync(chemin, "utf8").split(/\r?\n/)
+        .filter((ligne) => ligne.split(" ")[1] === evenement);
+}
+
+async function n5(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    const interrompus = () => lignesTechniques(s, "DEPOT")
+        .filter((l) => l.split(" ").includes("motif=transfert-interrompu")).length;
+    const avant = interrompus();
+    // Le PC répond à la sonde : la tablette parle alors d'un refus, pas d'une panne.
+    const INJOIGNABLE = DIFFERE + "le PC refuse le dépôt (serveur injoignable). " + PARTIRA;
+
+    // Coupure au milieu de l'envoi : rien sur le PC, le bilan reste en file.
+    s.relais.couper();
+    const coupe = nomBilan("Essai-coupe");
+    let vu = await page.exporter("Essai-coupe");
+    assert.strictEqual(vu.message, INJOIGNABLE);
+    assert.ok(s.relais.etat.coupes >= 1, "le relais n'a rien coupé");
+    const premier = { nom: coupe, sha: await s.telecharge(tablette, coupe) };
+    await attendre("le PC a vu le transfert interrompu", () => interrompus() - avant,
+                   (n) => n >= s.relais.etat.coupes);
+    assert.deepStrictEqual(s.bilans(), [], "ni PDF ni fichier partiel");
+    assert.deepStrictEqual(await page.file(), [premier]);
+    s.relais.passer();
+    await page.evaluer("ecoulerFile()");
+    assert.deepStrictEqual(s.bilans(), [premier]);
+
+    // Réponse perdue après écriture.
+    const muet = nomBilan("Essai-muet");
+    s.relais.taire(() => s.bilans().some((f) => f.nom === muet));
+    vu = await page.exporter("Essai-muet");
+    assert.strictEqual(vu.message, INJOIGNABLE);
+    assert.strictEqual(s.relais.etat.retenues, 1, "le relais n'a retenu aucune réponse");
+    const second = { nom: muet, sha: await s.telecharge(tablette, muet) };
+    assert.deepStrictEqual(await page.file(), [second]);
+    assert.deepStrictEqual(s.bilans(), [premier, second]);
+    s.relais.passer();
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(TOUT_DEPOSE);
+    assert.deepStrictEqual(await page.file(), []);
+
+    // CONSTAT P1, à inverser quand le défaut sera corrigé : le bilan est déposé
+    // une seconde fois, mêmes octets, sous « -2 », sans un mot à l'écran.
+    const double = { nom: muet.replace(".pdf", "-2.pdf"), sha: second.sha };
+    assert.deepStrictEqual(s.bilans(), parNom([premier, second, double]));
+}
+
+async function n6(s) {
+    // Un second écoulement demandé pendant qu'un dépôt est retenu : un seul PDF.
+    let tablette = await s.ouvrir();
+    let page = tablette.page;
+    await page.charger(s.base);
+    const seul = await mettreEnAttente(s, tablette, "Essai-double");
+    await s.serveur.demarrer();
+    let demandes = page.depots;
+    page.retenirDepot();
+    await page.retrouverLeReseau();
+    await page.attendreRetenue();
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    // Une lecture de plus, servie après celle du second écoulement : celui-ci a
+    // vu la file, bilan retenu compris.
+    await page.file();
+    await page.relacher();
+    await page.attendreMessage(TOUT_DEPOSE);
+    await page.depotsAcheves();
+    assert.strictEqual(page.depots - demandes, 1, "nombre de dépôts demandés");
+    assert.deepStrictEqual(s.bilans(), [seul]);
+    assert.deepStrictEqual(await page.file(), []);
+
+    // CONSTAT P2, à inverser quand le défaut sera corrigé : deux onglets
+    // écoulent la même file, le bilan arrive en double.
+    s.viderBilans();
+    tablette = await s.ouvrir();
+    page = tablette.page;
+    await page.charger(s.base);
+    const partage = await mettreEnAttente(s, tablette, "Essai-onglets");
+    await s.serveur.demarrer();
+    page.retenirDepot();
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreRetenue();
+    const autre = await s.onglet(tablette);
+    await autre.charger(s.base);
+    await attendre("le second onglet a vidé la file", () => autre.file(), (f) => f.length === 0);
+    assert.deepStrictEqual(s.bilans(), [partage]);
+    await page.relacher();
+    await page.attendreMessage(TOUT_DEPOSE);
+    await page.depotsAcheves();
+    assert.deepStrictEqual(s.bilans(), parNom(
+        [partage, { nom: partage.nom.replace(".pdf", "-2.pdf"), sha: partage.sha }]));
+
+    // CONSTAT P3, à inverser quand le défaut sera corrigé : un bilan exporté
+    // pendant un écoulement attend la relance suivante, et l'écran accuse le PC.
+    s.viderBilans();
+    tablette = await s.ouvrir();
+    page = tablette.page;
+    await page.charger(s.base);
+    const vieux = await mettreEnAttente(s, tablette, "Essai-vieux");
+    await s.serveur.demarrer();
+    page.retenirDepot();
+    await page.retrouverLeReseau();
+    await page.attendreRetenue();
+    await page.lancerExport("Essai-neuf");
+    await attendre("deux bilans en file", () => page.file(), (f) => f.length === 2);
+    await page.relacher();
+    const vu = await page.finExport();
+    assert.strictEqual(vu.message,
+        DIFFERE + "le PC refuse le dépôt (cause inconnue). " + PARTIRA);
+    const neuf = { nom: nomBilan("Essai-neuf"),
+                   sha: await s.telecharge(tablette, nomBilan("Essai-neuf")) };
+    assert.deepStrictEqual(await page.file(), [neuf]);
+    assert.deepStrictEqual(s.bilans(), [vieux]);
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(TOUT_DEPOSE);
+    assert.deepStrictEqual(s.bilans(), parNom([vieux, neuf]));
+}
+
+// La lecture de la file échoue, l'écriture marche : la panne la plus trompeuse.
+const CASSER_LA_LECTURE = "window.__getAll = IDBObjectStore.prototype.getAll;"
+    + " IDBObjectStore.prototype.getAll = function () {"
+    + "     throw new DOMException('panne injectée', 'UnknownError'); }; true";
+const REPARER_LA_LECTURE = "IDBObjectStore.prototype.getAll = window.__getAll; true";
+
+// CONSTAT P5, à inverser quand le défaut sera corrigé : une file illisible passe
+// pour une file vide.
+async function p5(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    const premier = await mettreEnAttente(s, tablette, "Essai-illisible");
+
+    await page.evaluer(CASSER_LA_LECTURE);
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(TOUT_DEPOSE);
+    assert.strictEqual((await page.etat()).barre, null);
+    assert.deepStrictEqual(s.bilans(), []);
+
+    // À l'export aussi : « déposé sur le PC : null », PC éteint.
+    const vu = await page.exporter("Essai-null");
+    assert.strictEqual(vu.message,
+        "Bilan téléchargé sur la tablette et déposé sur le PC : null");
+    assert.strictEqual(vu.classe, "message succes");
+    assert.strictEqual(vu.barre, null);
+    assert.deepStrictEqual(s.bilans(), []);
+
+    await page.evaluer(REPARER_LA_LECTURE);
+    const second = { nom: nomBilan("Essai-null"),
+                     sha: await s.telecharge(tablette, nomBilan("Essai-null")) };
+    assert.deepStrictEqual(await page.file(), [premier, second], "les deux attendent toujours");
+}
+
+async function n7(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+
+    // L'identifiant change sur le PC : la tablette garde l'ancien.
+    const ancien = s.identifiants;
+    const nouveau = ["autre", ancien[1]];
+    await s.serveur.arreter();
+    const config = JSON.parse(s.serveur.configOrigine);
+    config.utilisateur = nouveau[0];
+    fs.writeFileSync(s.serveur.config, JSON.stringify(config));
+    await s.serveur.demarrer();
+
+    page.identifiants = null;          // l'invite est annulée
+    const nom = nomBilan("Essai-auth");
+    let vu = await page.exporter("Essai-auth");
+    assert.strictEqual(vu.message, DIFFERE + "le PC refuse le dépôt (code 401). " + PARTIRA);
+    assert.strictEqual(vu.barre, UN_EN_ATTENTE);
+    const bilan = { nom, sha: await s.telecharge(tablette, nom) };
+    assert.deepStrictEqual(await page.file(), [bilan]);
+    assert.deepStrictEqual(s.bilans(), []);
+
+    // Au-delà de dix refus, le PC fait attendre ses réponses.
+    const ca = fs.readFileSync(path.join(s.bac.dossier, "autorite.crt"));
+    for (let i = 0; i < 13; i += 1) {
+        assert.strictEqual(await s.requete("/version.json", { ca, auth: "x:y" }), 401);
+    }
+    page.identifiants = ancien;        // rejoués, comme un mot de passe enregistré
+    await page.effacerMessage();
+    const depart = Date.now();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage("Le PC répond mais refuse le dépôt (code 401). "
+                             + "Les bilans restent en attente.");
+    const retard = Date.now() - depart;
+    assert.ok(retard >= 2000 && retard <= 10000, "réponse reçue après " + retard + " ms");
+    assert.deepStrictEqual(await page.file(), [bilan]);
+    assert.deepStrictEqual(s.bilans(), []);
+
+    page.identifiants = nouveau;
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(TOUT_DEPOSE);
+    assert.deepStrictEqual(await page.file(), []);
+    assert.deepStrictEqual(s.bilans(), [bilan]);
+}
+
+const CLE_BROUILLON = "bilan-posturo-brouillon";
+const LIRE_BROUILLON = "localStorage.getItem('" + CLE_BROUILLON + "')";
+const POSER_BROUILLON = (brut) => "localStorage.setItem('" + CLE_BROUILLON + "', "
+                                  + JSON.stringify(brut) + ")";
+const TEXTE_REPRISE = /^Un bilan non terminé du \d{2}\/\d{2}\/\d{4} à \d{2}:\d{2} a été retrouvé\.$/;
+const REFERENCE = path.join(RACINE, "docs", "references-visuelles", "bilan-reference.json");
+
+/** Ce que le formulaire montre : la barre de reprise, le nom, les traits, le calque. */
+function formulaire(page) {
+    return page.evaluer("(() => {"
+        + " const barre = document.getElementById('barre-brouillon');"
+        + " const calque = zonesDessin[0].calque;"
+        + " const pixels = calque.getContext('2d')"
+        + "     .getImageData(0, 0, calque.width, calque.height).data;"
+        + " let encre = 0;"
+        + " for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) encre += 1;"
+        + " return { reprise: barre.hidden ? null"
+        + "              : document.getElementById('texte-brouillon').textContent,"
+        + "          nom: document.getElementById('nom').value,"
+        + "          traits: JSON.parse(JSON.stringify(zonesDessin.map((z) => z.traits))),"
+        + "          encre: encre }; })()");
+}
+
+/** Un trait au stylet, sur la première planche. */
+async function tracer(page) {
+    const zone = await attendre("la première planche est prête", () => page.evaluer(
+        "(() => { const c = zonesDessin[0].calque;"
+      + " c.scrollIntoView({ block: 'center', behavior: 'instant' });"
+      + " const r = c.getBoundingClientRect();"
+      + " return { x: r.x, y: r.y, largeur: r.width, hauteur: r.height }; })()"),
+        (r) => r.largeur > 100 && r.hauteur > 100);
+    for (const [type, part] of [["mousePressed", 0.3], ["mouseMoved", 0.4],
+                                ["mouseMoved", 0.5], ["mouseReleased", 0.5]]) {
+        await page.canal.cmd("Input.dispatchMouseEvent", {
+            type: type, x: zone.x + zone.largeur * part, y: zone.y + zone.hauteur * part,
+            button: "left", buttons: 1, clickCount: 1, pointerType: "pen"
+        });
+    }
+}
+
+async function n8(s) {
+    const { page } = await s.ouvrir();
+    await page.charger(s.base);
+
+    await page.saisir("nom", "Essai-brouillon");
+    await page.cliquer('.pastille[data-couleur="#1F5C8B"]');
+    await page.evaluer("(() => { const e = document.getElementById('epaisseur-trait');"
+        + " e.value = '4'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    await tracer(page);
+    const avant = await formulaire(page);
+    assert.strictEqual(avant.traits[0].length, 1, "le trait au stylet n'est pas enregistré");
+    assert.ok(avant.traits[0][0].points.length >= 3);
+    assert.strictEqual(avant.traits[0][0].couleur, "#1F5C8B");
+    assert.strictEqual(avant.traits[0][0].epaisseur, 4);
+
+    // La sauvegarde part seule, sans qu'on l'appelle.
+    await attendre("le brouillon est écrit",
+        () => page.evaluer("JSON.parse(" + LIRE_BROUILLON + " || 'null')"),
+        (b) => !!b && b.valeurs.nom === "Essai-brouillon" && b.dessins[0].length === 1);
+
+    await page.recharger();
+    const vide = await formulaire(page);
+    assert.strictEqual(vide.nom, "", "rien n'est restauré sans le demander");
+    assert.ok(vide.traits.every((t) => t.length === 0));
+    assert.strictEqual(vide.encre, 0);
+    assert.match(vide.reprise, TEXTE_REPRISE);
+
+    await page.cliquer("#btn-restaurer");
+    await page.attendreMessage("Bilan restauré.");
+    const apres = await formulaire(page);
+    assert.strictEqual(apres.nom, "Essai-brouillon");
+    assert.deepStrictEqual(apres.traits, avant.traits);
+    assert.ok(apres.encre > 0, "le calque est resté vide");
+    assert.strictEqual(apres.reprise, null);
+
+    // Le bilan de référence : toutes les clés du formulaire, les quatre planches.
+    const brut = fs.readFileSync(REFERENCE, "utf8");
+    const reference = JSON.parse(brut);
+    await page.recharger(POSER_BROUILLON(brut));
+    await page.cliquer("#btn-restaurer");
+    await page.attendreMessage("Bilan restauré.");
+    const lu = await page.evaluer("collecterBilan()");
+    assert.deepStrictEqual(lu.valeurs, reference.valeurs);
+    assert.deepStrictEqual(lu.coches, reference.coches);
+    assert.deepStrictEqual(lu.dessins, reference.dessins);
+}
+
+// CONSTAT C6-T10, à inverser quand il sera corrigé : ce qui efface ou écrase
+// encore un brouillon. `sauvegarder()` est appelée au lieu d'attendre les 15 s
+// du filet.
+async function n9(s) {
+    const reference = fs.readFileSync(REFERENCE, "utf8");
+    const nomStocke = "(JSON.parse(" + LIRE_BROUILLON + " || '{\"valeurs\":{}}').valeurs.nom || null)";
+
+    // Une saisie écrase le brouillon proposé ; « Ignorer » efface alors la saisie.
+    let page = (await s.ouvrir()).page;
+    await page.charger(s.base);
+    await page.recharger(POSER_BROUILLON(reference));
+    assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
+    assert.strictEqual(await page.evaluer(nomStocke), JSON.parse(reference).valeurs.nom);
+    await page.saisir("nom", "Essai-saisie");
+    await attendre("la saisie a écrasé le brouillon proposé",
+                   () => page.evaluer(nomStocke), (n) => n === "Essai-saisie");
+    await page.cliquer("#btn-abandonner");
+    assert.strictEqual(await page.evaluer(LIRE_BROUILLON), null);
+    assert.strictEqual((await formulaire(page)).nom, "Essai-saisie");
+    // Jusqu'à la sauvegarde suivante, qui réécrit la saisie à l'écran.
+    assert.strictEqual(await page.evaluer("sauvegarder(); " + nomStocke), "Essai-saisie");
+
+    // « Restaurer » sur une clé connue mais vide lève la protection.
+    page = (await s.ouvrir()).page;
+    await page.charger(s.base);
+    await page.recharger(POSER_BROUILLON(JSON.stringify({
+        version: 1, date: new Date().toISOString(),
+        valeurs: { nom: "", "cle-disparue": "contenu" }, coches: {}, dessins: [] })));
+    assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
+    assert.notStrictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null,
+                          "témoin : proposé, le brouillon est protégé");
+    await page.cliquer("#btn-restaurer");
+    await page.attendreMessage("Bilan restauré.");
+    assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null);
+
+    // Un onglet vide, ouvert avant, efface le brouillon écrit dans un autre.
+    const tablette = await s.ouvrir();
+    page = tablette.page;
+    await page.charger(s.base);
+    const autre = await s.onglet(tablette);
+    await autre.charger(s.base);
+    await autre.saisir("nom", "Essai-autre-onglet");
+    await attendre("le brouillon de l'autre onglet est écrit",
+                   () => page.evaluer(nomStocke), (n) => n === "Essai-autre-onglet");
+    assert.strictEqual((await formulaire(page)).nom, "");
+    assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null);
+}
+
 const CAS = [
     ["N0 témoins", n0],
-    ["N1 dépôt nominal", n1]
+    ["N1 dépôt nominal", n1],
+    ["N2 panne et fermeture (CONSTAT P6)", n2],
+    ["N3 minuterie (CONSTAT P4)", n3],
+    ["N4 trois bilans", n4],
+    ["N5 coupure et réponse perdue (CONSTAT P1)", n5],
+    ["N6 concurrence (CONSTAT P2, CONSTAT P3)", n6],
+    ["N7 authentification", n7],
+    ["N8 brouillon", n8],
+    ["N9 CONSTAT C6-T10", n9],
+    ["CONSTAT P5 file illisible", p5]
 ];
 
 /* ------------------------------------------------------------------ la suite */

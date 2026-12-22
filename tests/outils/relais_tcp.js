@@ -41,10 +41,12 @@ function creerRelais(portServeur) {
             montants += morceau.length;
             if (montants > SEUIL && etat.mode === "coupe") {
                 etat.coupes += 1;
-                // `end` et non `destroy` côté serveur : il doit voir un corps
-                // tronqué puis une fin de connexion, comme quand le réseau tombe.
+                // Exactement le seuil, quelle que soit la taille des blocs reçus :
+                // le serveur a les en-têtes et le début du corps. Puis `end` et non
+                // `destroy` de son côté, pour qu'il voie un corps tronqué suivi
+                // d'une fin de connexion, comme quand le réseau tombe.
                 client.removeAllListeners("data");
-                amont.end();
+                amont.end(morceau.subarray(0, morceau.length - (montants - SEUIL)));
                 client.destroy();
                 return;
             }
