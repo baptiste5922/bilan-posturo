@@ -838,6 +838,26 @@ def fichiers_secrets(racine, config):
     return retenus
 
 
+def defauts_de_reservation(fichier, lire=None):
+    """Les constats qui disent qu'un secret n'est pas réservé à SYSTEM et aux administrateurs,
+    LECTURE comprise : `defauts_de_droits` ne juge que l'écriture et le propriétaire. Échoue
+    fermé : des droits illisibles sont un constat."""
+    lire = lire or lire_droits_windows
+    constats = []
+    try:
+        for _, sddl in lire(fichier, False):
+            protege, motif = serveur.sddl_est_protege(sddl)
+            if not protege:
+                constats.append("%s : n'est pas réservé à SYSTEM et aux administrateurs (%s)"
+                                % (os.path.basename(fichier), motif))
+    except (OSError, ValueError, subprocess.SubprocessError) as erreur:
+        # Sans chemin : une expiration répète la commande, une erreur système nomme son fichier.
+        motif = (erreur.__class__.__name__ if isinstance(erreur, subprocess.SubprocessError)
+                 else getattr(erreur, "strerror", None) or erreur)
+        constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), motif))
+    return constats
+
+
 def plan_de_protection(racine, fichiers_racine, bilans, fournitures=None):
     """Les appels à icacls, dans l'ordre. Pure : rend des listes d'arguments.
 
@@ -937,6 +957,18 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None, re
                 raise Refus("%s est rangé dans %s, dont les droits sont remis à zéro : le placer "
                             "à la racine du dossier de l'application et corriger config.json."
                             % (os.path.basename(fichier), sous_dossier))
+        # Un second nom du même fichier (lien dur) n'est ni un lien ni une jonction : le `/reset`
+        # posé sur ce nom rendrait au secret, déjà réservé, les droits hérités de la racine.
+        try:
+            noms = os.stat(fichier).st_nlink
+        except OSError:
+            raise Refus("%s ne peut pas être examiné : vérifier les droits sur ce fichier."
+                        % os.path.basename(fichier))
+        if noms > 1:
+            raise Refus("%s porte un second nom (lien dur), qui le rouvrirait après sa "
+                        "réservation : en console administrateur, fsutil hardlink list <fichier> "
+                        "donne ses noms ; supprimer les autres, puis relancer l'installateur."
+                        % os.path.basename(fichier))
 
     if bilans:
         os.makedirs(bilans, exist_ok=True)
@@ -955,12 +987,16 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None, re
               "abouti : relancer l'installateur dès que la cause est levée).")
     # Les secrets D'ABORD : réservés et protégés, ils n'héritent plus de ce que la racine va
     # donner aux utilisateurs.
-    for fichier in secrets_:
+    for rang, fichier in enumerate(secrets_):
         try:
             reserver(fichier)
         except OSError as erreur:
+            # Au premier, rien n'a été posé : conseiller un `/reset` rouvrirait des secrets qu'une
+            # installation précédente avait réservés.
+            suite = retour if rang else (" Rien d'autre n'a été modifié : relancer "
+                                         "l'installateur dès que la cause est levée.")
             raise Refus("Les droits de %s n'ont pas pu être posés : %s.%s"
-                        % (os.path.basename(fichier), erreur, retour))
+                        % (os.path.basename(fichier), erreur, suite))
     for arguments in plan:
         cible = "la racine" if arguments[0] == racine else os.path.relpath(arguments[0], racine)
         # Une expiration ou un icacls introuvable après le premier effet doit sortir par le
@@ -982,16 +1018,8 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None, re
                                       lire, proprietaire)
     if fournitures:
         constats += defauts_de_droits(fournitures, "arbre", True, lire, proprietaire)
-    lire_droits = lire or lire_droits_windows
     for fichier in secrets_:
-        try:
-            for _, sddl in lire_droits(fichier, False):
-                protege, motif = serveur.sddl_est_protege(sddl)
-                if not protege:
-                    constats.append("%s : n'est pas réservé à SYSTEM et aux administrateurs (%s)"
-                                    % (os.path.basename(fichier), motif))
-        except (OSError, ValueError, subprocess.SubprocessError) as erreur:
-            constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), erreur))
+        constats += defauts_de_reservation(fichier, lire)
     if constats:
         raise Refus("Les droits posés ne sont pas ceux attendus (%s%s).%s"
                     % (" ; ".join(constats[:3]), " ; …" if len(constats) > 3 else "", retour))
@@ -1281,9 +1309,10 @@ def reserver_les_cles(racine, config, creer=None, lire=None, proprietaire=None):
                         % (os.path.basename(chemin), erreur.strerror or erreur))
         creees.append(chemin)
         defauts = defauts_de_droits(chemin, "arbre", False, lire, proprietaire)
+        defauts += defauts_de_reservation(chemin, lire)
         if defauts:
             _retirer_les_cles_vides(creees)
-            raise Refus("Une clé n'est pas réservée à SYSTEM et aux administrateurs avant sa "
+            raise Refus("Une clé n'est pas réservée à SYSTEM et aux administrateurs à sa "
                         "création (%s) : rien n'a été écrit." % " ; ".join(defauts[:3]))
     return creees
 

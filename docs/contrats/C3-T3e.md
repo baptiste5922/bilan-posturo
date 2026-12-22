@@ -513,12 +513,16 @@ Les classes Windows reprennent `PosteNu` (`tests/test_poste_nu.py:857`) : lanceu
    cible n'est pas créée.
 7. **Tests** : outre ceux du §9, `DroitsDesSecretsSousWindows` éprouve un secret laissé à un compte
    ordinaire et la création sur un fichier ou un lien déjà là.
+8. **Reprise d'audit et de revue (22 décembre).** Un secret qui porte un second nom (lien dur,
+   `st_nlink > 1`) est refusé avant tout effet ; le retour arrière n'est plus conseillé quand la
+   toute première réservation échoue ; la relecture d'une clé neuve juge aussi la lecture
+   (`defauts_de_reservation`, partagée avec `proteger_racine`).
 
 ## Notes d'implémentation — e1 (22 décembre 2026)
 
 1. **Empilement.** `c3-t3e1-double-clic` part de `c3-t3e3-cles-et-licences` (`4d2acef`), et non de
-   d3 : e3 est elle-même sur d3 puis d2, aucune n'est fusionnée. e1 ne touche pas
-   `serveur/installation.py` ; elle se fusionne après e3, ou se rebase sur d3 sans conflit de code.
+   d3 : e3 est elle-même sur d3 puis d2, aucune n'est dans `main`. La tête d'e3 terminée (`8118f07`,
+   audit et revue faits) y a été fusionnée ensuite ; e1 ne modifie pas `serveur/installation.py`.
 2. **Ajout demandé après le contrat : l'étape 3 devant une carte illisible** (reliquat (1) d'e3).
    `Get-NetIPConfiguration -ErrorAction SilentlyContinue` : la carte sort sans `NetAdapter` et le
    filtre l'écarte. Si elle était la seule reliée à la box, le refus « PC non relié » dit aussi de
