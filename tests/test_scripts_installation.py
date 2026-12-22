@@ -1340,11 +1340,16 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
     if not re.search(r"\$illisibles = @\(\$releve \| Where-Object \{ -not \$_\.NetAdapter \}\)\s*"
                      r"foreach \(\$carte in \$illisibles\) \{\s*Write-Warning", code):
         defauts.append("une carte illisible n'est plus signalée")
-    if "$carteIllisible = $illisibles.Count -gt 0 -and -not $Adresse" not in code \
-            or not re.search(r"if \(\$carteIllisible\) \{\s*throw", code):
-        defauts.append("une carte illisible n'interdit plus le choix automatique")
+    if "$releveIncomplet = ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0) -and -not $Adresse" \
+            not in code or not re.search(r"if \(\$releveIncomplet\) \{\s*throw", code):
+        defauts.append("un relevé incomplet n'interdit plus le choix automatique")
+    if not re.search(r'\$pannesDuReleve = @\(\$erreursDuReleve \| Where-Object \{\s*'
+                     r'"\$\(\$_\.FullyQualifiedErrorId\)" -notlike "CmdletizationQuery_NotFound\*" \}\)', code):
+        defauts.append("une route ou un profil absent passe pour une panne du relevé")
+    if not re.search(r"if \(\$pannesDuReleve\.Count -gt 0\) \{\s*Write-Warning", code):
+        defauts.append("une erreur du relevé n'est plus signalée")
     if not re.search(r"if \(\$interfaces\.Count -eq 0 -and \(\$illisibles\.Count -gt 0 -or "
-                     r"\$erreursDuReleve\.Count -gt 0\)\) \{\s*throw", code):
+                     r"\$pannesDuReleve\.Count -gt 0\)\) \{\s*throw", code):
         defauts.append("un relevé en échec se confond avec un PC non relié")
     # Sous le suivi, l'étape 10 ne demande pas de taper la commande qui va être jouée.
     retour, consigne = code.find("if ($Suivi) { return }"), code.find('"Preparation terminee.')
@@ -1355,7 +1360,7 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
     if not re.search(r"function Arreter-Si\(\[int\]\$etape\) \{\s*"
                      r"if \(\$Suivi\) \{ & \$Suivi \$etape \$adressePc \$pythonw \}", code):
         defauts.append("le suivi n'est plus appelé à la fin de chaque étape")
-    if not re.search(r"if \(\(\$choix\.Count -gt 1 -or \$carteIllisible\) -and \$Suivi\) \{", code):
+    if not re.search(r"if \(\(\$choix\.Count -gt 1 -or \$releveIncomplet\) -and \$Suivi\) \{", code):
         defauts.append("le choix à l'écran n'est pas réservé au suivi")
     if not re.search(r"-or \[int\]\$numero -gt \$choix\.Count\) \{\s*throw", code):
         defauts.append("un numéro hors de la liste n'est pas refusé")
@@ -1669,16 +1674,23 @@ class PreparationDuPoste(unittest.TestCase):
             "une carte illisible n'est plus signalée": (self.muter(
                 "Write-Warning (\"Windows n'a pas pu", "$null = (\"Windows n'a pas pu"),
                 "plus signalée"),
-            "le choix redevient automatique malgré une carte illisible": (self.muter(
-                "if ($carteIllisible) {", "if ($false) {"), "choix automatique"),
+            "le choix redevient automatique malgré un relevé incomplet": (self.muter(
+                "if ($releveIncomplet) {", "if ($false) {"), "choix automatique"),
+            "une erreur du relevé n'interdit plus le choix": (self.muter(
+                " -or $pannesDuReleve.Count -gt 0) -and -not $Adresse", ") -and -not $Adresse"),
+                "choix automatique"),
+            "toute erreur passe pour une panne": (self.muter(
+                '-notlike "CmdletizationQuery_NotFound*"', '-notlike "Rien*"'), "absent passe"),
+            "une erreur du relevé n'est plus signalée": (self.muter(
+                "if ($pannesDuReleve.Count -gt 0) {", "if ($false) {"), "plus signalée"),
             "un relevé en échec redit PC non relié": (self.muter(
-                "-or $erreursDuReleve.Count -gt 0)) {", ")) {"), "non relié"),
+                "-or $pannesDuReleve.Count -gt 0)) {", ")) {"), "non relié"),
             "l'étape 10 demande de nouveau de taper": (self.muter(
                 "if ($Suivi) { return }" + crlf, ""), "de taper la commande"),
             "le suivi n'est plus appelé": (self.muter(
                 "    if ($Suivi) { & $Suivi $etape $adressePc $pythonw }" + crlf, ""), "suivi"),
             "le choix à l'écran sans suivi": (self.muter(
-                "$carteIllisible) -and $Suivi", "$carteIllisible) -and $true"),
+                "$releveIncomplet) -and $Suivi", "$releveIncomplet) -and $true"),
                 "réservé au suivi"),
             "un numéro hors de la liste admis": (self.muter(
                 " -or [int]$numero -gt $choix.Count", ""), "hors de la liste"),

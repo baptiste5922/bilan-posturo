@@ -113,7 +113,7 @@ function Test-AutoriteDejaPubliee {
             ((Test-Path -LiteralPath $cleDuServeur) -and (Get-Item -LiteralPath $cleDuServeur -Force).Length -gt 0) -or
             (Test-Path -LiteralPath $copie) -or
             (@(Get-ChildItem -Path "Cert:\LocalMachine\Root" | Where-Object { $_.Subject -like "*CN=Autorite Bilan Posturologique*" }).Count -gt 0) -or
-            (@(Get-ScheduledTask -TaskName "BilanPosturo*").Count -gt 0)
+            ($tachesDuPc.Count -gt 0)
     } catch {
         return $true
     }
@@ -123,6 +123,7 @@ function Test-AutoriteDejaPubliee {
 
 $temoin = Join-Path $racine "installation.en-cours"
 $enService = $false
+$tachesDuPc = @()
 $codeFinal = 1
 $etatPoste = @{ Etape = -1; Adresse = ""; Pythonw = "" }
 $verrou = $null
@@ -139,12 +140,22 @@ try {
         throw "Une installation est deja en cours sur ce PC, dans une autre fenetre : la terminer ou la fermer avant de relancer. Rien n'a ete touche."
     }
 
+    # Un seul releve des taches, pour ses trois usages. Avec le joker, une absence ne leve rien ;
+    # un planificateur qui ne repond pas doit, lui, arreter : il ne vaut pas "aucune tache".
+    $planificateurMuet = $false
+    try {
+        $tachesDuPc = @(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop)
+    } catch {
+        $planificateurMuet = $true
+    }
     # Une tache en place pour CE dossier : l'installation est allee au moins jusque-la, par ce
     # script ou a la main. Le cabinet est tenu pour en service, quoi que dise le temoin.
-    $enService = [bool](Lire-Fait { @(Get-ScheduledTask -TaskName "BilanPosturo" -ErrorAction SilentlyContinue |
-        Where-Object { "$($_.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\') -eq $racine.TrimEnd('\') }).Count -gt 0 })
+    $enService = @($tachesDuPc | Where-Object { $_.TaskName -eq "BilanPosturo" -and
+        "$($_.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\') -eq $racine.TrimEnd('\') }).Count -gt 0
     $mode = "premiere"
     if ($enService) { $mode = "reinstallation" } elseif (Test-Path -LiteralPath $temoin) { $mode = "reprise" }
+    # Sans releve, le mode est inconnu : la ligne DEBUT n'en dit rien.
+    if ($planificateurMuet) { $mode = "" }
     $sac = Lire-Fait { "$((Get-MpComputerStatus -ErrorAction Stop).SmartAppControlState)" }
     if (@("On", "Off", "Eval") -cnotcontains "$sac") { $sac = "inconnu" }
     Consigner "DEBUT" @{
@@ -160,6 +171,10 @@ try {
     if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1 -or
             -not [Environment]::Is64BitProcess) {
         throw "Windows PowerShell 5.1 en 64 bits est requis : lancer Installer.cmd au double-clic. Rien n'a ete touche."
+    }
+
+    if ($planificateurMuet) {
+        throw "Le planificateur de taches de Windows ne repond pas : redemarrer le PC, puis relancer. Rien n'a ete touche."
     }
 
     $parent = [System.IO.Path]::GetDirectoryName($racine)
@@ -180,12 +195,10 @@ try {
 
     # Une seconde installation a cote de la premiere remplacerait sa tache et laisserait ses
     # bilans derriere elle.
-    foreach ($nomDeTache in @("BilanPosturo", "BilanPosturo-MiseAJour")) {
-        foreach ($tache in @(Get-ScheduledTask -TaskName $nomDeTache -ErrorAction SilentlyContinue)) {
-            $dossierDeLaTache = "$($tache.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\')
-            if ($dossierDeLaTache -ne $racine.TrimEnd('\')) {
-                throw "Une autre installation est en place sur ce PC (tache planifiee $nomDeTache) : la desinstaller d'abord avec desinstaller-demarrage.ps1, depuis son dossier, puis relancer. Rien n'a ete touche."
-            }
+    foreach ($tache in @($tachesDuPc | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName })) {
+        $dossierDeLaTache = "$($tache.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\')
+        if ($dossierDeLaTache -ne $racine.TrimEnd('\')) {
+            throw "Une autre installation est en place sur ce PC (tache planifiee $($tache.TaskName)) : la desinstaller d'abord avec desinstaller-demarrage.ps1, depuis son dossier, puis relancer. Rien n'a ete touche."
         }
     }
 

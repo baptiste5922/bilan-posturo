@@ -241,7 +241,7 @@ FORMES_DU_SCRIPT = {
 # Chaque trace, à elle seule, interdit d'effacer la clé d'autorité.
 TRACES_DU_CERTIFICAT = ('Join-Path $racine "cle.pem"', 'Join-Path $racine "certificat.pem"',
                         '"Pour la tablette\\autorite.crt"', '"Cert:\\LocalMachine\\Root"',
-                        "CN=Autorite Bilan Posturologique", 'Get-ScheduledTask -TaskName "BilanPosturo*"')
+                        "CN=Autorite Bilan Posturologique", "$tachesDuPc.Count -gt 0")
 
 
 def defauts_du_journal(code):
@@ -291,9 +291,10 @@ def defauts_de_l_etat_en_service(code):
     """Une tâche en place pour ce dossier l'emporte sur le témoin, et le témoin n'y est jamais
     écrit ; une seule installation à la fois."""
     defauts = []
-    affectation = re.findall(r"^[ \t]*\$enService = (?!\$false)(.*?\}\))[ \t]*$", code,
+    affectation = re.findall(r"^[ \t]*\$enService = (?!\$false)(.*?\.Count -gt 0)[ \t]*$", code,
                              re.DOTALL | re.MULTILINE)
-    if len(affectation) != 1 or "$temoin" in affectation[0] or "WorkingDirectory" not in affectation[0]:
+    if len(affectation) != 1 or "$temoin" in affectation[0] or "WorkingDirectory" not in affectation[0] \
+            or '$tachesDuPc | Where-Object { $_.TaskName -eq "BilanPosturo" -and' not in affectation[0]:
         defauts.append("le cabinet en service ne se juge plus à la seule tâche de ce dossier")
     ecriture = code.find("WriteAllText($temoin")
     englobants = [code[code.rfind("\n", 0, o) + 1:o].strip() for o in _blocs_englobants(code, ecriture)]
@@ -309,6 +310,15 @@ def defauts_de_l_etat_en_service(code):
         defauts.append("une seconde installation n'est plus refusée avant tout effet")
     if "catch [System.Threading.AbandonedMutexException] { $verrouTenu = $true }" not in code:
         defauts.append("le verrou d'une installation tuée n'est pas repris")
+    # Un seul relevé des tâches, qui échoue fort : « aucune tâche » ne doit pas pouvoir être une panne.
+    if code.count("Get-ScheduledTask") != 1 or not re.search(
+            r'try \{\s*\$tachesDuPc = @\(Get-ScheduledTask -TaskName "BilanPosturo\*" -ErrorAction Stop\)'
+            r'\s*\} catch \{\s*\$planificateurMuet = \$true\s*\}', code):
+        defauts.append("un planificateur muet se lit « aucune tâche »")
+    refus = re.search(r'if \(\$planificateurMuet\) \{\s*throw "Le planificateur', code)
+    if refus is None or not debut < refus.start() < code.find("Remove-Item -LiteralPath $temoin") \
+            or not refus.start() < ecriture:
+        defauts.append("un planificateur muet n'arrête plus avant tout effet")
     liberation, attente = code.find("ReleaseMutex()"), code.rfind("Read-Host")
     if liberation < 0 or liberation > attente:
         defauts.append("le verrou n'est pas libéré avant l'attente d'une touche")
@@ -497,8 +507,8 @@ class GardeDuGeste(unittest.TestCase):
             "un événement de plus": (self.muter(
                 '"REUSSITE", "FIN")', '"REUSSITE", "FIN", "NOTE")'), "evenementsDuJournal"),
             "la tâche ne l'emporte plus sur le témoin": (self.muter(
-                ".Count -gt 0 })" + crlf + '    $mode = "premiere"',
-                ".Count -gt 0 -and -not (Test-Path -LiteralPath $temoin) })" + crlf
+                "}).Count -gt 0" + crlf + '    $mode = "premiere"',
+                "-and -not (Test-Path -LiteralPath $temoin) }).Count -gt 0" + crlf
                 + '    $mode = "premiere"'), "seule tâche"),
             "le témoin écrit sur un cabinet en service": (self.muter(
                 "if (-not $enService) {", "if ($true) {"), "écrit sur un cabinet en service"),
@@ -512,6 +522,15 @@ class GardeDuGeste(unittest.TestCase):
                 '"certificat.pem"', '"x.pem"'), "trace du certificat"),
             "le magasin n'est plus une trace": (self.muter(
                 '"Cert:\\LocalMachine\\Root"', '"Cert:\\CurrentUser\\My"'), "trace du certificat"),
+            "l'échec du planificateur tu": (self.muter(
+                '"BilanPosturo*" -ErrorAction Stop', '"BilanPosturo*" -ErrorAction SilentlyContinue'),
+                "planificateur muet se lit"),
+            "l'échec du planificateur avalé": (self.muter(
+                "$planificateurMuet = $true", "$planificateurMuet = $false"),
+                "planificateur muet se lit"),
+            "le planificateur muet n'arrête plus": (self.muter(
+                "if ($planificateurMuet) {" + crlf + "        throw",
+                "if ($false) {" + crlf + "        throw"), "n'arrête plus"),
             "pas de verrou": (self.muter(
                 "if (-not $verrouTenu) {", "if ($false) {"), "seconde installation"),
             "un verrou abandonné bloque": (self.muter(
@@ -965,6 +984,35 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
         self.assertEqual(defauts, [])
         self.assertEqual([f.get("script") for e, f in lignes if e == "ECHEC"][-1],
                          "installer-demarrage.ps1")
+
+    def test_un_planificateur_muet_arrete_avant_tout_effet(self):
+        # Lu « aucune tâche », un cabinet en service passerait pour neuf.
+        with open(self.chemin("autorite-cle.pem"), "rb") as f:
+            cle = f.read()
+        avant = self.empreinte(self.bac)
+        enveloppe = self.chemin("enveloppe-planificateur.ps1")
+        arguments = " ".join(a if a.startswith("-") else "'%s'" % a
+                             for a in ["-Confirme"] + self.arguments_de_ci())
+        with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
+            f.write("function global:Get-ScheduledTask { [CmdletBinding()] param($TaskName) "
+                    "Write-Error 'planificateur en panne' }\n& '%s' %s\nexit $LASTEXITCODE\n" % (
+                        self.chemin("installer-poste.ps1").replace("'", "''"), arguments))
+        code, sortie = lancer_powershell(
+            [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", enveloppe],
+            nom="installer-poste", env=dict(os.environ))
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("Leplanificateurdetaches", _normaliser(sortie), sortie)
+        self.assertNotIn("Etape0:", _normaliser(sortie), sortie)
+        self.assertFalse(os.path.exists(self.chemin("installation.en-cours")))
+        with open(self.chemin("autorite-cle.pem"), "rb") as f:
+            self.assertEqual(f.read(), cle)
+        self.assertEqual(self.empreinte(self.bac), avant)
+        lignes, defauts = lire_journal(self.journal(self.bac))
+        self.assertEqual(defauts, [])
+        evenements = [e for e, _ in lignes]
+        rang = len(evenements) - 1 - evenements[::-1].index("DEBUT")
+        self.assertEqual(evenements[rang:], ["DEBUT", "ECHEC", "FIN"])
+        self.assertNotIn("mode", lignes[rang][1])
 
     def test_un_reseau_public_est_signale_sous_l_adresse(self):
         # Le relevé de Windows est remplacé : la catégorie réelle du lanceur ne se choisit pas.
@@ -1430,6 +1478,8 @@ function Get-NetIPConfiguration {
         }
         $carte
     }
+    # Ce qu'un Windows sain laisse toujours dans -ErrorVariable : une route ou un profil absent.
+    Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound"
 }
 """
 
@@ -1511,6 +1561,49 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         self.assertEqual(code, 0, sortie)
         self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
         self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+
+    def test_une_erreur_du_releve_interdit_le_choix_automatique(self):
+        # Une carte disparaît avec l'erreur : celle qui reste n'est pas choisie d'office.
+        code, plat, sortie = self.etape_3("panne;bonne")
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("asignaleuneerreur", plat, sortie)
+        self.assertIn("relanceravec-Adresse", plat, sortie)
+        self.assertNotIn("AdressedecePC:", plat, sortie)
+        code, plat, sortie = self.etape_3("panne;bonne", suivi=True, entree="1\r\n")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
+        code, plat, sortie = self.etape_3("panne;bonne", adresse="192.168.2.10")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("asignaleuneerreur", plat, sortie)
+
+    def test_une_absence_de_route_ou_de_profil_n_est_pas_une_panne(self):
+        code, plat, sortie = self.etape_3("bonne")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("AdressedecePC:192.168.1.10", plat, sortie)
+        self.assertNotIn("asignaleuneerreur", plat, sortie)
+
+    def test_le_releve_reel_du_poste_choisit_seul(self):
+        # Sans faux module. Le témoin d'abord : ce Windows sain laisse bien des erreurs.
+        environnement = environnement_windows_powershell(dict(os.environ))
+
+        def lancer(*arguments):
+            resultat = subprocess.run(
+                [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass"] + list(arguments),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=300, env=environnement)
+            sortie = resultat.stdout.decode("utf-8", "replace")
+            return resultat.returncode, _normaliser(sortie), sortie
+
+        code, plat, sortie = lancer(
+            "-Command", "$null = Get-NetIPConfiguration -ErrorAction SilentlyContinue "
+                        "-ErrorVariable e; Write-Host ('ERREURS|' + $e.Count)")
+        self.assertEqual(code, 0, sortie)
+        self.assertNotIn("ERREURS|0", plat, sortie)
+        code, plat, sortie = lancer("-File", os.path.join(self.bac, "preparer-poste.ps1"),
+                                    "-ArreterApres", "3", "-ReservationFaite")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("AdressedecePC:", plat, sortie)
+        self.assertNotIn("asignaleuneerreur", plat, sortie)
 
     def test_un_releve_en_echec_ne_dit_pas_pc_non_relie(self):
         for cartes in ("illisible", "panne"):

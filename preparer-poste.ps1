@@ -203,16 +203,23 @@ Write-Host "Etape 3 : adresse du PC."
 # joint la box. Une carte virtuelle ou un VPN sans passerelle n'entre pas dans le choix.
 # -ErrorAction : avec Hyper-V, une carte virtuelle peut faire echouer le releve de SA propriete
 # NetAdapter. Elle ne doit pas arreter l'installation, mais elle peut etre celle du cabinet : elle
-# est signalee, et rien n'est alors choisi a la place de la personne.
+# est signalee, et rien n'est alors choisi a la place de la personne. Toute autre erreur du releve
+# vaut de meme, car une carte peut avoir disparu avec elle.
 $releve = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue -ErrorVariable erreursDuReleve)
+# Un Windows sain en laisse toujours quelques-unes : une route ou un profil que la carte n'a pas.
+$pannesDuReleve = @($erreursDuReleve | Where-Object {
+    "$($_.FullyQualifiedErrorId)" -notlike "CmdletizationQuery_NotFound*" })
 $illisibles = @($releve | Where-Object { -not $_.NetAdapter })
 foreach ($carte in $illisibles) {
     Write-Warning ("Windows n'a pas pu decrire la carte '" + $carte.InterfaceAlias + "' : elle est ecartee. Verifier que l'adresse retenue est bien celle du reseau du cabinet.")
 }
+if ($pannesDuReleve.Count -gt 0) {
+    Write-Warning ("Le releve des cartes reseau a signale une erreur, une carte peut manquer : " + $pannesDuReleve[0])
+}
 $interfaces = @($releve | Where-Object {
     $_.NetAdapter.Status -eq "Up" -and $_.IPv4DefaultGateway -and $_.IPv4Address })
-if ($interfaces.Count -eq 0 -and ($illisibles.Count -gt 0 -or $erreursDuReleve.Count -gt 0)) {
-    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V), redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee. $($erreursDuReleve | Select-Object -First 1)"
+if ($interfaces.Count -eq 0 -and ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0)) {
+    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V), redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee. $($pannesDuReleve | Select-Object -First 1)"
 }
 if ($interfaces.Count -eq 0) {
     throw "PC non relie au reseau du cabinet : aucune interface en service n'a de passerelle IPv4. Brancher le cable ou rejoindre le Wi-Fi du cabinet, puis relancer. Aucune adresse n'a ete touchee."
@@ -229,8 +236,8 @@ if ($choix.Count -eq 0) {
     throw "L'adresse designee par -Adresse n'est portee par aucune interface en service ayant une passerelle. Aucune adresse n'a ete touchee."
 }
 # Sous installer-poste.ps1 (-Suivi), le choix se fait a l'ecran : -Adresse serait une ligne de commande.
-$carteIllisible = $illisibles.Count -gt 0 -and -not $Adresse
-if (($choix.Count -gt 1 -or $carteIllisible) -and $Suivi) {
+$releveIncomplet = ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0) -and -not $Adresse
+if (($choix.Count -gt 1 -or $releveIncomplet) -and $Suivi) {
     for ($i = 0; $i -lt $choix.Count; $i++) {
         Write-Host ("  {0}. {1} : {2}" -f ($i + 1), $choix[$i].Interface.InterfaceAlias, $choix[$i].Adresse.IPAddress)
     }
@@ -239,10 +246,10 @@ if (($choix.Count -gt 1 -or $carteIllisible) -and $Suivi) {
         throw "Numero hors de la liste : relancer et taper l'un des numeros affiches. Aucune adresse n'a ete touchee."
     }
     $choix = @($choix[[int]$numero - 1])
-    $carteIllisible = $false
+    $releveIncomplet = $false
 }
-if ($carteIllisible) {
-    throw "Une carte reseau n'a pas pu etre lue : verifier l'adresse du reseau du cabinet, puis relancer avec -Adresse <cette adresse>. Aucune adresse n'a ete touchee."
+if ($releveIncomplet) {
+    throw "Le releve des cartes reseau est incomplet : verifier l'adresse du reseau du cabinet, puis relancer avec -Adresse <cette adresse>. Aucune adresse n'a ete touchee."
 }
 if ($choix.Count -gt 1) {
     throw "Ce PC a plusieurs interfaces ou adresses en service (Wi-Fi et Ethernet, par exemple) : relancer avec -Adresse <adresse du reseau du cabinet>. Aucune adresse n'a ete touchee."
