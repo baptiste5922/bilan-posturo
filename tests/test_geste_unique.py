@@ -1036,8 +1036,9 @@ function Get-NetIPConfiguration {
             IPv4Address        = @([pscustomobject]@{ IPAddress = "192.168.$rang.10"; PrefixOrigin = "Dhcp" })
         }
         if ($nom -eq "illisible") {
-            $piege = New-Object System.Diagnostics.ProcessStartInfo
-            $piege.WindowStyle = @(1, 2)
+            # Un tableau ne se convertit pas en nombre : l'affectation lève à coup sûr.
+            $piege = New-Object System.Timers.Timer
+            $piege.Interval = @(1, 2)
         } else {
             $carte.NetAdapter = [pscustomobject]@{ Status = "Up"; MacAddress = "00-11-22-33-44-55" }
         }
@@ -1059,19 +1060,14 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         with open(cls.module, "w", encoding="ascii", newline="\r\n") as f:
             f.write(FAUX_RELEVE)
 
-    def etape_3(self, cartes, suivi=False, entree=""):
+    def lancer(self, instruction, cartes, entree=""):
         # Par un script lancé avec -File, comme au double-clic : -File exécute à la portée
         # GLOBALE, et c'est ce « Stop » global que voit la fonction d'un module. Par -Command,
-        # il resterait dans la portée du script et l'erreur n'arrêterait rien : le test
-        # passerait sans le correctif (constaté par mutation).
-        appel = "& '%s' -ArreterApres 3 -ReservationFaite" % os.path.join(
-            self.bac, "preparer-poste.ps1")
-        if suivi:
-            appel += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
+        # il resterait dans la portée du script et l'erreur n'arrêterait rien.
         enveloppe = os.path.join(self.bac, "enveloppe-releve.ps1")
         with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
-            f.write('$ErrorActionPreference = "Stop"\nImport-Module \'%s\'\n%s\nexit $LASTEXITCODE\n'
-                    % (self.module, appel))
+            f.write('$ErrorActionPreference = "Stop"\nImport-Module \'%s\'\n%s\n'
+                    % (self.module, instruction))
         resultat = subprocess.run(
             [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", enveloppe],
             input=entree.encode("ascii"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1079,6 +1075,27 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
                 dict(os.environ, BILAN_FAUSSES_CARTES=cartes)))
         sortie = resultat.stdout.decode("utf-8", "replace")
         return resultat.returncode, _normaliser(sortie), sortie
+
+    def etape_3(self, cartes, suivi=False, entree=""):
+        appel = "& '%s' -ArreterApres 3 -ReservationFaite" % os.path.join(
+            self.bac, "preparer-poste.ps1")
+        if suivi:
+            appel += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
+        return self.lancer(appel + "\nexit $LASTEXITCODE", cartes, entree)
+
+    def test_le_faux_releve_est_bien_fatal_sans_le_parametre(self):
+        # Le témoin de l'instrument : sans lui, les deux tests suivants passeraient à vide.
+        code, plat, sortie = self.lancer(
+            "$lues = @(Get-NetIPConfiguration)\nWrite-Host ('LUES|' + $lues.Count)",
+            "illisible;bonne")
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("Interval", plat, sortie)
+        self.assertNotIn("LUES|", plat, sortie)
+        code, plat, sortie = self.lancer(
+            "$lues = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue)\n"
+            "Write-Host ('LUES|' + $lues.Count)", "illisible;bonne")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("LUES|2", plat, sortie)
 
     def test_une_carte_illisible_est_ecartee_et_non_fatale(self):
         code, plat, sortie = self.etape_3("illisible;bonne")
