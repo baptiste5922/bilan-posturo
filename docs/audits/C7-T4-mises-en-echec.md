@@ -10,6 +10,9 @@ Exécution `workflow_dispatch` avec `mises_en_echec=true`, commit `4509985`, lan
 `win25-vs2026 20261213.340.1` :
 <https://github.com/baptiste5922/bilan-posturo/actions/runs/51151116391>
 
+Les seize travaux sont verts. Le travail `test (macos-latest, 3.14)`, annulé sans aucune étape faute de
+lanceur, a été relancé seul.
+
 | Variante | Mutation du produit | Constat attendu | Premier constat faux | Observé |
 |---|---|---|---|---|
 | `aucune` | aucune (témoin) | aucun | aucun, 23 sur 23 | verte, 249 s |
@@ -24,6 +27,9 @@ Exécution `workflow_dispatch` avec `mises_en_echec=true`, commit `4509985`, lan
 La livraison a avait été jouée seule auparavant (commit `3e8cf68`, onze constats, X1, X2 et X6 rougissant
 chacune le sien) :
 <https://github.com/baptiste5922/bilan-posturo/actions/runs/51144371547>
+
+Dans cette exécution, `test (windows-latest, 3.9)` a d'abord rougi sur un défaut étranger à la recette
+(contrat, « Défauts découverts ») ; relancé seul après capture, il est vert.
 
 ## Les gardes sans Windows (`tests/test_recette_parc.py`)
 
