@@ -3085,13 +3085,17 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         sortie = resultat.stdout.decode("utf-8", "replace")
         return resultat.returncode, _normaliser(sortie), sortie
 
-    def etape_3(self, cartes, suivi=False, entree="", adresse=None, sous_try=False):
+    def etape_3(self, cartes, suivi=False, entree="", adresse=None, sous_try=False,
+                absente=None):
         appel = "& '%s' -ArreterApres 3 -ReservationFaite" % os.path.join(
             self.bac, "preparer-poste.ps1")
         if adresse:
             appel += " -Adresse " + adresse
         if suivi:
             appel += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
+        if absente:
+            # Un alias passe avant toute fonction : la commande ne s'exécute pas du tout.
+            appel = "Set-Alias -Name %s -Value Commande-Absente\n%s" % (absente, appel)
         if sous_try:
             # Comme sous installer-poste.ps1. « BRUT » ne sort que d'une erreur d'affectation
             # qui aurait traversé le script : un refus voulu garde son seul message.
@@ -3201,6 +3205,18 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
                                                       sous_try=sous_try)
                     self.assertEqual(code, 0, sortie)
                     self.assertIn("asignaleuneerreur", plat, sortie)
+
+    def test_une_commande_absente_est_une_erreur_du_releve(self):
+        # Un module de Windows cassé : -ErrorVariable ne reçoit rien d'une commande qui ne
+        # s'exécute pas, seul le `catch` de chaque lecture peut le dire.
+        for commande in ("Get-NetRoute", "Get-NetAdapter", "Get-NetIPAddress"):
+            for sous_try in (False, True):
+                with self.subTest(commande=commande, sous_try=sous_try):
+                    code, plat, sortie = self.etape_3("bonne", sous_try=sous_try, absente=commande)
+                    self.assertNotEqual(code, 0, sortie)
+                    self.assertIn("asignaleuneerreur", plat, sortie)
+                    self.assertIn("Lerelevedescartesreseauaechoue", plat, sortie)
+                    self.assertNotIn("PCnonrelie", plat, sortie)
 
     def test_une_absence_de_route_ou_de_profil_n_est_pas_une_panne(self):
         for sous_try in (False, True):
