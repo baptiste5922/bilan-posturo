@@ -975,7 +975,9 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
                     a if a.startswith("-") else "'%s'" % a
                     for a in ["-Confirme"] + self.arguments_de_ci())
                 with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
-                    f.write("function global:Get-NetConnectionProfile { [CmdletBinding()] param() "
+                    # Sans `param` : `Get-NetIPConfiguration` appelle lui aussi ce cmdlet, avec
+                    # des paramètres que la fonction de remplacement doit avaler.
+                    f.write("function global:Get-NetConnectionProfile { "
                             "[pscustomobject]@{ Name = 'essai'; NetworkCategory = '%s' } }\n"
                             "& '%s' %s\nexit $LASTEXITCODE\n" % (
                                 categorie, self.chemin("installer-poste.ps1").replace("'", "''"),
