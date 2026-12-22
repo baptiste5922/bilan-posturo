@@ -1100,8 +1100,8 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   copie de « Pour la tablette » va avec la clé : le support compare avant de remettre ; (7) pour
 >   un `dossier_pdf` réseau ou derrière une jonction, « activer BitLocker » n'est pas le bon geste.
 > - **C3-T3e e2 — Le retour : livrée sur la branche `c3-t3e2-retour` (22 décembre 2026), NON
->   fusionnée, EMPILÉE sur e1 ; audit CONFORME SOUS RÉSERVE et revue À CORRIGER, **corrections
->   livrées, à relire**.** `Desinstaller.cmd` et
+>   fusionnée, EMPILÉE sur e1 ; audit et revue faits et corrigés, réaudit CONFORME
+>   (`docs/audits/C3-T3e2.md`, `docs/revues/C3-T3e2.md`).** `Desinstaller.cmd` et
 >   `desinstaller-poste.ps1` (tâches, pare-feu, autorité par son empreinte, « Pour la tablette »,
 >   Python embarqué, témoin ; le dossier, les bilans, la configuration et les clés restent) ;
 >   `installer-poste.ps1` annule une installation ratée commencée sans cabinet en service, et ne
@@ -1109,7 +1109,7 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   `docs/audits/C3-T3e2-mises-en-echec.md` ; fiche VM §11 (8.e2.7, **à jouer par Baptiste** : aucun
 >   double-clic, aucun vrai Ctrl+C, aucune tablette). **Aucun paquet au prospect** avant la fiche VM.
 >   **Relevé, hors périmètre :** (1) `desinstaller-demarrage.ps1` conseille à l'écran de supprimer la
->   règle de pare-feu à la main, au milieu d'un retrait qui la supprime ensuite ; (2) son
+>   règle de pare-feu à la main (tu pendant le retrait depuis les corrections) ; (2) son
 >   `Get-ScheduledTask -ErrorAction SilentlyContinue` lit une panne comme une absence (le retrait relit
 >   les tâches après lui) ; (3) ce qu'une installation tuée avait posé n'est pas retiré par
 >   l'annulation de la reprise (voulu : seul `Desinstaller.cmd` le retire).
@@ -1120,7 +1120,8 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   (notes d'e2 du contrat) : numéro de processus réattribué, droits resserrés non rendus d'un
 >   cabinet sans tâche, Ctrl+C entre `/sante` et la réussite, autre console pendant
 >   `installer-demarrage.ps1`, tâche `BilanPosturo-…` ajoutée à la main (support), jonction non
->   mesurée sous Windows 10.
+>   mesurée sous Windows 10. **Reste du réaudit (faible, R-1) :** `Desinstaller` joué depuis un autre
+>   dossier retire la règle et le Python d'un cabinet sans tâche dont le serveur est éteint.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**
