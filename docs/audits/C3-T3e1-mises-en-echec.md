@@ -52,3 +52,31 @@ le faux relevé cesse de lever, il rougit au lieu de laisser les deux autres pas
 
 `EtapeReseauSousWindows` simule la carte illisible : **aucun PC avec Hyper-V n'a été essayé**. La
 forme de l'erreur est celle du run 50909003524.
+
+## Corrections d'audit et de revue (22 décembre 2026)
+
+Même méthode : copie jetable sans `origin`, branches supprimées ensuite. La CI Windows des branches
+jetables est réduite à `tests.test_geste_unique`. Témoin : la CI de la branche, sept jobs.
+
+| Constat | Mutation | Statique (`python3`, `-O`, 3.9.6) | Windows |
+|---|---|---|---|
+| Témoin oublié | témoin écrit sur un cabinet en service | rouge | rouge, run 50948587774 |
+| Témoin oublié | la tâche ne l'emporte plus sur le témoin | rouge | rouge, run 50948596859 |
+| Témoin oublié | traces du certificat non cherchées | rouge | rouge, run 50948587774 (la clé est refaite) |
+| Témoin oublié | témoin périmé gardé | rouge | non jouée |
+| `PSModulePath` | `Join-Path` avant la réduction (script) | rouge | rouge, run 50948587774 : **le module piégé s'exécute** |
+| `PSModulePath` | `Join-Path` avant la réduction (lanceur) | rouge | non jouée (processus non élevé) |
+| Une seule installation | refus retiré | rouge | rouge, run 50948587774 |
+| Une seule installation | verrou abandonné non repris | rouge | rouge, run 50948596859 |
+| Formes du journal | `ligne`, puis `erreur`, relâchées à `.` | rouge | sans objet (garde statique) |
+| Réseau Public | avertissement retiré | rouge | rouge, run 50949925234 |
+| Carte illisible | choix automatique rétabli | rouge | rouge, run 50948596859 |
+| Étape 10 | retour retiré | rouge | rouge, run 50948596859 |
+| Dérogation à l'écran | remplacement du message retiré | rouge | rouge, run 50948596859 |
+
+Deux tests neufs étaient faux à leur premier passage, et la CI l'a dit : le faux
+`Get-NetConnectionProfile` était aussi appelé par `Get-NetIPConfiguration` (runs 50944534135,
+50948587774) ; les sous-cas des traces s'enchaînaient quand le premier rougissait.
+
+**Non mesuré.** Aucun essai sur un vrai PC : ni double-clic, ni deux fenêtres à la main, ni carte
+Hyper-V réelle, ni réseau réellement classé Public.
