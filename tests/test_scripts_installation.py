@@ -1347,6 +1347,28 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
             defauts.append("la lecture par %s n'est pas gardée" % commande)
     if "if ($adaptateurs.Count -eq 1) { $adaptateur = $adaptateurs[0] }" not in code:
         defauts.append("deux adaptateurs au même numéro passent pour une carte lisible")
+    # La passerelle affichée : celle de la carte choisie, et de sa route de plus faible métrique.
+    if "$passerelle = @($choix[0].Interface.IPv4DefaultGateway)[0].NextHop" not in code:
+        defauts.append("la passerelle affichée n'est pas celle de la carte choisie")
+    if "Where-Object { $_.InterfaceIndex -eq $index } | Sort-Object -Property RouteMetric)" not in code:
+        defauts.append("la route de plus faible métrique n'est pas la première")
+    # Audit e4, F-1 : une carte virtuelle ou sur liaison est signalée AVANT la confirmation.
+    signalement = re.search(
+        r"if \(\$choix\[0\]\.Interface\.NetAdapter\.HardwareInterface -eq \$false -or "
+        r'\$passerelle -eq "0\.0\.0\.0"\) \{\s*Write-Warning', code)
+    question = code.find("$reponse = Read-Host")
+    if signalement is None or question < 0 or signalement.start() > question:
+        defauts.append("une carte virtuelle n'est pas signalée avant la confirmation")
+    # F-2 : sous un relevé incomplet, le menu et le refus disent quoi faire sans la bonne carte.
+    consigne = re.search(
+        r'if \(\$releveIncomplet\) \{\s*\$sortie = "[^"]*VPN[^"]*"\s*'
+        r'Write-Host "[^"]*n\'en choisir aucune[^"]*\$sortie"\s*'
+        r'\$refusDuNumero = "[^"]*\$sortie"', code)
+    invite = code.find("Read-Host 'Numero de la ligne")
+    if consigne is None or invite < 0 or consigne.start() > invite:
+        defauts.append("le menu ne dit pas quoi faire quand la carte du cabinet manque")
+    if 'throw "$refusDuNumero Aucune adresse' not in code:
+        defauts.append("le refus du numéro ne reprend pas la consigne")
     # C3-T3e e1 : une carte que Windows n'arrive pas à décrire (Hyper-V) n'arrête pas le relevé ;
     # elle est signalée, interdit de choisir à la place de la personne, et un relevé en échec ne
     # se confond pas avec un PC débranché.
@@ -1699,6 +1721,22 @@ class PreparationDuPoste(unittest.TestCase):
                 "-AddressFamily IPv4 -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve",
                 "-AddressFamily IPv4 -ErrorAction SilentlyContinue"),
                 "Get-NetIPAddress n'est pas gardée"),
+            "la passerelle de la première route du PC": (self.muter(
+                "$passerelle = @($choix[0].Interface.IPv4DefaultGateway)[0].NextHop",
+                "$passerelle = $routes[0].NextHop"), "celle de la carte choisie"),
+            "les routes d'une carte dans l'ordre rendu": (self.muter(
+                " | Sort-Object -Property RouteMetric)", ")"), "plus faible métrique"),
+            "l'adaptateur non matériel passe sans un mot": (self.muter(
+                "HardwareInterface -eq $false -or ", "HardwareInterface -eq $null -or "),
+                "signalée avant la confirmation"),
+            "la route sur liaison passe sans un mot": (self.muter(
+                ' -or $passerelle -eq "0.0.0.0"', ""), "signalée avant la confirmation"),
+            "le menu incomplet n'a plus sa consigne": (self.muter(
+                'Write-Host "Si la carte du cabinet', '$null = "Si la carte du cabinet'),
+                "quand la carte du cabinet manque"),
+            "le refus redevient « taper un numéro »": (self.muter(
+                'throw "$refusDuNumero Aucune adresse',
+                'throw "Numero hors de la liste. Aucune adresse'), "reprend pas la consigne"),
             "deux adaptateurs au même numéro admis": (self.muter(
                 "if ($adaptateurs.Count -eq 1)", "if ($adaptateurs.Count -ge 1)"),
                 "deux adaptateurs"),
@@ -1706,7 +1744,8 @@ class PreparationDuPoste(unittest.TestCase):
                 "Write-Warning (\"Windows n'a pas pu", "$null = (\"Windows n'a pas pu"),
                 "plus signalée"),
             "le choix redevient automatique malgré un relevé incomplet": (self.muter(
-                "if ($releveIncomplet) {", "if ($false) {"), "choix automatique"),
+                "if ($releveIncomplet) {" + crlf + "    throw",
+                "if ($false) {" + crlf + "    throw"), "choix automatique"),
             "une erreur du relevé n'interdit plus le choix": (self.muter(
                 " -or $pannesDuReleve.Count -gt 0) -and -not $Adresse", ") -and -not $Adresse"),
                 "choix automatique"),

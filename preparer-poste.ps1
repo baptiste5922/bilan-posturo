@@ -214,7 +214,8 @@ try {
     $routes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve)
 } catch { $erreursDuReleve += $_ }
 $releve = @(foreach ($index in @($routes | ForEach-Object { $_.InterfaceIndex } | Sort-Object -Unique)) {
-    $passerelles = @($routes | Where-Object { $_.InterfaceIndex -eq $index })
+    # La premiere est celle qu'on affiche : la route de plus faible metrique.
+    $passerelles = @($routes | Where-Object { $_.InterfaceIndex -eq $index } | Sort-Object -Property RouteMetric)
     $adaptateurs = @()
     $adresses = @()
     try {
@@ -246,7 +247,7 @@ if ($pannesDuReleve.Count -gt 0) {
 $interfaces = @($releve | Where-Object {
     $_.NetAdapter.Status -eq "Up" -and $_.IPv4DefaultGateway -and $_.IPv4Address })
 if ($interfaces.Count -eq 0 -and ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0)) {
-    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V), redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee."
+    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V) ou couper le VPN, redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee."
 }
 if ($interfaces.Count -eq 0) {
     throw "PC non relie au reseau du cabinet : aucune interface en service n'a de passerelle IPv4. Brancher le cable ou rejoindre le Wi-Fi du cabinet, puis relancer. Aucune adresse n'a ete touchee."
@@ -268,9 +269,17 @@ if (($choix.Count -gt 1 -or $releveIncomplet) -and $Suivi) {
     for ($i = 0; $i -lt $choix.Count; $i++) {
         Write-Host ("  {0}. {1} : {2}" -f ($i + 1), $choix[$i].Interface.InterfaceAlias, $choix[$i].Adresse.IPAddress)
     }
+    # Releve incomplet : la carte du cabinet peut manquer a la liste, et l'invite, seule, pousserait
+    # a en prendre une autre.
+    $refusDuNumero = "Numero hors de la liste : relancer et taper l'un des numeros affiches."
+    if ($releveIncomplet) {
+        $sortie = "desactiver les cartes reseau virtuelles inutilisees (Hyper-V) ou couper le VPN, redemarrer le PC, puis relancer."
+        Write-Host "Si la carte du cabinet n'est pas dans la liste, n'en choisir aucune (appuyer sur Entree) : $sortie"
+        $refusDuNumero = "Numero hors de la liste : aucune carte choisie. Si la carte du cabinet n'y etait pas : $sortie"
+    }
     $numero = "$(Read-Host 'Numero de la ligne du reseau du cabinet')".Trim()
     if ($numero -notmatch '^[1-9][0-9]?\z' -or [int]$numero -gt $choix.Count) {
-        throw "Numero hors de la liste : relancer et taper l'un des numeros affiches. Aucune adresse n'a ete touchee."
+        throw "$refusDuNumero Aucune adresse n'a ete touchee."
     }
     $choix = @($choix[[int]$numero - 1])
     $releveIncomplet = $false
@@ -297,6 +306,12 @@ Write-Host "Passerelle (box) : $passerelle"
 Write-Host "Reserver cette adresse pour cette adresse MAC dans la box (interface d'administration : http://$passerelle), puis revenir ici."
 if ($choix[0].Adresse.PrefixOrigin -eq "Manual") {
     Write-Warning "Cette adresse est posee a la main sur le PC : ce n'est pas la voie retenue (reservation dans la box, docs/adressage.md). Elle fonctionne, mais la box peut la reattribuer."
+}
+# Un VPN peut remplacer la route de la box : seul releve, il serait retenu sans un mot. Ni refus ni
+# choix impose, car un commutateur Hyper-V externe porte bien l'adresse du cabinet. Une propriete
+# absente ne declenche rien.
+if ($choix[0].Interface.NetAdapter.HardwareInterface -eq $false -or $passerelle -eq "0.0.0.0") {
+    Write-Warning "Cette carte est virtuelle (VPN ou Hyper-V). Si un VPN est actif : repondre non, le couper, puis relancer."
 }
 if ($ReservationFaite) {
     Write-Host "Reservation declaree faite (-ReservationFaite)."

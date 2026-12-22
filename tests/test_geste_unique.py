@@ -2927,6 +2927,25 @@ class AnnulationSousWindows(Poste, unittest.TestCase):
         self.assertEqual(self.etapes_retirees(bac), [], sortie)
         self.exiger_rien_de_pose(bac, sortie)
 
+    def test_apres_un_non_devant_un_vpn_la_relance_reussit(self):
+        # La première fois, seul le VPN porte une route : la personne répond non. VPN coupé, la
+        # seconde exécution relève les vraies cartes et va jusqu'au bout.
+        bac = self.paquet()
+        vpn = ("$env:BILAN_FAUSSES_CARTES = 'sur-liaison'\n%s\n"
+               "function global:Read-Host { param($Prompt) Write-Host $Prompt; return 'non' }\n"
+               % FAUX_RELEVE)
+        arguments = [a for a in self.arguments_de_ci()
+                     if a not in ("-ReservationFaite", "-Adresse", self.adresse)]
+        code, sortie = self.lancer_sous_faux(bac, vpn, "installer-poste.ps1", arguments)
+        plat = _normaliser(sortie)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertLess(plat.index("Cettecarteestvirtuelle"), plat.index("Taperoui"), sortie)
+        self.assertIn("Reservationnonconfirmee", plat, sortie)
+        self.exiger_rien_de_pose(bac, sortie)
+        self.assertFalse(os.path.exists(os.path.join(bac, "certificat.pem")))
+        sortie = self.exiger_une_reussite(bac, "reprise")
+        self.assertIn("AdressedecePC:%s" % self.adresse, _normaliser(sortie), sortie)
+
     def test_un_arret_du_pipeline_joue_l_annulation(self):
         # Ce que fait Ctrl+C : aucun `catch`, les seuls `finally`. Le vrai Ctrl+C est sur la VM.
         bac = self.paquet()
@@ -2952,7 +2971,12 @@ class AnnulationSousWindows(Poste, unittest.TestCase):
 # `try`. La même forme d'erreur sort des commandes lues carte par carte.
 #   bonne, debranchee : une carte décrite, en service ou non
 #   illisible         : la lecture de la carte lève l'erreur d'affectation
-#   double            : deux adaptateurs pour le même numéro, cause probable de la panne réelle
+#   double            : deux adaptateurs pour le même numéro, la cause de la panne réelle
+#   virtuelle         : adaptateur non matériel (VPN, commutateur Hyper-V)
+#   sur-liaison       : route par défaut sans passerelle, NextHop 0.0.0.0 (VPN)
+#   sans-propriete    : adaptateur qui ne dit pas s'il est matériel
+#   deux-routes       : deux routes par défaut, la moins bonne rendue la première
+#   deux-adresses     : deux adresses sur la carte
 #   sans-adresse      : la lecture des adresses lève l'erreur d'affectation
 #   panne             : une erreur qui n'arrête rien, et la carte disparaît avec elle
 #   tout              : le relevé entier lève, plus aucune carte
@@ -3012,7 +3036,12 @@ function Get-NetRoute {
             Write-Error "panne du releve"
             continue
         }
-        [pscustomobject]@{ InterfaceIndex = $rang; InterfaceAlias = "Carte $rang"; NextHop = "192.168.$rang.1" }
+        $passerelle = "192.168.$rang.1"
+        if ($nom -eq "sur-liaison") { $passerelle = "0.0.0.0" }
+        if ($nom -eq "deux-routes") {
+            [pscustomobject]@{ InterfaceIndex = $rang; InterfaceAlias = "Carte $rang"; NextHop = "192.168.$rang.254"; RouteMetric = 500 }
+        }
+        [pscustomobject]@{ InterfaceIndex = $rang; InterfaceAlias = "Carte $rang"; NextHop = $passerelle; RouteMetric = 25 }
     }
     Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound_DestinationPrefix"
 }
@@ -3028,7 +3057,11 @@ function Get-NetAdapter {
     }
     $etat = "Up"
     if ($nom -eq "debranchee") { $etat = "Disconnected" }
-    [pscustomobject]@{ Status = $etat; MacAddress = "00-11-22-33-44-0$InterfaceIndex" }
+    if ($nom -eq "sans-propriete") {
+        [pscustomobject]@{ Status = $etat; MacAddress = "00-11-22-33-44-0$InterfaceIndex" }
+    } else {
+        [pscustomobject]@{ Status = $etat; MacAddress = "00-11-22-33-44-0$InterfaceIndex"; HardwareInterface = ($nom -ne "virtuelle") }
+    }
     if ($nom -eq "double") {
         [pscustomobject]@{ Status = $etat; MacAddress = "00-11-22-33-44-99" }
     }
@@ -3044,6 +3077,9 @@ function Get-NetIPAddress {
         return
     }
     [pscustomobject]@{ IPAddress = "192.168.$InterfaceIndex.10"; PrefixOrigin = "Dhcp" }
+    if (@(Get-FaussesCartes)[$InterfaceIndex - 1] -eq "deux-adresses") {
+        [pscustomobject]@{ IPAddress = "192.168.$InterfaceIndex.11"; PrefixOrigin = "Dhcp" }
+    }
     Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound_InterfaceIndex"
 }
 """
@@ -3086,9 +3122,10 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         return resultat.returncode, _normaliser(sortie), sortie
 
     def etape_3(self, cartes, suivi=False, entree="", adresse=None, sous_try=False,
-                absente=None):
-        appel = "& '%s' -ArreterApres 3 -ReservationFaite" % os.path.join(
-            self.bac, "preparer-poste.ps1")
+                absente=None, reservation=True):
+        appel = "& '%s' -ArreterApres 3" % os.path.join(self.bac, "preparer-poste.ps1")
+        if reservation:
+            appel += " -ReservationFaite"
         if adresse:
             appel += " -Adresse " + adresse
         if suivi:
@@ -3159,6 +3196,8 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
                     self.assertIn("n'apaspudecrirelacarte'Carte1'", plat, sortie)
                     self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
                     self.assertIn("AdresseMAC:00-11-22-33-44-02", plat, sortie)
+                    self.assertIn("Passerelle(box):192.168.2.1", plat, sortie)
+                    self.assertIn("http://192.168.2.1)", plat, sortie)
                     self.assertIn("Arretdemandeapresl'etape3", plat, sortie)
 
     def test_une_carte_illisible_interdit_le_choix_automatique(self):
@@ -3274,12 +3313,21 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         self.assertRegex(sortie, r"Adresse MAC\s*: [0-9A-F]{2}(-[0-9A-F]{2}){5}")
         self.assertRegex(sortie, r"Passerelle \(box\)\s*: [0-9]+(\.[0-9]+){3}")
         # Le nom de la carte, que le menu et les avertissements affichent, est porté par la route.
+        virtuelle = "Cettecarteestvirtuelle" in plat
         code, plat, sortie = lancer(
             "-Command", "Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | "
-                        "ForEach-Object { Write-Host ('NOM|' + $_.InterfaceIndex + '|' + "
-                        "$_.InterfaceAlias) }")
+                        "ForEach-Object { $a = Get-NetAdapter -InterfaceIndex $_.InterfaceIndex; "
+                        "Write-Host ('CARTE|' + $_.InterfaceAlias + '|' + $a.HardwareInterface + "
+                        "'|' + $_.NextHop + '|' + $_.RouteMetric) }")
         self.assertEqual(code, 0, sortie)
-        self.assertRegex(sortie, r"NOM\|[0-9]+\|\S")
+        sys.stderr.write("ROUTES_PAR_DEFAUT\n%s\n" % sortie.strip())
+        cartes = re.findall(r"CARTE\|([^|\r\n]+)\|(True|False)\|([0-9.]+)\|([0-9]+)", sortie)
+        # Les trois propriétés lues par le script existent sur un vrai Windows : absente,
+        # `HardwareInterface` ne déclencherait jamais rien.
+        self.assertTrue(cartes, sortie)
+        if len(cartes) == 1:
+            self.assertEqual(virtuelle, cartes[0][1] == "False" or cartes[0][2] == "0.0.0.0",
+                             sortie)
 
     def test_un_releve_en_echec_ne_dit_pas_pc_non_relie(self):
         for cartes in ("illisible", "panne", "double", "tout", "tout;bonne"):
@@ -3295,6 +3343,107 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
                 code, plat, sortie = self.etape_3("debranchee", sous_try=sous_try)
                 self.assertNotEqual(code, 0, sortie)
                 self.assertIn("PCnonrelie", plat, sortie)
+
+    VIRTUELLE = "Cettecarteestvirtuelle(VPNouHyper-V)"
+
+    def test_la_passerelle_affichee_est_celle_de_la_carte_choisie(self):
+        for entree, rang in (("1\r\n", 1), ("2\r\n", 2)):
+            with self.subTest(rang=rang):
+                code, plat, sortie = self.etape_3("bonne;bonne", suivi=True, entree=entree)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("Passerelle(box):192.168.%d.1" % rang, plat, sortie)
+                self.assertIn("AdresseMAC:00-11-22-33-44-0%d" % rang, plat, sortie)
+
+    def test_deux_routes_sur_une_carte_la_plus_faible_metrique_est_affichee(self):
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("deux-routes", suivi=True, sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("Passerelle(box):192.168.1.1", plat, sortie)
+                self.assertNotIn("192.168.1.254", plat, sortie)
+                # Une seule carte : aucun menu.
+                self.assertNotIn("1.Carte1", plat, sortie)
+
+    def test_deux_adresses_sur_une_carte_font_deux_choix(self):
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("deux-adresses", sous_try=sous_try)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("plusieursinterfacesouadresses", plat, sortie)
+                code, plat, sortie = self.etape_3("deux-adresses", suivi=True, entree="2\r\n",
+                                                  sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("2.Carte1:192.168.1.11", plat, sortie)
+                self.assertIn("AdressedecePC:192.168.1.11", plat, sortie)
+                self.assertIn("AdresseMAC:00-11-22-33-44-01", plat, sortie)
+                self.assertIn("Passerelle(box):192.168.1.1", plat, sortie)
+                code, plat, sortie = self.etape_3("deux-adresses", adresse="192.168.1.11",
+                                                  sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("AdressedecePC:192.168.1.11", plat, sortie)
+
+    def test_une_carte_virtuelle_ou_sur_liaison_est_signalee_avant_la_question(self):
+        # Ni refus ni menu : la carte est retenue, et la personne prévenue avant de confirmer.
+        for cartes in ("virtuelle", "sur-liaison"):
+            for sous_try in (False, True):
+                with self.subTest(cartes=cartes, sous_try=sous_try):
+                    code, plat, sortie = self.etape_3(cartes, suivi=True, entree="oui\r\n",
+                                                      reservation=False, sous_try=sous_try)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertNotIn("1.Carte1", plat, sortie)
+                    self.assertIn(self.VIRTUELLE, plat, sortie)
+                    self.assertIn("repondrenon,lecouper,puisrelancer", plat, sortie)
+                    self.assertLess(plat.index(self.VIRTUELLE), plat.index("Taperoui"), sortie)
+                    code, plat, sortie = self.etape_3(cartes, suivi=True, entree="non\r\n",
+                                                      reservation=False, sous_try=sous_try)
+                    self.assertNotEqual(code, 0, sortie)
+                    self.assertIn("Reservationnonconfirmee", plat, sortie)
+
+    def test_la_carte_virtuelle_est_signalee_au_menu_et_par_adresse(self):
+        for cartes in ("bonne;virtuelle", "bonne;sur-liaison"):
+            with self.subTest(cartes=cartes):
+                for entree, attendu in (("2\r\n", True), ("1\r\n", False)):
+                    code, plat, sortie = self.etape_3(cartes, suivi=True, entree=entree)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertEqual(self.VIRTUELLE in plat, attendu, sortie)
+                for adresse, attendu in (("192.168.2.10", True), ("192.168.1.10", False)):
+                    code, plat, sortie = self.etape_3(cartes, adresse=adresse)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertEqual(self.VIRTUELLE in plat, attendu, sortie)
+
+    def test_une_carte_materielle_ou_muette_sur_ce_point_ne_declenche_rien(self):
+        for cartes in ("bonne", "sans-propriete"):
+            for sous_try in (False, True):
+                with self.subTest(cartes=cartes, sous_try=sous_try):
+                    code, plat, sortie = self.etape_3(cartes, sous_try=sous_try)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertNotIn("virtuelle", plat, sortie)
+
+    def test_le_menu_d_un_releve_incomplet_dit_quoi_faire_si_la_carte_manque(self):
+        sortir = "couperleVPN,redemarrerlePC,puisrelancer."
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("illisible;bonne", suivi=True, entree="1\r\n",
+                                                  sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("n'enchoisiraucune(appuyersurEntree):", plat, sortie)
+                self.assertIn(sortir, plat, sortie)
+                # Au double-clic, aucune ligne de commande n'est demandée.
+                self.assertNotIn("-Adresse", plat, sortie)
+                code, plat, sortie = self.etape_3("illisible;bonne", suivi=True, entree="\r\n",
+                                                  sous_try=sous_try)
+                self.assertNotEqual(code, 0, sortie)
+                refus = plat[plat.index("Numerohorsdelaliste"):]
+                self.assertIn("aucunecartechoisie.", refus, sortie)
+                self.assertIn(sortir, refus, sortie)
+                self.assertNotIn("taperl'un", refus, sortie)
+                self.assertNotIn("-Adresse", plat, sortie)
+                # Une liste complète : ni consigne sous le menu, ni dans le refus.
+                code, plat, sortie = self.etape_3("bonne;bonne", suivi=True, entree="\r\n",
+                                                  sous_try=sous_try)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("taperl'undesnumerosaffiches", plat, sortie)
+                self.assertNotIn("VPN", plat, sortie)
 
     def test_deux_interfaces_se_departagent_a_l_ecran_sous_suivi(self):
         code, plat, sortie = self.etape_3("bonne;bonne", suivi=True, entree="2\r\n")
