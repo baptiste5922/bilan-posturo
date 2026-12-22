@@ -51,4 +51,6 @@ lignes de journal répétées par la console imprimées, ou `journal.log` lu par
 **Une faute corrigée après l'exécution 51151116391.** Le produit écrit chaque ligne de `journal.log` sur la
 sortie d'erreur aussi : en cas d'échec, la sortie de `maj.py verifier` imprimée par le pilote en portait
 (lignes `MAJ_…`, sans nom ni adresse ; visibles dans les journaux des mises en échec de cette exécution).
-Ces lignes sont désormais retirées de toute sortie console avant impression.
+Ces lignes sont désormais retirées de toute sortie console avant impression. Rejouée sur le code corrigé
+(commit `c1e4d28`), la même matrice rend les mêmes sept constats, témoin vert, et les seize travaux sont
+verts : <https://github.com/baptiste5922/bilan-posturo/actions/runs/51163435088>
