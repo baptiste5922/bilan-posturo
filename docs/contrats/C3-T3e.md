@@ -655,9 +655,10 @@ Ces notes **priment** sur le point 2 des notes d'e1 et le point 5 de ses correct
 façon de relever les cartes ; les règles de choix qu'ils posent ne changent pas.
 
 1. **Cause prouvée** (run 51144371547, puis essai rouge 51172784766). `Get-NetIPConfiguration` est
-   une fonction de Windows qui décrit toutes les cartes dans un même appel. Sur une carte virtuelle,
-   son affectation `NetAdapter` peut recevoir un tableau : erreur qui n'arrête que l'instruction.
-   Sans `try`, `-ErrorAction SilentlyContinue` la retient ; sous le `try` d'un appelant, PowerShell
+   une fonction de Windows qui décrit toutes les cartes dans un même appel. Le journal porte
+   `Cannot convert the "System.Object[]" value` sur
+   `$IPConfig.NetAdapter = $Adapters | where InterfaceIndex …`, et la carte sort sans état : deux
+   adaptateurs au même numéro sont la cause. L'erreur n'arrête que l'instruction. Sans `try`, `-ErrorAction SilentlyContinue` la retient ; sous le `try` d'un appelant, PowerShell
    la lève sans consulter la préférence, et **toutes** les cartes sont perdues.
 2. **`preparer-poste.ps1` ne l'appelle plus.** Les routes par défaut IPv4 (`Get-NetRoute`) désignent
    les cartes, lues une à une par `Get-NetAdapter` et `Get-NetIPAddress`, chaque lecture sous son
@@ -670,9 +671,24 @@ façon de relever les cartes ; les règles de choix qu'ils posent ne changent pa
 6. **Test intermittent de C5-T2** (`ArretCoteClient`, run 51151598374) : le faux serveur écrivait
    `arret.reponse` en un seul essai, refusé par Windows quand le client le lit. Le vrai serveur
    reprend (`ecrire_atomiquement_patient`, 40 essais à 50 ms) : seul le test change.
-   **Portée dans le produit** (lue dans `maj.py`, non mesurée) : la même course existe, absorbée
-   par ces reprises. Si un lecteur tenait le fichier environ 2 s, `ecrire_reponse_arret` tairait
-   l'échec : le client finirait en `ARRET_SANS_REPONSE`, puis relancerait le serveur (drapeau
-   `arret_en_cours`) ; la mise à jour serait seulement remise.
+   **Portée dans le produit** (lue dans `maj.py`, non mesurée ; précisée par l'audit) : la même
+   course existe, absorbée par ces reprises. Si un lecteur tenait le fichier environ 2 s,
+   `ecrire_reponse_arret` tairait l'échec :
+   - *« accepte » perdu seul* : sans effet si « arrete » arrive dans le délai de réponse, le client
+     le lit au même jeton ;
+   - *« arrete » perdu* : `ARRET_SANS_REPONSE`, et `appliquer_trio` relance dans le même passage,
+     l'acceptation étant connue ;
+   - *les deux perdus* : même code, et c'est le drapeau `arret_en_cours` qui fait relancer ;
+   - *« refuse » perdu* : le serveur n'a pas quitté, la relance est sans effet.
+   Dans les trois derniers cas la mise à jour est remise, et aucun fichier n'est remplacé.
 7. **Résidu** : si `Get-NetRoute` lui-même échoue, aucune carte n'est relevée et le refus total
    s'affiche ; aucune lecture de secours.
+8. **Carte virtuelle retenue** (audit, F-1). Adaptateur non matériel (`HardwareInterface` faux) ou
+   route sans passerelle (`NextHop` 0.0.0.0) : avertissement **avant** la confirmation, que la carte
+   soit seule, choisie au menu ou désignée par `-Adresse`. Ni refus ni menu imposé : un commutateur
+   Hyper-V externe porte l'adresse du cabinet. Une propriété absente ne déclenche rien.
+9. **Menu d'un relevé incomplet** (F-2) : si la carte du cabinet n'y est pas, n'en choisir aucune,
+   désactiver les cartes virtuelles inutilisées ou couper le VPN, redémarrer, relancer. Le refus du
+   numéro et le refus total le disent aussi ; aucune ligne de commande au double-clic.
+10. **Passerelle** (F-3) : celle de la carte retenue, et de sa route de plus faible `RouteMetric`
+    (la métrique d'interface est la même pour les routes d'une carte).

@@ -118,3 +118,29 @@ Aucun fichier n'est remplacé avant une réponse « arrete » lue et le port fer
 - Sur la VM ou un vrai PC : un VPN actif (intégré, puis OpenVPN ou WireGuard), un commutateur Hyper-V externe, deux routes sur une carte.
 - `Get-NetIPConfiguration` reste dans `tests/test_poste_nu.py` comme contre-lecture : la panne d'origine peut encore y laisser une trace
   dans le journal de la CI, sans faire échouer l'installation.
+
+## Suites données
+
+Écrites par l'implémenteur après l'audit ; les constats ci-dessus ne sont pas modifiés. **Aucun réaudit.** Code à `b7bc7b2`, un test
+corrigé à `e2e0f26`.
+
+| Constat | Suite | Ce qui le garde |
+|---|---|---|
+| F-1 | Avertissement avant la confirmation si la carte retenue n'est pas matérielle ou si sa route a `NextHop` 0.0.0.0 ; ni refus ni menu imposé ; une propriété absente ne déclenche rien | cartes seule, au menu et par `-Adresse` ; « non » sous le véritable installateur puis relance réussie ; règle statique |
+| F-2 | Consigne sous le menu et dans « Numero hors de la liste » quand le relevé est incomplet, « ou couper le VPN » ajouté au refus total ; pas de ligne de commande au double-clic | menu et refus, avec et sans `try` ; liste complète sans consigne ; règle statique |
+| F-3 | Routes d'une carte triées par `RouteMetric` | passerelle comparée à un et à plusieurs cartes, deux routes sur une carte ; `$routes[0].NextHop` rougit |
+| O-1 | Note e4 du contrat affirmative ; « probable » retiré de `FAUX_RELEVE` | — |
+| O-2 | Aucune suite | — |
+| O-3 | Cartes fausses ajoutées : sur liaison, virtuelle, sans la propriété, deux routes, deux adresses | — |
+| Course d'`arret.reponse` | « accepte » perdu seul ajouté à la note e4 (sans effet tant que « arrete » arrive dans le délai de réponse) | — |
+
+**Mutations** : 21, avec témoin vert. Sous Windows (Python 3.9, run 51191036589), les 21 sont rouges, chacune sur les tests attendus. Sur
+le Mac, la règle statique les voit toutes sous `python3` et `-O`. Un premier essai (run 51189663780) avait un témoin rouge : entrée
+redirigée, PowerShell 5.1 n'écrit pas l'invite de `Read-Host`, et le test de l'ordre ne la trouvait pas ; ses résultats ne comptent pas.
+
+**Vrai Windows** : sur le runner, `Get-NetRoute` rend `RouteMetric` et `NextHop`, `Get-NetAdapter` rend `HardwareInterface` (`True` pour
+sa carte synthétique). **Non mesuré** : un VPN actif, un commutateur Hyper-V externe, deux routes réelles sur une carte, et la valeur de
+`HardwareInterface` sur les adaptateurs d'un VPN ou d'un pont.
+
+**Reste, non traité** : sous une route sur liaison, l'écran propose toujours `http://0.0.0.0` comme interface de la box, sous
+l'avertissement.

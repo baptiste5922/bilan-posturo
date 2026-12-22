@@ -1123,11 +1123,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   mesurée sous Windows 10. **Reste du réaudit (faible, R-1) :** `Desinstaller` joué depuis un autre
 >   dossier retire la règle et le Python d'un cabinet sans tâche dont le serveur est éteint.
 > - **C3-T3e e4 — La carte réseau illisible : sur la branche `c3-t3e4-carte-reseau` (22 décembre
->   2026), NON fusionnée, EMPILÉE sur e2 ; ni audit ni revue.** Le double-clic s'arrêtait à
+>   2026), NON fusionnée, EMPILÉE sur e2 ; audit CONFORME, trois constats faibles traités depuis
+>   sans réaudit ; pas de revue.** Le double-clic s'arrêtait à
 >   l'étape 3 sur une exception brute : sous le `try` de l'installateur, l'erreur de
 >   `Get-NetIPConfiguration` sur une carte virtuelle emportait toutes les cartes. Le relevé part
 >   désormais des routes par défaut et lit chaque carte sous son propre `try`. Corrigé aussi : le
 >   test intermittent `ArretCoteClient` (le faux serveur n'essayait qu'une fois ; le vrai reprend).
+>   Après l'audit : carte virtuelle ou sur liaison signalée avant la confirmation, consigne quand
+>   la carte du cabinet manque au menu, passerelle de la route de plus faible métrique.
 >   **Non mesuré :** un PC de bureau avec Hyper-V, un VPN actif, deux adaptateurs au même numéro.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
