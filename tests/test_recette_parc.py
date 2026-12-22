@@ -172,6 +172,36 @@ class Expurgation(unittest.TestCase):
         self.assertNotIn(self.MOT_DE_PASSE, ecran.getvalue())
 
 
+class Diagnostic(unittest.TestCase):
+    """Ce qu'un échec imprime : le dépôt est public, journal.log et config.json n'y vont pas."""
+
+    def test_ni_journal_ni_configuration_meme_repetes_par_une_commande_du_produit(self):
+        dossier = tempfile.mkdtemp(prefix="bilan-recette-diagnostic-")
+        self.addCleanup(shutil.rmtree, dossier, True)
+        for nom, contenu in (("journal.log", "LU_AU_JOURNAL"), ("config.json", "LU_EN_CONFIG"),
+                             ("installation.log", "2026-12-30T10:00:00 ETAPE n=3"),
+                             ("technique.log", "2026-12-30T10:00:01 DEMARRAGE code=0")):
+            with open(os.path.join(dossier, nom), "w", encoding="utf-8") as f:
+                f.write(contenu + "\n")
+        console = ("2026-12-30T10:00:02 MAJ_REPORTEE code=HORS_PLAGE detail='REPETE_DU_JOURNAL'\r\n"
+                   "HORS_PLAGE : hors de la plage\r\n"
+                   "  2026-12-30T10:00:03 DEPOT REPETE_DU_JOURNAL.pdf\n")
+        flux = io.StringIO()
+        recette = derouler.Recette.__new__(derouler.Recette)
+        recette.dossier, recette.sortie = dossier, derouler.Sortie(flux)
+        recette.python_embarque = None
+        recette.sortie_verification = recette.sortie_installateur = console
+        recette.sortie_desinstallateur = console
+        recette.diagnostiquer()
+        imprime = flux.getvalue()
+        for interdit in ("REPETE_DU_JOURNAL", "LU_AU_JOURNAL", "LU_EN_CONFIG"):
+            self.assertNotIn(interdit, imprime)
+        # Ce qui aide à comprendre reste.
+        for attendu in ("ETAPE n=3", "DEMARRAGE code=0", "HORS_PLAGE : hors de la plage"):
+            self.assertIn(attendu, imprime)
+        self.assertEqual(imprime.count("HORS_PLAGE : hors de la plage"), 3)
+
+
 class Comparaisons(unittest.TestCase):
 
     def setUp(self):

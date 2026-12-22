@@ -152,6 +152,9 @@ _BASIQUE = re.compile(r"\bBasic\s+[A-Za-z0-9+/]{8,}={0,2}")
 _EMPREINTE_DE_MOT_DE_PASSE = re.compile(r"pbkdf2_[A-Za-z0-9$_]*")
 _MAC = re.compile(
     r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
+# Le produit écrit chaque ligne de journal.log sur la sortie d'erreur AUSSI : la sortie d'une
+# commande du produit en porte donc, à retirer avant de l'imprimer.
+_LIGNE_DE_JOURNAL = re.compile(r"(?m)^[ \t]*[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[^\n]*\n?")
 _OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
 _IPV4 = re.compile(r"(?<![0-9.])(?:%s\.){3}%s(?![0-9]|\.[0-9])" % (_OCTET, _OCTET))
 _IPV6_CANDIDATE = re.compile(
@@ -169,6 +172,11 @@ def _retirer_une_ipv6(trouve):
     except ValueError:
         return texte
     return "<adresse>"
+
+
+def sans_journal(texte):
+    """La sortie console d'une commande du produit, sans ses lignes de journal (datées)."""
+    return _LIGNE_DE_JOURNAL.sub("", texte)
 
 
 def expurger(texte, valeurs=()):
@@ -626,7 +634,7 @@ class Recette(object):
                 or not os.path.isfile(os.path.join(self.dossier, "config.json")):
             raise RuntimeError("l'amorce de config.json a échoué (code %d)\n%s"
                                % (resultat.returncode,
-                                  resultat.stdout.decode("utf-8", "replace")))
+                                  sans_journal(resultat.stdout.decode("utf-8", "replace"))))
 
     def relever_l_adresse(self):
         from test_poste_nu import adresses_privees_de_l_interface
@@ -1002,14 +1010,14 @@ class Recette(object):
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, timeout=60)
                 self.sortie.dire("----- maj.py etat -----\n%s"
-                                 % resultat.stdout.decode("utf-8", "replace"))
+                                 % sans_journal(resultat.stdout.decode("utf-8", "replace")))
             except (OSError, subprocess.TimeoutExpired) as erreur:
                 self.sortie.dire("maj.py etat : %s" % type(erreur).__name__)
         for titre, texte in (("vérification à la main", self.sortie_verification),
                              ("installateur", self.sortie_installateur),
                              ("désinstallateur", self.sortie_desinstallateur)):
             if texte:
-                self.sortie.dire("----- %s -----\n%s" % (titre, texte))
+                self.sortie.dire("----- %s -----\n%s" % (titre, sans_journal(texte)))
 
     def derouler(self):
         constat_faux, erreur = None, None

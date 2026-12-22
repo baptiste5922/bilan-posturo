@@ -34,8 +34,9 @@ Dans cette exécution, `test (windows-latest, 3.9)` a d'abord rougi sur un défa
 ## Les gardes sans Windows (`tests/test_recette_parc.py`)
 
 Harnais sur une copie par `git ls-files -z`, témoin vert au début et à la fin, ancre exigée unique, joué
-normalement puis sous `python -O` : **trente mutations, trente rouges**, dans les deux modes pour les
-vingt-huit premières.
+normalement puis sous `python -O` : **trente-deux mutations, trente-deux rouges**, dans les deux modes
+pour trente d'entre elles (la clé sous un nom anodin et le paquet étranger signé par la clé de confiance
+n'ont été joués que normalement).
 
 Refus de départ sans l'une ou l'autre variable, sans droits d'administrateur, ou refus non suivi d'effet ;
 verdict qui accepte n'importe quel constat faux, ignore une erreur ou un parcours incomplet ; constat
@@ -44,4 +45,10 @@ verdict qui accepte n'importe quel constat faux, ignore une erreur ou un parcour
 échec toléré, à variante retirée, à rétention longue ou sans inventaire ; constat plus évalué ; clé privée
 emportée (sous un nom interdit, puis sous un nom anodin) ; clés non effacées après un échec ; paquet
 étranger signé par la clé de confiance ; plage qui n'exclut plus l'instant ; autorité d'essai non conforme
-au contrôle strict ou nommée comme celle d'un cabinet ; paquet « bonne » identique à la version installée.
+au contrôle strict ou nommée comme celle d'un cabinet ; paquet « bonne » identique à la version installée ;
+lignes de journal répétées par la console imprimées, ou `journal.log` lu par le diagnostic.
+
+**Une faute corrigée après l'exécution 51151116391.** Le produit écrit chaque ligne de `journal.log` sur la
+sortie d'erreur aussi : en cas d'échec, la sortie de `maj.py verifier` imprimée par le pilote en portait
+(lignes `MAJ_…`, sans nom ni adresse ; visibles dans les journaux des mises en échec de cette exécution).
+Ces lignes sont désormais retirées de toute sortie console avant impression.
