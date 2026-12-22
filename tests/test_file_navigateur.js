@@ -719,7 +719,8 @@ async function n5(s) {
     const interrompus = () => lignesTechniques(s, "DEPOT")
         .filter((l) => l.split(" ").includes("motif=transfert-interrompu")).length;
     const avant = interrompus();
-    // Le PC répond à la sonde : la tablette parle alors d'un refus, pas d'une panne.
+    // CONSTAT P8, à inverser quand le défaut sera corrigé : le PC répond à la
+    // sonde, et l'écran dit à la fois qu'il refuse et qu'il est injoignable.
     const INJOIGNABLE = DIFFERE + "le PC refuse le dépôt (serveur injoignable). " + PARTIRA;
 
     // Coupure au milieu de l'envoi : rien sur le PC, le bilan reste en file.
@@ -1053,7 +1054,7 @@ const CAS = [
     ["N2 panne et fermeture (CONSTAT P6)", n2],
     ["N3 minuterie (CONSTAT P4)", n3],
     ["N4 trois bilans", n4],
-    ["N5 coupure et réponse perdue (CONSTAT P1)", n5],
+    ["N5 coupure et réponse perdue (CONSTAT P1, CONSTAT P8)", n5],
     ["N6 concurrence (CONSTAT P2, CONSTAT P3)", n6],
     ["N7 authentification", n7],
     ["N8 brouillon", n8],

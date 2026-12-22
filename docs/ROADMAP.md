@@ -2028,6 +2028,28 @@ gratuits.
   geste explicite ; clés et format écrits inchangés ; test Node mis en échec par
   mutation ; preuve au pixel des deux pages.
 
+### C6-T11 — La file d'attente ne perd ni ne double un bilan, et l'écran dit vrai
+
+> **Ouverte le 22 décembre 2026**, par C7-T3a. Défauts du produit **constatés, non
+> corrigés**. Tâche candidate, à cadrer : `formulaire/script.js` seul, sauf avis
+> contraire du contrat. Chaque défaut sauf P7 est décrit par un cas `CONSTAT` de
+> `tests/test_file_navigateur.js`, à inverser avec la correction. Mesures : Chrome de
+> bureau, panne provoquée ou injectée ; aucune n'a été observée au cabinet.
+
+| N° | Défaut |
+|---|---|
+| P7 | `transactionFile` conclut sur `request.onsuccess`, pas sur `transaction.oncomplete`. Un échec au commit (quota) annonce « déposé sur le PC : null » en vert, sans rien sur le PC **ni en file** (mesuré par une transaction avortée à la main, hors suite) |
+| P5 | File illisible : `listerFile` rend `[]`. « Réessayer » annonce « Tout est déposé sur le PC. » avec des bilans en attente ; l'export annonce « … et déposé sur le PC : null », PC éteint compris |
+| P1 | Réponse perdue après écriture : doublon `-2`, sans un mot à l'écran |
+| P2 | Deux onglets écoulent la même file : doublon `-2` |
+| P3 | Export pendant un écoulement : le bilan attend la relance suivante et l'écran dit « le PC refuse le dépôt (cause inconnue) », alors que le PC va bien |
+| P4 | Le bandeau orange « Envoi au PC différé » reste affiché après le départ réussi du bilan |
+| P6 | Page rechargée PC éteint : page d'erreur de Chrome, aucun compteur visible ; les bilans restent en file |
+| P8 | Ligne coupée pendant l'envoi alors que `/sante` répond : « le PC refuse le dépôt (serveur injoignable) », deux affirmations contraires |
+
+- **Ordre proposé :** P7 et P5 d'abord (l'écran affirme un dépôt qui n'a pas eu
+  lieu), P1 et P2 ensuite (doublon chez un patient), le reste est affaire de libellés.
+
 ---
 
 ## C7 — Filet de tests
@@ -2110,6 +2132,16 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 - **Critères d'acceptation :** tous les types du vocabulaire C1-T1 sont couverts.
 
 ### C7-T3 — Vérifier la file d'attente dans un vrai navigateur
+
+> **C7-T3a livrée sur branche le 22 décembre 2026** (`c7-t3-file-navigateur`, à
+> fusionner après le jour J) : contrat `docs/contrats/C7-T3.md`, mises en échec
+> `docs/audits/C7-T3a-mises-en-echec.md`. `tests/test_file_navigateur.js` pilote un
+> vrai Chrome contre le vrai `serveur.py`, en bac à sable et en HTTPS, et tourne en
+> intégration continue sous Linux et Windows.
+>
+> **C7-T3 reste ouverte : l'essai à la main sur la tablette du cabinet reste dû.**
+> La suite ne juge ni Android, ni le toucher, ni un vrai Wi-Fi, ni l'installation
+> de l'autorité sur la tablette, ni l'éviction du stockage.
 
 - **Effort :** S
 - **Process :** Direct — essai manuel sur la tablette du cabinet, à consigner.
