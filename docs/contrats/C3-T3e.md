@@ -670,5 +670,9 @@ façon de relever les cartes ; les règles de choix qu'ils posent ne changent pa
 6. **Test intermittent de C5-T2** (`ArretCoteClient`, run 51151598374) : le faux serveur écrivait
    `arret.reponse` en un seul essai, refusé par Windows quand le client le lit. Le vrai serveur
    reprend (`ecrire_atomiquement_patient`, 40 essais à 50 ms) : seul le test change.
+   **Portée dans le produit** (lue dans `maj.py`, non mesurée) : la même course existe, absorbée
+   par ces reprises. Si un lecteur tenait le fichier environ 2 s, `ecrire_reponse_arret` tairait
+   l'échec : le client finirait en `ARRET_SANS_REPONSE`, puis relancerait le serveur (drapeau
+   `arret_en_cours`) ; la mise à jour serait seulement remise.
 7. **Résidu** : si `Get-NetRoute` lui-même échoue, aucune carte n'est relevée et le refus total
    s'affiche ; aucune lecture de secours.
