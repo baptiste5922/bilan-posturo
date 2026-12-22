@@ -1332,15 +1332,30 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
     # L'étape 3 ne choisit qu'une interface en service avec une passerelle, et refuse l'ambiguïté.
     if "Get-NetIPConfiguration" not in code:
         defauts.append("l'adresse n'est pas relevée")
-    # C3-T3e e1 : une carte que Windows n'arrive pas à décrire (Hyper-V) est écartée, pas fatale.
-    if "Get-NetIPConfiguration -ErrorAction SilentlyContinue |" not in code:
+    # C3-T3e e1 : une carte que Windows n'arrive pas à décrire (Hyper-V) n'arrête pas le relevé ;
+    # elle est signalée, interdit de choisir à la place de la personne, et un relevé en échec ne
+    # se confond pas avec un PC débranché.
+    if "Get-NetIPConfiguration -ErrorAction SilentlyContinue -ErrorVariable erreursDuReleve)" not in code:
         defauts.append("une carte illisible arrête le relevé")
+    if not re.search(r"\$illisibles = @\(\$releve \| Where-Object \{ -not \$_\.NetAdapter \}\)\s*"
+                     r"foreach \(\$carte in \$illisibles\) \{\s*Write-Warning", code):
+        defauts.append("une carte illisible n'est plus signalée")
+    if "$carteIllisible = $illisibles.Count -gt 0 -and -not $Adresse" not in code \
+            or not re.search(r"if \(\$carteIllisible\) \{\s*throw", code):
+        defauts.append("une carte illisible n'interdit plus le choix automatique")
+    if not re.search(r"if \(\$interfaces\.Count -eq 0 -and \(\$illisibles\.Count -gt 0 -or "
+                     r"\$erreursDuReleve\.Count -gt 0\)\) \{\s*throw", code):
+        defauts.append("un relevé en échec se confond avec un PC non relié")
+    # Sous le suivi, l'étape 10 ne demande pas de taper la commande qui va être jouée.
+    retour, consigne = code.find("if ($Suivi) { return }"), code.find('"Preparation terminee.')
+    if retour < 0 or retour > consigne:
+        defauts.append("le double-clic demande encore de taper la commande")
     # C3-T3e e1 : le suivi est appelé à la fin de chaque étape, et sous lui seul le choix d'une
     # interface se fait à l'écran, une réponse hors de la liste étant refusée.
     if not re.search(r"function Arreter-Si\(\[int\]\$etape\) \{\s*"
                      r"if \(\$Suivi\) \{ & \$Suivi \$etape \$adressePc \$pythonw \}", code):
         defauts.append("le suivi n'est plus appelé à la fin de chaque étape")
-    if not re.search(r"if \(\$choix\.Count -gt 1 -and \$Suivi\) \{", code):
+    if not re.search(r"if \(\(\$choix\.Count -gt 1 -or \$carteIllisible\) -and \$Suivi\) \{", code):
         defauts.append("le choix à l'écran n'est pas réservé au suivi")
     if not re.search(r"-or \[int\]\$numero -gt \$choix\.Count\) \{\s*throw", code):
         defauts.append("un numéro hors de la liste n'est pas refusé")
@@ -1649,16 +1664,27 @@ class PreparationDuPoste(unittest.TestCase):
             "plusieurs interfaces admises": (self.muter(
                 "if ($choix.Count -gt 1) {", "if ($choix.Count -gt 99) {"), "plusieurs interfaces"),
             "une carte illisible redevient fatale": (self.muter(
-                " -ErrorAction SilentlyContinue | Where-Object", " | Where-Object"), "illisible"),
+                "Get-NetIPConfiguration -ErrorAction SilentlyContinue ", "Get-NetIPConfiguration "),
+                "arrête le relevé"),
+            "une carte illisible n'est plus signalée": (self.muter(
+                "Write-Warning (\"Windows n'a pas pu", "$null = (\"Windows n'a pas pu"),
+                "plus signalée"),
+            "le choix redevient automatique malgré une carte illisible": (self.muter(
+                "if ($carteIllisible) {", "if ($false) {"), "choix automatique"),
+            "un relevé en échec redit PC non relié": (self.muter(
+                "-or $erreursDuReleve.Count -gt 0)) {", ")) {"), "non relié"),
+            "l'étape 10 demande de nouveau de taper": (self.muter(
+                "if ($Suivi) { return }" + crlf, ""), "de taper la commande"),
             "le suivi n'est plus appelé": (self.muter(
                 "    if ($Suivi) { & $Suivi $etape $adressePc $pythonw }" + crlf, ""), "suivi"),
             "le choix à l'écran sans suivi": (self.muter(
-                "$choix.Count -gt 1 -and $Suivi", "$choix.Count -gt 1 -and $true"),
+                "$carteIllisible) -and $Suivi", "$carteIllisible) -and $true"),
                 "réservé au suivi"),
             "un numéro hors de la liste admis": (self.muter(
                 " -or [int]$numero -gt $choix.Count", ""), "hors de la liste"),
             "aucune interface admise": (self.muter(
-                "$interfaces.Count -eq 0", "$interfaces.Count -eq 99"), "absence d'interface"),
+                "if ($interfaces.Count -eq 0) {", "if ($interfaces.Count -eq 99) {"),
+                "absence d'interface"),
             "plages privées non jugées": (self.muter(
                 "$octets[0] -eq 10", "$octets[0] -eq 99"), "plages privées"),
             "adresse manuelle non signalée": (self.muter("PrefixOrigin", "Prefixe"), "à la main"),

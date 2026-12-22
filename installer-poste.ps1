@@ -6,7 +6,7 @@
     processus, et s'arrete a la premiere erreur. Relancer Installer.cmd reprend : chaque etape se
     rejoue sans dommage, et ce qui est acquis (mot de passe, certificat) n'est pas redemande.
 
-    Avant tout effet, il refuse : un dossier qui n'est pas a la racine d'un disque local, un paquet
+    Avant tout effet, il refuse : une seconde installation en meme temps, un dossier qui n'est pas a la racine d'un disque local, un paquet
     incomplet, une installation en service dans un autre dossier, et, sur un PC pas encore
     configure, un disque non protege.
 
@@ -30,10 +30,10 @@ param(
 
 #Requires -RunAsAdministrator
 
-# AVANT toute autre commande : un module du profil de la session portant une fonction nommee
-# 'Get-ScheduledTask' s'executerait sinon en administrateur. Cela ecarte aussi le PSModulePath
-# herite de PowerShell 7.
-$env:PSModulePath = Join-Path $PSHOME "Modules"
+# AVANT toute commande : un module du profil de la session s'executerait sinon en administrateur.
+# Une chaine et rien d'autre : meme 'Join-Path' serait d'abord cherchee dans les modules de la
+# session. Cela ecarte aussi le PSModulePath herite de PowerShell 7.
+$env:PSModulePath = "$PSHOME\Modules"
 $ErrorActionPreference = "Stop"
 
 $racine = $PSScriptRoot
@@ -103,19 +103,48 @@ function Lire-Fait([scriptblock]$lecture) {
     try { & $lecture } catch { $null }
 }
 
+# Ce qui montre que le certificat de l'autorite a existe : une tablette peut alors le connaitre,
+# et sa cle ne doit plus etre effacee. Au moindre doute, la reponse est oui.
+function Test-AutoriteDejaPubliee {
+    try {
+        $cleDuServeur = Join-Path $racine "cle.pem"
+        $copie = Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Pour la tablette\autorite.crt"
+        return (Test-Path -LiteralPath (Join-Path $racine "certificat.pem")) -or
+            ((Test-Path -LiteralPath $cleDuServeur) -and (Get-Item -LiteralPath $cleDuServeur -Force).Length -gt 0) -or
+            (Test-Path -LiteralPath $copie) -or
+            (@(Get-ChildItem -Path "Cert:\LocalMachine\Root" | Where-Object { $_.Subject -like "*CN=Autorite Bilan Posturologique*" }).Count -gt 0) -or
+            (@(Get-ScheduledTask -TaskName "BilanPosturo*").Count -gt 0)
+    } catch {
+        return $true
+    }
+}
+
 # --- L'etat du poste -------------------------------------------------------
 
 $temoin = Join-Path $racine "installation.en-cours"
 $enService = $false
 $codeFinal = 1
 $etatPoste = @{ Etape = -1; Adresse = ""; Pythonw = "" }
+$verrou = $null
+$verrouTenu = $false
 
 try {
-    $tacheDuServeur = @(Lire-Fait { Get-ScheduledTask -TaskName "BilanPosturo" -ErrorAction SilentlyContinue })
-    $enService = ($tacheDuServeur.Count -gt 0) -and ($null -ne $tacheDuServeur[0]) -and
-        -not (Test-Path -LiteralPath $temoin)
+    # Une seule installation a la fois sur ce PC : deux fenetres ecriraient l'une sur le mot de
+    # passe et la cle de l'autorite de l'autre. Windows libere le verrou meme si le processus est tue.
+    $verrou = New-Object System.Threading.Mutex -ArgumentList $false, "Global\BilanPosturo-installation"
+    try { $verrouTenu = $verrou.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $verrouTenu = $true }
+    if (-not $verrouTenu) {
+        # Le journal appartient a l'installation en cours.
+        $etatDuJournal.Actif = $false
+        throw "Une installation est deja en cours sur ce PC, dans une autre fenetre : la terminer ou la fermer avant de relancer. Rien n'a ete touche."
+    }
+
+    # Une tache en place pour CE dossier : l'installation est allee au moins jusque-la, par ce
+    # script ou a la main. Le cabinet est tenu pour en service, quoi que dise le temoin.
+    $enService = [bool](Lire-Fait { @(Get-ScheduledTask -TaskName "BilanPosturo" -ErrorAction SilentlyContinue |
+        Where-Object { "$($_.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\') -eq $racine.TrimEnd('\') }).Count -gt 0 })
     $mode = "premiere"
-    if (Test-Path -LiteralPath $temoin) { $mode = "reprise" } elseif ($enService) { $mode = "reinstallation" }
+    if ($enService) { $mode = "reinstallation" } elseif (Test-Path -LiteralPath $temoin) { $mode = "reprise" }
     $sac = Lire-Fait { "$((Get-MpComputerStatus -ErrorAction Stop).SmartAppControlState)" }
     if (@("On", "Off", "Eval") -cnotcontains "$sac") { $sac = "inconnu" }
     Consigner "DEBUT" @{
@@ -176,9 +205,15 @@ try {
         }
     }
 
+    # Le temoin d'un cabinet en service est perime : laisse la, il le ferait plus tard passer pour
+    # une installation inachevee.
+    if ($enService -and (Test-Path -LiteralPath $temoin)) {
+        Remove-Item -LiteralPath $temoin -Force
+    }
+
     $poursuivre = $true
     if ($enService -and -not $Confirme) {
-        Write-Host "Ce PC porte deja une installation en service."
+        Write-Host "Ce PC porte deja une installation (demarrage automatique en place)."
         $reponse = "$(Read-Host 'Taper oui pour reinstaller')".Trim().ToLowerInvariant()
         if ($reponse -ne "oui") {
             Write-Host "Reinstallation abandonnee : rien n'a ete touche."
@@ -193,8 +228,7 @@ try {
         # Son contenu est fixe a la creation et jamais reecrit. Une interruption entre la cle de
         # l'autorite et son certificat laisse une cle seule, que le generateur refuse ensuite pour
         # toujours. Elle n'est effacee que si le temoin dit qu'il n'y avait AUCUNE autorite avant
-        # cette installation et qu'aucun certificat n'en a ete publie : aucune tablette ne peut la
-        # connaitre.
+        # cette installation ET que rien n'indique que son certificat a existe depuis.
         $certificatDAutorite = Join-Path $racine "autorite.crt"
         $cleDAutorite = Join-Path $racine "autorite-cle.pem"
         if (-not $enService) {
@@ -208,8 +242,12 @@ try {
             } elseif ("$(Get-Content -LiteralPath $temoin -Raw)".Trim() -ceq "autorite=neuve" -and
                     -not (Test-Path -LiteralPath $certificatDAutorite) -and
                     (Test-Path -LiteralPath $cleDAutorite)) {
-                Remove-Item -LiteralPath $cleDAutorite -Force
-                Write-Host "Une installation interrompue avait laisse une cle d'autorite sans certificat : elle est refaite."
+                if (Test-AutoriteDejaPubliee) {
+                    Write-Host "La cle de l'autorite est seule, mais son certificat a deja servi : rien n'est efface. Remettre autorite.crt a sa place (copie dans 'Pour la tablette'), ou appeler le support."
+                } else {
+                    Remove-Item -LiteralPath $cleDAutorite -Force
+                    Write-Host "Une installation interrompue avait laisse une cle d'autorite sans certificat : elle est refaite."
+                }
             }
         }
 
@@ -279,6 +317,13 @@ try {
         Write-Host ""
         Write-Host ("    https://{0}:{1}" -f $etatPoste.Adresse, $port)
         Write-Host ""
+        # La sonde passe par localhost : elle reussit meme quand le pare-feu ferme le reseau a la
+        # tablette (la regle ne vaut que pour un reseau prive).
+        if (@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.NetworkCategory -eq "Public" }).Count -gt 0) {
+            Write-Host "ATTENTION : Windows classe ce reseau 'Public' : la tablette ne joindra pas le PC."
+            Write-Host "Le passer en 'Prive' (Parametres, Reseau et Internet, proprietes de la connexion) : rien a reinstaller."
+            Write-Host ""
+        }
     }
 } catch {
     $erreurRencontree = $_
@@ -295,15 +340,23 @@ try {
         duree_s = [int]$chronometre.Elapsed.TotalSeconds
     }
     # A l'ecran seulement : le message peut nommer un chemin.
+    $messageAffiche = $erreurRencontree.Exception.Message
+    # installer-demarrage.ps1 propose sa derogation dans son refus : au double-clic, elle n'est
+    # jamais proposee.
+    if ($messageAffiche -match "DerogationChiffrement") {
+        $messageAffiche = "Le disque qui porte les bilans n'est pas protege par BitLocker (ou par le chiffrement de l'appareil) : l'activer dans les Parametres de Windows, noter la cle de recuperation et la garder au cabinet, puis relancer."
+    }
     Write-Host ""
     Write-Host "=================================================================="
     Write-Host "L'installation s'est arretee :"
-    Write-Host $erreurRencontree.Exception.Message
+    Write-Host $messageAffiche
     Write-Host ""
     Write-Host "Relancer Installer.cmd reprend ou l'installation s'est arretee."
     Write-Host "Si l'arret se repete, envoyer au support ce fichier : $cheminDuJournal"
 } finally {
     Consigner "FIN" @{ code = $codeFinal; duree_s = [int]$chronometre.Elapsed.TotalSeconds }
+    # Avant l'attente d'une touche : une fenetre restee ouverte ne doit pas empecher de relancer.
+    if ($verrouTenu) { $verrou.ReleaseMutex() }
     if (-not $SansPause) {
         Read-Host "Appuyer sur Entree pour fermer cette fenetre" | Out-Null
     }
