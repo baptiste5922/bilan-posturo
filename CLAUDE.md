@@ -9,7 +9,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
 (vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01` (`25364a6`). Attendent sur leur branche,
-relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`.
+relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour` (répétés ensemble, verts), puis `c7-t4-recette-parc`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -95,7 +95,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
 | C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
-| C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8 sur branche** ; T3, T4 |
+| C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI) sur branche** ; T3 |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
 
@@ -136,7 +136,7 @@ bilans réels : `docs/production/mise-a-niveau-cabinet-01.md`. **Reste la répé
 (annexe B, Baptiste) ; une correction de code déplace l'étiquette et oblige à répéter.
 D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 2 142 Python sur `c3-t3e2-retour` (sautés sur le Mac : bacs Windows) et 19 suites Node, verts
+**Tests :** 2 183 Python sur `c7-t4-recette-parc` (sautés sur le Mac : bacs Windows) et 19 suites Node, verts
 au 22 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.14. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
@@ -166,6 +166,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-22 — Le vrai paquet, sur un Windows neuf, à chaque CI](docs/resumes/2026-12-22-recette-du-parc.md) :
+  C7-T4 livrée sur branche ; six fusions répétées sans conflit ; défaut du double-clic (étape 3) à corriger.
 - [2026-12-22 — Désinstaller sans rien perdre](docs/resumes/2026-12-22-retour.md) :
   C3-T3e e2 livrée sur branche, audit CONFORME au réaudit ; C3-T3e écrite en entier, fiche VM à jouer.
 - [2026-12-22 — Un double-clic installe tout](docs/resumes/2026-12-22-double-clic.md) :
@@ -174,8 +176,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C3-T3e cadrée (e1 à e3) ; e3 livrée sur branche, audit CONFORME ; questions de licence au conseil.
 - [2026-12-21 — Un PC sans Python, et le gel avant le jour J](docs/resumes/2026-12-21-poste-nu.md) :
   C3-T3d (d1 fusionnée ; d2, d3 sur branche), C7-T8 sur branche ; fiche du jour J et SHA gelé.
-- [2026-12-15 — Les modèles juridiques, hors du dépôt public](docs/resumes/2026-12-15-modeles-juridiques.md) :
-  C0-T2 rédigée (contrat art. 28, registre, notice, CGV) ; durée des journaux gardée par test.
 
 ## Comment on travaille ici
 
