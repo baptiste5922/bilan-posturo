@@ -3122,7 +3122,7 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         return resultat.returncode, _normaliser(sortie), sortie
 
     def etape_3(self, cartes, suivi=False, entree="", adresse=None, sous_try=False,
-                absente=None, reservation=True):
+                absente=None, reservation=True, reponse=None):
         appel = "& '%s' -ArreterApres 3" % os.path.join(self.bac, "preparer-poste.ps1")
         if reservation:
             appel += " -ReservationFaite"
@@ -3130,6 +3130,11 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
             appel += " -Adresse " + adresse
         if suivi:
             appel += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
+        if reponse is not None:
+            # Entrée redirigée, Windows PowerShell n'écrit pas l'invite : cette fausse le fait,
+            # sans quoi rien ne situe la question dans la sortie.
+            appel = ("function Read-Host { param($Prompt) Write-Host ('INVITE|' + $Prompt); "
+                     "'%s' }\n%s" % (reponse, appel))
         if absente:
             # Un alias passe avant toute fonction : la commande ne s'exécute pas du tout.
             appel = "Set-Alias -Name %s -Value Commande-Absente\n%s" % (absente, appel)
@@ -3387,14 +3392,16 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         for cartes in ("virtuelle", "sur-liaison"):
             for sous_try in (False, True):
                 with self.subTest(cartes=cartes, sous_try=sous_try):
-                    code, plat, sortie = self.etape_3(cartes, suivi=True, entree="oui\r\n",
+                    code, plat, sortie = self.etape_3(cartes, suivi=True, reponse="oui",
                                                       reservation=False, sous_try=sous_try)
                     self.assertEqual(code, 0, sortie)
                     self.assertNotIn("1.Carte1", plat, sortie)
                     self.assertIn(self.VIRTUELLE, plat, sortie)
                     self.assertIn("repondrenon,lecouper,puisrelancer", plat, sortie)
-                    self.assertLess(plat.index(self.VIRTUELLE), plat.index("Taperoui"), sortie)
-                    code, plat, sortie = self.etape_3(cartes, suivi=True, entree="non\r\n",
+                    self.assertIn("INVITE|Taperoui", plat, sortie)
+                    self.assertLess(plat.index(self.VIRTUELLE), plat.index("INVITE|Taperoui"),
+                                    sortie)
+                    code, plat, sortie = self.etape_3(cartes, suivi=True, reponse="non",
                                                       reservation=False, sous_try=sous_try)
                     self.assertNotEqual(code, 0, sortie)
                     self.assertIn("Reservationnonconfirmee", plat, sortie)
