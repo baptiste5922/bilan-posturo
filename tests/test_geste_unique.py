@@ -2040,14 +2040,20 @@ class RetourSousWindows(Poste, unittest.TestCase):
             pass
         cls.processus = (cls.du_python.poll() is not None, cls.etranger.poll() is None)
         cls.temoin_reste = os.path.exists(os.path.join(cls.bac, "installation.en-cours"))
-        cls.journal_du_retrait = cls.journal(cls.bac)
+        journal = os.path.join(cls.bac, "installation.log")
+        cls.journal_du_retrait = cls.journal(cls.bac) if os.path.isfile(journal) else b""
+        cls.ajout = os.path.join(cls.pour_la_tablette, "note.txt")
+        cls.code_bis = cls.code_retour = cls.code_ter = cls.autorite_retour = cls.autre = None
+        cls.sortie_bis = cls.sortie_retour = cls.sortie_ter = "non joue : donnees atteintes"
+        if cls.apres != cls.avant:
+            # La suite partirait d'un dossier abîmé : laisser les tests le dire, pas `setUpClass`.
+            return
         cls.code_bis, cls.sortie_bis = cls.desinstaller(cls.bac, "-Confirme", "-SansPause")
 
         cls.code_retour, cls.sortie_retour = cls.installer(cls.bac, *cls.arguments_de_ci())
         cls.autorite_retour = cls.empreinte(cls.bac)
         cls.autre = cls.autorite_au_magasin()
         cls.addClassCleanup(cls.retirer_du_magasin, cls.autre)
-        cls.ajout = os.path.join(cls.pour_la_tablette, "note.txt")
         os.makedirs(cls.pour_la_tablette, exist_ok=True)
         with open(cls.ajout, "wb") as f:
             f.write(b"ajout de quelqu'un")
@@ -2300,15 +2306,17 @@ class RefusDuRetourSousWindows(Poste, unittest.TestCase):
     def test_un_fichier_tenu_ne_laisse_jamais_un_python_a_moitie(self):
         # Un antivirus tient un fichier : le dossier garde tout son contenu sous son nom, que
         # `preparer-poste.ps1` peut réutiliser ; le retrait se rejoue une fois le fichier rendu.
-        premier = self.poser(self.dossier_bilan, "python-9.9.9", "a.txt")
-        tenu = self.poser(self.dossier_bilan, "python-9.9.9", "lib", "tenu.txt")
+        # Des fichiers effaçables de part et d'autre du fichier tenu : quel que soit l'ordre de
+        # PowerShell, une suppression sans renommage en emporterait avant de buter.
+        autres = [self.poser(self.dossier_bilan, "python-9.9.9", *chemin) for chemin in
+                  (("a.txt",), ("a", "avant.txt"), ("z", "apres.txt"))]
+        tenu = self.poser(self.dossier_bilan, "python-9.9.9", "m", "tenu.txt")
         temoin = self.poser(self.bac, "installation.en-cours")
         with open(tenu, "rb"):
             code, sortie = self.retirer()
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("encoretenu", _normaliser(sortie), sortie)
-        self.assertTrue(os.path.isfile(premier), sortie)
-        self.assertTrue(os.path.isfile(tenu), sortie)
+        self.assertEqual([f for f in autres + [tenu] if not os.path.isfile(f)], [], sortie)
         self.assertTrue(os.path.exists(temoin), sortie)
         code, sortie = self.retirer()
         self.assertEqual(code, 0, sortie)
