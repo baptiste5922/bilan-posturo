@@ -201,12 +201,39 @@ Arreter-Si 2
 Write-Host "Etape 3 : adresse du PC."
 # Les interfaces en service qui ont une passerelle IPv4 par defaut : celles par lesquelles le PC
 # joint la box. Une carte virtuelle ou un VPN sans passerelle n'entre pas dans le choix.
-# -ErrorAction : avec Hyper-V, une carte virtuelle peut faire echouer le releve de SA propriete
-# NetAdapter. Elle ne doit pas arreter l'installation, mais elle peut etre celle du cabinet : elle
-# est signalee, et rien n'est alors choisi a la place de la personne. Toute autre erreur du releve
-# vaut de meme, car une carte peut avoir disparu avec elle.
-$releve = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue -ErrorVariable erreursDuReleve)
-# Un Windows sain en laisse toujours quelques-unes : une route ou un profil que la carte n'a pas.
+# Jamais Get-NetIPConfiguration : cette fonction de Windows decrit toutes les cartes d'un coup, et
+# une carte virtuelle qu'elle ne sait pas decrire y leve une erreur. Sous le try
+# d'installer-poste.ps1, cette erreur est attrapee malgre -ErrorAction SilentlyContinue et emporte
+# toutes les cartes, la bonne comprise. Les cartes se lisent donc une a une, chaque lecture sous
+# son propre try : meme effet que l'appelant attrape les erreurs ou non. Une erreur n'arrete
+# rien, mais la carte perdue peut etre celle du cabinet : elle est signalee, et rien n'est alors
+# choisi a la place de la personne.
+$erreursDuReleve = @()
+$routes = @()
+try {
+    $routes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve)
+} catch { $erreursDuReleve += $_ }
+$releve = @(foreach ($index in @($routes | ForEach-Object { $_.InterfaceIndex } | Sort-Object -Unique)) {
+    $passerelles = @($routes | Where-Object { $_.InterfaceIndex -eq $index })
+    $adaptateurs = @()
+    $adresses = @()
+    try {
+        $adaptateurs = @(Get-NetAdapter -InterfaceIndex $index -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve)
+    } catch { $erreursDuReleve += $_ }
+    try {
+        $adresses = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve)
+    } catch { $erreursDuReleve += $_ }
+    # Deux adaptateurs pour un meme numero : rien ne dit lequel est le bon, la carte est illisible.
+    $adaptateur = $null
+    if ($adaptateurs.Count -eq 1) { $adaptateur = $adaptateurs[0] }
+    [pscustomobject]@{
+        InterfaceAlias     = $passerelles[0].InterfaceAlias
+        NetAdapter         = $adaptateur
+        IPv4Address        = $adresses
+        IPv4DefaultGateway = $passerelles
+    }
+})
+# Un Windows sain en laisse parfois : une route, une carte ou une adresse qui n'existe pas.
 $pannesDuReleve = @($erreursDuReleve | Where-Object {
     "$($_.FullyQualifiedErrorId)" -notlike "CmdletizationQuery_NotFound*" })
 $illisibles = @($releve | Where-Object { -not $_.NetAdapter })
@@ -219,7 +246,7 @@ if ($pannesDuReleve.Count -gt 0) {
 $interfaces = @($releve | Where-Object {
     $_.NetAdapter.Status -eq "Up" -and $_.IPv4DefaultGateway -and $_.IPv4Address })
 if ($interfaces.Count -eq 0 -and ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0)) {
-    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V), redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee. $($pannesDuReleve | Select-Object -First 1)"
+    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V), redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee."
 }
 if ($interfaces.Count -eq 0) {
     throw "PC non relie au reseau du cabinet : aucune interface en service n'a de passerelle IPv4. Brancher le cable ou rejoindre le Wi-Fi du cabinet, puis relancer. Aucune adresse n'a ete touchee."

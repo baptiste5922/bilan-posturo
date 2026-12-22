@@ -1330,13 +1330,26 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
                      r'-ne "oui"\)\s*\{\s*throw', code):
         defauts.append("la réservation de l'adresse n'est pas confirmée")
     # L'étape 3 ne choisit qu'une interface en service avec une passerelle, et refuse l'ambiguïté.
-    if "Get-NetIPConfiguration" not in code:
-        defauts.append("l'adresse n'est pas relevée")
+    # C3-T3e e4 : jamais `Get-NetIPConfiguration`, dont une erreur sur une seule carte, attrapée
+    # par le `try` de l'installateur, emporte le relevé entier.
+    if "Get-NetIPConfiguration" in code:
+        defauts.append("le relevé repasse par Get-NetIPConfiguration")
+    if '-DestinationPrefix "0.0.0.0/0"' not in code:
+        defauts.append("la route par défaut n'est pas relevée")
+    # Chaque lecture du réseau sous son propre `try`, et son erreur versée au relevé.
+    for commande in ("Get-NetRoute", "Get-NetAdapter", "Get-NetIPAddress"):
+        appels = re.findall(r"(?<![\w-])%s(?![\w-])" % commande, code)
+        gardes = re.findall(
+            r"try \{\s*\$\w+ = @\(%s [^\n]*-ErrorAction SilentlyContinue "
+            r"-ErrorVariable \+erreursDuReleve\)\s*\} catch \{ \$erreursDuReleve \+= \$_ \}" % commande,
+            code)
+        if len(appels) != 1 or len(gardes) != 1:
+            defauts.append("la lecture par %s n'est pas gardée" % commande)
+    if "if ($adaptateurs.Count -eq 1) { $adaptateur = $adaptateurs[0] }" not in code:
+        defauts.append("deux adaptateurs au même numéro passent pour une carte lisible")
     # C3-T3e e1 : une carte que Windows n'arrive pas à décrire (Hyper-V) n'arrête pas le relevé ;
     # elle est signalée, interdit de choisir à la place de la personne, et un relevé en échec ne
     # se confond pas avec un PC débranché.
-    if "Get-NetIPConfiguration -ErrorAction SilentlyContinue -ErrorVariable erreursDuReleve)" not in code:
-        defauts.append("une carte illisible arrête le relevé")
     if not re.search(r"\$illisibles = @\(\$releve \| Where-Object \{ -not \$_\.NetAdapter \}\)\s*"
                      r"foreach \(\$carte in \$illisibles\) \{\s*Write-Warning", code):
         defauts.append("une carte illisible n'est plus signalée")
@@ -1668,9 +1681,27 @@ class PreparationDuPoste(unittest.TestCase):
                 "$_.IPv4DefaultGateway -and ", ""), "passerelle"),
             "plusieurs interfaces admises": (self.muter(
                 "if ($choix.Count -gt 1) {", "if ($choix.Count -gt 99) {"), "plusieurs interfaces"),
-            "une carte illisible redevient fatale": (self.muter(
-                "Get-NetIPConfiguration -ErrorAction SilentlyContinue ", "Get-NetIPConfiguration "),
-                "arrête le relevé"),
+            "le relevé repasse par la fonction de Windows": (self.muter(
+                "$erreursDuReleve = @()" + crlf,
+                "$erreursDuReleve = @()" + crlf + "$x = Get-NetIPConfiguration" + crlf),
+                "repasse par Get-NetIPConfiguration"),
+            "la route par défaut n'est plus demandée": (self.muter(
+                '-DestinationPrefix "0.0.0.0/0" ', ""), "route par défaut"),
+            "la lecture des routes sans son catch": (self.muter(
+                "+erreursDuReleve)" + crlf + "} catch { $erreursDuReleve += $_ }" + crlf + "$releve",
+                "+erreursDuReleve)" + crlf + "} finally { }" + crlf + "$releve"),
+                "Get-NetRoute n'est pas gardée"),
+            "la lecture de la carte sans try": (self.muter(
+                "try {" + crlf + "        $adaptateurs = @(Get-NetAdapter",
+                "if ($true) {" + crlf + "        $adaptateurs = @(Get-NetAdapter"),
+                "Get-NetAdapter n'est pas gardée"),
+            "l'erreur d'une adresse n'est plus versée au relevé": (self.muter(
+                "-AddressFamily IPv4 -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve",
+                "-AddressFamily IPv4 -ErrorAction SilentlyContinue"),
+                "Get-NetIPAddress n'est pas gardée"),
+            "deux adaptateurs au même numéro admis": (self.muter(
+                "if ($adaptateurs.Count -eq 1)", "if ($adaptateurs.Count -ge 1)"),
+                "deux adaptateurs"),
             "une carte illisible n'est plus signalée": (self.muter(
                 "Write-Warning (\"Windows n'a pas pu", "$null = (\"Windows n'a pas pu"),
                 "plus signalée"),
