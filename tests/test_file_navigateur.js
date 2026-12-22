@@ -876,26 +876,46 @@ async function p5(s) {
     assert.deepStrictEqual(await page.file(), [premier, second], "les deux attendent toujours");
 }
 
-async function n7(s) {
-    const tablette = await s.ouvrir();
-    const page = tablette.page;
-    await page.charger(s.base);
+// Le serveur refuse un dépôt sans en lire le corps, puis ferme : avec un bilan de
+// taille réelle, la réponse 401 peut se perdre (CONSTAT P10, plus bas). N7 juge ce
+// que la tablette fait d'un 401 REÇU : ses refus portent sur un petit PDF, mis en
+// file par la fonction même du formulaire, dont la réponse arrive à coup sûr
+// (mesuré sous Windows, Linux et macOS, avec et sans relais).
+const PETIT_PDF = "%PDF-1.4 essai d'authentification";
+const REFUS_401 = "Le PC répond mais refuse le dépôt (code 401). Les bilans restent en attente.";
 
-    // L'identifiant change sur le PC : la tablette garde l'ancien.
-    const ancien = s.identifiants;
-    const nouveau = ["autre", ancien[1]];
+/** L'identifiant change sur le PC : la tablette garde l'ancien. Rend le nouveau. */
+async function changerIdentifiant(s) {
+    const nouveau = ["autre", s.identifiants[1]];
     await s.serveur.arreter();
     const config = JSON.parse(s.serveur.configOrigine);
     config.utilisateur = nouveau[0];
     fs.writeFileSync(s.serveur.config, JSON.stringify(config));
     await s.serveur.demarrer();
+    return nouveau;
+}
+
+/** « Réessayer maintenant », puis le message attendu. */
+async function reessayer(page, message) {
+    await page.effacerMessage();
+    await page.cliquer("#btn-reessayer");
+    await page.attendreMessage(message);
+}
+
+async function n7(s) {
+    const { page } = await s.ouvrir();
+    await page.charger(s.base);
+    const ancien = s.identifiants;
+    const nouveau = await changerIdentifiant(s);
 
     page.identifiants = null;          // l'invite est annulée
-    const nom = nomBilan("Essai-auth");
-    let vu = await page.exporter("Essai-auth");
-    assert.strictEqual(vu.message, DIFFERE + "le PC refuse le dépôt (code 401). " + PARTIRA);
-    assert.strictEqual(vu.barre, UN_EN_ATTENTE);
-    const bilan = { nom, sha: await s.telecharge(tablette, nom) };
+    const bilan = { nom: nomBilan("Essai-auth"), sha: empreinte(Buffer.from(PETIT_PDF)) };
+    await page.evaluer("mettreEnFile(new Blob([" + JSON.stringify(PETIT_PDF) + "]), "
+                     + JSON.stringify(bilan.nom) + ")");
+    await page.retrouverLeReseau();
+    await attendre("le bilan est annoncé en attente", () => page.etat(),
+                   (e) => e.barre === UN_EN_ATTENTE);
+    await reessayer(page, REFUS_401);
     assert.deepStrictEqual(await page.file(), [bilan]);
     assert.deepStrictEqual(s.bilans(), []);
 
@@ -905,22 +925,40 @@ async function n7(s) {
         assert.strictEqual(await s.requete("/version.json", { ca, auth: "x:y" }), 401);
     }
     page.identifiants = ancien;        // rejoués, comme un mot de passe enregistré
-    await page.effacerMessage();
     const depart = Date.now();
-    await page.cliquer("#btn-reessayer");
-    await page.attendreMessage("Le PC répond mais refuse le dépôt (code 401). "
-                             + "Les bilans restent en attente.");
+    await reessayer(page, REFUS_401);
     const retard = Date.now() - depart;
     assert.ok(retard >= 2000 && retard <= 10000, "réponse reçue après " + retard + " ms");
     assert.deepStrictEqual(await page.file(), [bilan]);
     assert.deepStrictEqual(s.bilans(), []);
 
     page.identifiants = nouveau;
-    await page.effacerMessage();
-    await page.cliquer("#btn-reessayer");
-    await page.attendreMessage(TOUT_DEPOSE);
+    await reessayer(page, TOUT_DEPOSE);
     assert.deepStrictEqual(await page.file(), []);
+    assert.strictEqual((await page.etat()).barre, null);
     assert.deepStrictEqual(s.bilans(), [bilan]);
+}
+
+// CONSTAT P10, à inverser quand le défaut sera corrigé : sur un dépôt de taille
+// réelle, le refus du PC se perd en route et la tablette lit « serveur
+// injoignable ». En direct, sans le relais, qui absorbe la réinitialisation.
+// Jugé sous Windows seulement, où la perte est quasi certaine (148 sur 150
+// mesurées) ; elle est aléatoire sous Linux et rare sous macOS.
+async function p10(s) {
+    if (process.platform !== "win32") return "jugé sous Windows seulement";
+    const { page } = await s.ouvrir();
+    await page.charger("https://127.0.0.1:" + s.bac.port);
+    await changerIdentifiant(s);
+    page.identifiants = null;
+    const motifs = [];
+    for (let i = 0; i < 5; i += 1) {
+        motifs.push(await page.evaluer("deposerSurLePC(new Blob(['%PDF' + 'a'.repeat(1500000)]),"
+            + " 'Essai-P10.pdf').then((r) => r.motif)"));
+    }
+    console.log("    CONSTAT P10 : " + motifs.join(", "));
+    assert.ok(motifs.includes("serveur injoignable"), "les cinq refus sont arrivés");
+    assert.ok(motifs.every((m) => m === "serveur injoignable" || m === "code 401"));
+    assert.deepStrictEqual(s.bilans(), []);
 }
 
 const CLE_BROUILLON = "bilan-posturo-brouillon";
@@ -1069,7 +1107,8 @@ const CAS = [
     ["N7 authentification", n7],
     ["N8 brouillon", n8],
     ["N9 CONSTAT C6-T10", n9],
-    ["CONSTAT P5 file illisible", p5]
+    ["CONSTAT P5 file illisible", p5],
+    ["CONSTAT P10 refus perdu", p10]
 ];
 
 /* ------------------------------------------------------------------ la suite */
@@ -1099,6 +1138,7 @@ async function jouer(chrome, mutation) {
     };
 
     const echecs = [];
+    let nonJuges = 0;
     for (let rang = 0; rang < CAS.length && !interrompu; rang += 1) {
         const [nom, cas] = CAS[rang];
         const scenario = new Scenario(contexte, rang);
@@ -1112,8 +1152,14 @@ async function jouer(chrome, mutation) {
             fs.writeFileSync(serveur.config, serveur.configOrigine);
             scenario.viderBilans();
             await serveur.demarrer();
-            await cas(scenario);
-            console.log("ok - " + nom + duree());
+            // Un cas qui rend un motif n'a rien jugé : il ne s'affiche pas « ok ».
+            const motif = await cas(scenario);
+            if (motif) {
+                nonJuges += 1;
+                console.log("non jugé - " + nom + " : " + motif);
+            } else {
+                console.log("ok - " + nom + duree());
+            }
         } catch (erreur) {
             if (interrompu) break;
             echecs.push(nom);
@@ -1127,7 +1173,8 @@ async function jouer(chrome, mutation) {
 
     const propre = await nettoyer();
     console.log("\n" + CAS.length + " cas, " + echecs.length + " en échec"
-              + (echecs.length ? " : " + echecs.join(" ; ") : "") + ".");
+              + (echecs.length ? " : " + echecs.join(" ; ") : "")
+              + (nonJuges ? ", " + nonJuges + " non jugé ici" : "") + ".");
     console.log("Durée : " + Math.round((Date.now() - debut) / 1000) + " s.");
     process.exit(echecs.length || !propre ? 1 : 0);
 }
