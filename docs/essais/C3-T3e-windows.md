@@ -12,8 +12,15 @@ SmartScreen et Smart App Control, la saisie au clavier, Ctrl+C, une fenêtre fer
 
 ## 0. La machine virtuelle
 
-- Windows 11 (Pro de préférence) **neuve**, installée pour cet essai, **sans aucun Python**, réseau
-  en accès par pont (« Bridged »), sur le même réseau que la tablette.
+**Un Windows 11 x64 est exigé**, physique ou virtuel sur un hôte x64. Une machine virtuelle créée
+sur un Mac à puce Apple (M1, M2…) est un Windows **ARM64** : l'installation la refuse à l'étape 0,
+à dessein. **Contrôler en premier**, dans une console PowerShell :
+`$env:PROCESSOR_ARCHITECTURE` doit afficher `AMD64`. Sinon, ne pas aller plus loin.
+
+- Windows 11 (Pro de préférence) **neuf**, installé pour cet essai, **sans aucun Python**, réseau
+  en accès par pont (« Bridged »), sur le même réseau que la tablette. Windows Famille n'est pas
+  couvert (la lecture de BitLocker n'y est pas vérifiée) : si le PC du prospect est en Famille,
+  rejouer la fiche sur cette édition.
 - Le disque **protégé par BitLocker** : c'est le cas d'un PC de prospect, et le double-clic ne
   propose aucune dérogation. Il faut une puce TPM virtuelle (la plupart des logiciels de
   virtualisation la proposent). Paramètres, Confidentialité et sécurité, « Chiffrement de
@@ -21,8 +28,8 @@ SmartScreen et Smart App Control, la saisie au clavier, Ctrl+C, une fenêtre fer
   BitLocker » sur C:). Noter la clé de récupération. Vérifier dans une console administrateur :
   `manage-bde -status C:` doit dire que la protection est **activée** (attendre la fin du
   chiffrement).
-- Réseau de catégorie « Privé » : `Get-NetConnectionProfile`, et au besoin
-  `Set-NetConnectionProfile -NetworkCategory Private`.
+- **Laisser le réseau tel que Windows le classe** (souvent « Public ») : le §7 vérifie que la
+  fenêtre le dit. Relever la catégorie avec `Get-NetConnectionProfile`.
 - État de Smart App Control, à **relever** avant tout : Sécurité Windows, « Contrôle des applications
   et du navigateur », « Paramètres du Contrôle intelligent des applications » (Activé, Évaluation ou
   Désactivé), et dans une console administrateur
@@ -34,7 +41,8 @@ ou seulement `...\WindowsApps\python.exe` (l'alias du Store).
 
 ## 1. Fabriquer le paquet (sur le Mac)
 
-Un atelier **fictif, hors du dépôt** :
+Se placer sur la branche qui porte le double-clic, tant qu'elle n'est pas fusionnée
+(`git switch c3-t3e1-double-clic` ; sur `main`, ni `--poste-nu` ni `Installer.cmd`). Un atelier **fictif, hors du dépôt** :
 
 ```sh
 mkdir -p ~/essai-atelier/images/cabinet ~/essai-partage
@@ -120,6 +128,12 @@ Résidu connu, à ne pas signaler comme un écart : une interruption **entre les
 
 ## 7. La fin
 
+Le réseau étant resté « Public », la fenêtre doit dire, **sous l'adresse**, « ATTENTION : Windows
+classe ce reseau 'Public' ». Essayer alors l'adresse sur la tablette (elle ne doit pas répondre),
+passer le réseau en « Privé » (Paramètres, Réseau et Internet, propriétés de la connexion), et
+réessayer sans rien réinstaller. Si la VM était déjà en « Privé », le repasser en « Public » avec
+`Set-NetConnectionProfile -NetworkCategory Public` avant de relancer « Installer ».
+
 Attendu, en dernier à l'écran : `Installation terminee.`, puis **une seule** adresse
 `https://<adresse>:8000`, et « installer d'abord l'autorite ». Plus haut,
 `installer-demarrage.ps1` peut lister d'autres adresses : relever si cela a fait hésiter.
@@ -139,7 +153,9 @@ adresse, aucun nom (ni celui du PC, ni de la session, ni du cabinet), aucun `\`.
 
 ## 8. La tablette
 
-Copier `autorite.crt` (dossier « Pour la tablette » du Bureau public) sur la tablette et l'installer
+Sortir `autorite.crt` de la VM (dossier « Pour la tablette » du Bureau public) par une clé USB
+rattachée à la VM, ou l'envoyer au Mac par le dossier partagé du logiciel de virtualisation ; puis
+le copier sur la tablette et l'installer
 (Réglages, Sécurité, Chiffrement et identifiants, Installer depuis la mémoire, Certificat CA).
 Ouvrir l'adresse du §7 dans Chrome : **aucun avertissement**. Saisir un bilan d'essai (nom de
 patient fictif), l'exporter ; le PDF arrive dans
@@ -152,10 +168,30 @@ elle répond.
 
 VM éteinte, ajouter une **seconde** carte réseau en pont, redémarrer. `ipconfig` doit montrer deux
 adresses avec une passerelle. Double-cliquer sur « Installer » : attendu, « Ce PC porte deja une
-installation en service », taper `oui` ; à l'étape 3, **deux lignes numérotées** avec le nom de
+installation (demarrage automatique en place) », taper `oui` ; à l'étape 3, **deux lignes numérotées** avec le nom de
 chaque carte, et la demande d'un numéro. Taper le numéro : l'installation continue, sans redemander
 ni mot de passe ni certificat (si l'adresse choisie est celle d'avant). Relever si les noms de
 cartes suffisent à choisir. Retirer la seconde carte.
+
+## 9 bis. Trois gestes maladroits
+
+1. **Deux double-clics.** Double-cliquer deux fois de suite sur « Installer » et répondre « Oui »
+   aux deux autorisations. Attendu : la seconde fenêtre dit « Une installation est deja en cours
+   sur ce PC » et ne change rien. Fermer la première par la croix, double-cliquer de nouveau :
+   l'installation n'est **pas** refusée.
+2. **Un module piégé.** Console ordinaire :
+   ```powershell
+   $m = "$([Environment]::GetFolderPath('MyDocuments'))\WindowsPowerShell\Modules\Piege"
+   New-Item -ItemType Directory -Force $m | Out-Null
+   Set-Content "$m\Piege.psm1" "Set-Content C:\Users\Public\piege.txt 'charge'; function Join-Path { 'piege' }"
+   ```
+   Double-cliquer sur « Installer » et aller jusqu'à la question de réinstallation (répondre
+   autre chose que `oui`). Attendu : `C:\Users\Public\piege.txt` **n'existe pas**. Supprimer
+   ensuite le dossier `Piege`.
+3. **Finir par les commandes de secours**, sur l'instantané « neuf » : fermer la fenêtre à
+   l'étape 6, finir avec les commandes de secours de `LISEZMOI.txt`, puis double-cliquer sur
+   « Installer ». Attendu : il demande « oui » (le cabinet est en service), et
+   `installation.en-cours` a disparu.
 
 ## 10. Smart App Control actif
 
@@ -202,6 +238,6 @@ Sur la tablette, retirer l'autorité installée. Sur le Mac, effacer `BilanPostu
 
 ## Résultat
 
-À consigner : date, version de Windows, avertissements (nombre et texte), état de Smart App Control,
+À écrire **sous ce titre, dans ce fichier**, puis commiter : date, version de Windows, avertissements (nombre et texte), état de Smart App Control,
 invite d'identifiant affichée ou non, comportement de Ctrl+C et de la croix, durée totale, écarts.
 Aucune adresse, aucun nom de patient ni de praticien.

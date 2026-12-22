@@ -4,6 +4,9 @@ POSTURAL ASSESSMENT — Installing on the practice PC
 English translation of LISEZMOI.txt, which is the version shipped
 to the practice and the reference for installation.
 
+Folder named BilanPosturo-poste-nu-...: install NOTHING, go
+straight to the BARE PC section below.
+
 This folder contains everything needed. Nothing to install but
 Python 3 (python.org), plus one library for the certificates only.
 
@@ -122,7 +125,8 @@ Windows "device encryption"), and the box must allow reserving the
 PC's address.
 
 1. Open the .zip file's menu (secondary button) and choose
-   "Extract all...". In the destination folder box, erase the suggestion, type C:\ then "Extract". The
+   "Extract all...". In the destination folder box, erase the
+   suggestion, type C:\ then "Extract". The
    folder must sit at the root of the drive
    (C:\BilanPosturo-poste-nu-...), nowhere else: not on the Desktop,
    in Documents or in Downloads. Do not move or rename it once
@@ -140,23 +144,34 @@ PC's address.
      and cable): the one of the practice network;
    - "oui", once the address shown is RESERVED in the box;
    - the user name, then the password twice: the practitioner types
-     them. Nothing shows while typing the password.
+     them. The password is at least 8 characters long; nothing shows
+     while typing it.
 
 5. At the end, the window shows the address to open on the tablet
    (https://...). Install the authority on the tablet first: the file
    is in the "Pour la tablette" folder, on the Desktop.
 
+   If the window says "ATTENTION : Windows classe ce reseau
+   'Public'": the tablet will not reach the PC. Set the network to
+   "Private" (Settings, Network & internet, connection properties).
+   Nothing to reinstall.
+
 If the installation stops (error, window closed, PC switched off),
 read the message, then double-click "Installer" again: it resumes.
-What is already done is not asked again. The installation.log file, in
+What is already done is not asked again. If the window says the PC
+already has an installation, type "oui". The installation.log file, in
 the same folder, may be sent to support: it holds no address, no name
 and no password.
+
+Finish the installation before leaving the PC: until it has gone
+through, the configuration file may stay readable and writable by the
+Windows session.
 
 As a fallback, if double-clicking does not work, the same scripts run
 by hand, in a WINDOWS POWERSHELL console (not PowerShell 7) opened AS
 ADMINISTRATOR:
 
-       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
        cd C:\<package folder>
        Get-ChildItem -Recurse | Unblock-File
        .\preparer-poste.ps1

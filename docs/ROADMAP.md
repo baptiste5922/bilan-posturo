@@ -1072,7 +1072,9 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   contrôle et la pose des droits, à la première pose, ne peut que réserver un fichier étranger (déni
 >   d'accès, jamais une ouverture).
 > - **C3-T3e e1 — Un double-clic : livrée sur la branche `c3-t3e1-double-clic` (22 décembre 2026),
->   NON fusionnée, EMPILÉE sur e3, elle-même sur d3 puis d2 ; audit et revue à faire.**
+>   NON fusionnée, EMPILÉE sur e3, elle-même sur d3 puis d2 ; audit CONFORME SOUS RÉSERVE
+>   (`docs/audits/C3-T3e1.md`) et revue (`docs/revues/C3-T3e1.md`), constats corrigés, correctifs à
+>   relire.**
 >   `Installer.cmd` puis `installer-poste.ps1` : refus avant tout effet, enchaînement des deux
 >   scripts, `installation.log` à liste fermée, reprise, une seule adresse à la fin ; paquet poste
 >   nu seulement. La tête d'e3 (`8118f07`) y est fusionnée. Au passage, l'étape 3 passe outre une
@@ -1082,7 +1084,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   main de la fiche d3 (§7) se heurtent à la stratégie d'exécution par défaut d'un Windows neuf :
 >   les précéder de `Set-ExecutionPolicy -Scope Process Bypass` ; (2) `installer-demarrage.ps1`
 >   liste toutes les adresses du PC, cartes virtuelles comprises, avant le bloc final du
->   double-clic, qui seul fait foi.
+>   double-clic, qui seul fait foi. **Acceptés :** dossier modifiable pendant la réservation et
+>   la saisie (comme d3) ; `config.json` ouvert si l'installation s'arrête avant la protection
+>   (dit au `LISEZMOI`). **Reste :** (3) **un `autorite.crt` tronqué par une coupure** bloque chaque
+>   relance sur « Le générateur de certificats a refusé » : le support efface alors, en console
+>   administrateur, `autorite.crt` et `autorite-cle.pem`, **sur une première installation
+>   seulement** (aucune tablette équipée), puis relance ; (4) **pour e2 :** l'annulation ne se fie
+>   pas au seul témoin (le témoin d'un cabinet dont la tâche est en place est désormais retiré) ;
+>   un seul verrou `Global\BilanPosturo-installation` à partager avec la désinstallation.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**

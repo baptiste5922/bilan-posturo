@@ -1,6 +1,9 @@
 BILAN POSTUROLOGIQUE — Installation sur le PC du cabinet
 =========================================================
 
+Dossier nommé BilanPosturo-poste-nu-… : n'installez RIEN, allez
+directement à la section POSTE NU, plus bas.
+
 Ce dossier contient tout le nécessaire. Rien d'autre à installer
 que Python 3 (python.org), plus une bibliothèque servant
 uniquement aux certificats.
@@ -122,8 +125,8 @@ Avant de commencer : le disque du PC doit être protégé (BitLocker ou
 réserver l'adresse du PC.
 
 1. Ouvrir le menu du fichier .zip (bouton droit) et choisir
-   « Extraire tout… ». Dans la case du dossier de destination, effacer ce qui est proposé, taper
-   C:\ puis « Extraire ». Le dossier doit se trouver à la racine
+   « Extraire tout… ». Dans la case du dossier de destination,
+   effacer ce qui est proposé, taper C:\ puis « Extraire ». Le dossier doit se trouver à la racine
    du disque (C:\BilanPosturo-poste-nu-…), nulle part ailleurs : ni
    Bureau, ni Documents, ni Téléchargements. Ne plus le déplacer ni
    le renommer après l'installation.
@@ -140,24 +143,34 @@ réserver l'adresse du PC.
      et câble) : celui du réseau du cabinet ;
    - « oui », une fois l'adresse affichée RÉSERVÉE dans la box ;
    - l'identifiant, puis le mot de passe deux fois : c'est le
-     praticien qui les tape. Rien ne s'affiche en tapant le mot de
-     passe.
+     praticien qui les tape. Le mot de passe compte 8 caractères
+     au moins ; rien ne s'affiche en le tapant.
 
 5. À la fin, la fenêtre affiche l'adresse à ouvrir sur la tablette
    (https://…). Installer d'abord l'autorité sur la tablette : le
    fichier est dans le dossier « Pour la tablette », sur le Bureau.
 
+   Si la fenêtre dit « ATTENTION : Windows classe ce reseau
+   'Public' » : la tablette ne joindra pas le PC. Passer le réseau
+   en « Privé » (Paramètres, Réseau et Internet, propriétés de la
+   connexion). Rien à réinstaller.
+
 Si l'installation s'arrête (erreur, fenêtre fermée, PC éteint),
 relire le message, puis double-cliquer de nouveau sur « Installer » :
-elle reprend. Ce qui est acquis n'est pas redemandé. Le fichier
+elle reprend. Ce qui est acquis n'est pas redemandé. Si la fenêtre
+dit que le PC porte déjà une installation, taper « oui ». Le fichier
 installation.log, dans le même dossier, peut être envoyé au support :
 il ne contient ni adresse, ni nom, ni mot de passe.
+
+Terminer l'installation avant de quitter le PC : tant qu'elle n'est
+pas allée au bout, le fichier de configuration peut rester lisible et
+modifiable par la session Windows.
 
 En secours, si le double-clic ne fonctionne pas, les mêmes scripts se
 lancent à la main, dans une console WINDOWS POWERSHELL (pas
 PowerShell 7) ouverte EN ADMINISTRATEUR :
 
-       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
        cd C:\<dossier du paquet>
        Get-ChildItem -Recurse | Unblock-File
        .\preparer-poste.ps1
