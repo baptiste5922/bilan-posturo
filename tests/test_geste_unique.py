@@ -3020,7 +3020,7 @@ function Get-NetRoute {
 function Get-NetAdapter {
     [CmdletBinding()]
     param($InterfaceIndex)
-    $nom = (Get-FaussesCartes)[$InterfaceIndex - 1]
+    $nom = @(Get-FaussesCartes)[$InterfaceIndex - 1]
     if ($nom -eq "illisible") {
         $piege = New-Object System.Timers.Timer
         $piege.Interval = @(1, 2)
@@ -3038,7 +3038,7 @@ function Get-NetAdapter {
 function Get-NetIPAddress {
     [CmdletBinding()]
     param($InterfaceIndex, $AddressFamily)
-    if ((Get-FaussesCartes)[$InterfaceIndex - 1] -eq "sans-adresse") {
+    if (@(Get-FaussesCartes)[$InterfaceIndex - 1] -eq "sans-adresse") {
         $piege = New-Object System.Timers.Timer
         $piege.Interval = @(1, 2)
         return
@@ -3102,12 +3102,6 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         self.assertNotIn("BRUT", plat, sortie)
         return code, plat, sortie
 
-    def avec_et_sans_try(self):
-        """e4 : le même effet, que l'appelant attrape les erreurs ou non."""
-        for sous_try in (False, True):
-            with self.subTest(sous_try=sous_try):
-                yield sous_try
-
     def test_le_faux_releve_est_bien_fatal_sans_le_parametre(self):
         # Le témoin de l'instrument : sans lui, les tests suivants passeraient à vide.
         code, plat, sortie = self.lancer(
@@ -3153,8 +3147,8 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
     def test_une_carte_illisible_est_signalee_et_non_fatale(self):
         # Avec -Adresse, le choix est fait par la personne : le relevé poursuit.
         for cartes in ("illisible;bonne", "double;bonne"):
-            for sous_try in self.avec_et_sans_try():
-                with self.subTest(cartes):
+            for sous_try in (False, True):
+                with self.subTest(cartes=cartes, sous_try=sous_try):
                     code, plat, sortie = self.etape_3(cartes, adresse="192.168.2.10",
                                                       sous_try=sous_try)
                     self.assertEqual(code, 0, sortie)
@@ -3164,34 +3158,36 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
                     self.assertIn("Arretdemandeapresl'etape3", plat, sortie)
 
     def test_une_carte_illisible_interdit_le_choix_automatique(self):
-        for sous_try in self.avec_et_sans_try():
-            code, plat, sortie = self.etape_3("illisible;bonne", sous_try=sous_try)
-            self.assertNotEqual(code, 0, sortie)
-            self.assertIn("relanceravec-Adresse", plat, sortie)
-            self.assertNotIn("AdressedecePC:", plat, sortie)
-            # Au double-clic, la seule carte lisible est proposée, et il faut la désigner.
-            code, plat, sortie = self.etape_3("illisible;bonne", suivi=True, entree="1\r\n",
-                                              sous_try=sous_try)
-            self.assertEqual(code, 0, sortie)
-            self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
-            self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("illisible;bonne", sous_try=sous_try)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("relanceravec-Adresse", plat, sortie)
+                self.assertNotIn("AdressedecePC:", plat, sortie)
+                # Au double-clic, la seule carte lisible est proposée, et il faut la désigner.
+                code, plat, sortie = self.etape_3("illisible;bonne", suivi=True, entree="1\r\n",
+                                                  sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
+                self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
 
     def test_la_vraie_carte_aboutit_entre_deux_illisibles(self):
-        for sous_try in self.avec_et_sans_try():
-            code, plat, sortie = self.etape_3("illisible;bonne;double", suivi=True,
-                                              entree="1\r\n", sous_try=sous_try)
-            self.assertEqual(code, 0, sortie)
-            self.assertIn("lacarte'Carte1'", plat, sortie)
-            self.assertIn("lacarte'Carte3'", plat, sortie)
-            self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
-            self.assertNotIn("2.Carte", plat, sortie)
-            self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("illisible;bonne;double", suivi=True,
+                                                  entree="1\r\n", sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("lacarte'Carte1'", plat, sortie)
+                self.assertIn("lacarte'Carte3'", plat, sortie)
+                self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
+                self.assertNotIn("2.Carte", plat, sortie)
+                self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
 
     def test_une_erreur_du_releve_interdit_le_choix_automatique(self):
         # Une carte disparaît avec l'erreur : celle qui reste n'est pas choisie d'office.
         for cartes in ("panne;bonne", "sans-adresse;bonne"):
-            for sous_try in self.avec_et_sans_try():
-                with self.subTest(cartes):
+            for sous_try in (False, True):
+                with self.subTest(cartes=cartes, sous_try=sous_try):
                     code, plat, sortie = self.etape_3(cartes, sous_try=sous_try)
                     self.assertNotEqual(code, 0, sortie)
                     self.assertIn("asignaleuneerreur", plat, sortie)
@@ -3207,11 +3203,12 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
                     self.assertIn("asignaleuneerreur", plat, sortie)
 
     def test_une_absence_de_route_ou_de_profil_n_est_pas_une_panne(self):
-        for sous_try in self.avec_et_sans_try():
-            code, plat, sortie = self.etape_3("bonne", sous_try=sous_try)
-            self.assertEqual(code, 0, sortie)
-            self.assertIn("AdressedecePC:192.168.1.10", plat, sortie)
-            self.assertNotIn("asignaleuneerreur", plat, sortie)
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("bonne", sous_try=sous_try)
+                self.assertEqual(code, 0, sortie)
+                self.assertIn("AdressedecePC:192.168.1.10", plat, sortie)
+                self.assertNotIn("asignaleuneerreur", plat, sortie)
 
     def test_le_releve_reel_du_poste_choisit_seul(self):
         # Sans faux module. Le témoin d'abord : une recherche vide de chacune des trois
@@ -3270,17 +3267,18 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
 
     def test_un_releve_en_echec_ne_dit_pas_pc_non_relie(self):
         for cartes in ("illisible", "panne", "double", "tout", "tout;bonne"):
-            for sous_try in self.avec_et_sans_try():
-                with self.subTest(cartes):
+            for sous_try in (False, True):
+                with self.subTest(cartes=cartes, sous_try=sous_try):
                     code, plat, sortie = self.etape_3(cartes, sous_try=sous_try)
                     self.assertNotEqual(code, 0, sortie)
                     self.assertIn("Lerelevedescartesreseauaechoue", plat, sortie)
                     self.assertIn("cartesreseauvirtuelles", plat, sortie)
                     self.assertNotIn("PCnonrelie", plat, sortie)
-        for sous_try in self.avec_et_sans_try():
-            code, plat, sortie = self.etape_3("debranchee", sous_try=sous_try)
-            self.assertNotEqual(code, 0, sortie)
-            self.assertIn("PCnonrelie", plat, sortie)
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                code, plat, sortie = self.etape_3("debranchee", sous_try=sous_try)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("PCnonrelie", plat, sortie)
 
     def test_deux_interfaces_se_departagent_a_l_ecran_sous_suivi(self):
         code, plat, sortie = self.etape_3("bonne;bonne", suivi=True, entree="2\r\n")
