@@ -250,7 +250,10 @@ if [ "$POSTE_NU" = oui ]; then
     # Même conversion que les scripts du paquet standard : CRLF, BOM conservé.
     DESTINATION_CRLF="$PAQUET_NU"
     # Installer.cmd et installer-poste.ps1 (C3-T3e e1) : le double-clic, et ce qu'il enchaîne.
-    copier_en_crlf preparer-poste.ps1 installer-poste.ps1 Installer.cmd
+    # Desinstaller.cmd et desinstaller-poste.ps1 (C3-T3e e2) : le retour, que l'installation
+    # appelle aussi quand une première installation échoue.
+    copier_en_crlf preparer-poste.ps1 installer-poste.ps1 Installer.cmd \
+        desinstaller-poste.ps1 Desinstaller.cmd
     DESTINATION_CRLF=""
     cp -R "$ASSEMBLAGE/fournitures" "$PAQUET_NU/fournitures"
     find "$PAQUET_NU" -name '.DS_Store' -delete
@@ -332,7 +335,8 @@ fi
 # l'archive entière (CHEMIN_PROTEGE) : un paquet de mise à jour qui les porterait ne s'appliquerait
 # plus nulle part. Jugé sur l'archive, comme le reste, et non sur la copie qui l'a fabriquée.
 if unzip -Z1 "$PAQUET.zip" | grep -q -e "/fournitures/" -e "/preparer-poste.ps1$" \
-        -e "/installer-poste.ps1$" -e "/Installer.cmd$"; then
+        -e "/installer-poste.ps1$" -e "/Installer.cmd$" \
+        -e "/desinstaller-poste.ps1$" -e "/Desinstaller.cmd$"; then
     rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
     echo "ERREUR : le paquet standard porte fournitures/ ou un script du poste nu." >&2
     echo "Seul le paquet poste nu les porte. Les archives ont été effacées." >&2
@@ -344,7 +348,8 @@ if [ "$POSTE_NU" = oui ]; then
     # Les scripts, puis chaque fourniture : exactement celles de l'assemblage, ni une de moins
     # (le poste nu n'aurait pas de Python) ni une de plus (`certificat` refuse un fichier en
     # trop parmi les roues).
-    for piece in preparer-poste.ps1 installer-poste.ps1 Installer.cmd; do
+    for piece in preparer-poste.ps1 installer-poste.ps1 Installer.cmd \
+            desinstaller-poste.ps1 Desinstaller.cmd; do
         if ! unzip -l "$PAQUET_NU.zip" "$PAQUET_NU/$piece" > /dev/null 2>&1; then
             rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
             echo "ERREUR : $piece manque dans l'archive poste nu. Les archives ont été effacées." >&2

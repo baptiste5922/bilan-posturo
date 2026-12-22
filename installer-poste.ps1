@@ -10,6 +10,11 @@
     incomplet, une installation en service dans un autre dossier, et, sur un PC pas encore
     configure, un disque non protege.
 
+    Une premiere installation qui echoue est annulee (C3-T3e e2) : desinstaller-poste.ps1 retire
+    ce que CETTE execution a pose (taches, pare-feu, magasin, "Pour la tablette"). La
+    configuration, les cles et le Python restent pour la reprise. Un cabinet deja en service n'est
+    jamais defait, et au moindre doute rien ne l'est.
+
     Deux fichiers a la racine du paquet :
       installation.log      les faits d'une liste fermee (version, etape, ligne et type d'une erreur).
                             Ni adresse, ni nom, ni chemin, ni secret : il peut etre envoye au support.
@@ -46,11 +51,12 @@ if (-not $racine) {
 # Il circule : il n'ecrit que des faits d'une liste fermee, chacun a sa forme. Il ne copie ni ne
 # filtre la sortie des scripts, et jamais le message d'une erreur, qui peut porter un chemin de
 # profil. Ces noms ne doivent pas etre ceux de variables de preparer-poste.ps1 : la fonction est
-# appelee depuis sa portee.
+# appelee depuis sa portee. Ce bloc est le meme dans installer-poste.ps1 et dans
+# desinstaller-poste.ps1 : un test les compare.
 
 $cheminDuJournal = Join-Path $racine "installation.log"
 $etatDuJournal = @{ Actif = $true }
-$evenementsDuJournal = @("DEBUT", "ETAPE", "DEMARRAGE", "ECHEC", "REUSSITE", "FIN")
+$evenementsDuJournal = @("DEBUT", "ETAPE", "DEMARRAGE", "ECHEC", "RETRAIT", "REUSSITE", "FIN")
 $clesDuJournal = @("version", "python", "build", "sac", "mode", "etape", "code", "script", "ligne",
     "erreur", "duree_s")
 $formesDuJournal = @{
@@ -61,7 +67,7 @@ $formesDuJournal = @{
     mode    = '^(premiere|reprise|reinstallation)\z'
     etape   = '^[0-9]{1,3}\z'
     code    = '^-?[0-9]{1,10}\z'
-    script  = '^(installer-poste\.ps1|preparer-poste\.ps1|installer-demarrage\.ps1|desinstaller-demarrage\.ps1|autre)\z'
+    script  = '^(installer-poste\.ps1|preparer-poste\.ps1|installer-demarrage\.ps1|desinstaller-poste\.ps1|desinstaller-demarrage\.ps1|autre)\z'
     ligne   = '^[0-9]{1,6}\z'
     erreur  = '^[A-Za-z.]{1,80}\z'
     duree_s = '^[0-9]{1,8}\z'
@@ -125,6 +131,9 @@ $temoin = Join-Path $racine "installation.en-cours"
 $enService = $false
 $tachesDuPc = @()
 $codeFinal = 1
+$debutSansCabinet = $false
+$avant = $null
+$messageAffiche = ""
 $etatPoste = @{ Etape = -1; Adresse = ""; Pythonw = "" }
 $verrou = $null
 $verrouTenu = $false
@@ -186,8 +195,8 @@ try {
         throw "Ce dossier n'est pas a la racine d'un disque de ce PC : extraire le paquet vers C:\ (Extraire tout, puis remplacer la destination par C:\), et relancer Installer.cmd depuis le dossier obtenu. Rien n'a ete touche."
     }
 
-    foreach ($piece in @("preparer-poste.ps1", "installer-demarrage.ps1", "serveur\installation.py",
-            "fournitures\epingles.json")) {
+    foreach ($piece in @("preparer-poste.ps1", "installer-demarrage.ps1", "desinstaller-poste.ps1",
+            "desinstaller-demarrage.ps1", "serveur\installation.py", "fournitures\epingles.json")) {
         if (-not (Test-Path -LiteralPath (Join-Path $racine $piece))) {
             throw "Il manque $piece : extraire de nouveau tout le paquet. Rien n'a ete touche."
         }
@@ -262,6 +271,30 @@ try {
                     Write-Host "Une installation interrompue avait laisse une cle d'autorite sans certificat : elle est refaite."
                 }
             }
+
+            # --- Ce que le PC portait avant cette execution ----------------
+            #
+            # En cas d'echec, seul ce qu'elle a pose sera retire. Une tache du serveur ou de la
+            # mise a jour deja la, ou un element qui ne se lit pas, c'est le doute : $avant reste
+            # vide et rien n'est annule. Le temoin ne suffit jamais : il peut survivre a un
+            # cabinet en service.
+            $debutSansCabinet = $true
+            if (@($tachesDuPc | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName }).Count -eq 0) {
+                try {
+                    $tablette = Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Pour la tablette"
+                    $avant = @{
+                        # Avec le joker, une absence ne leve rien ; une lecture en echec, si.
+                        Regle      = @(Get-NetFirewallRule -DisplayName "Bilan posturologique*" -ErrorAction Stop |
+                            Where-Object { $_.DisplayName -eq "Bilan posturologique" }).Count -gt 0
+                        Empreintes = @(Get-ChildItem -Path "Cert:\LocalMachine\Root" -ErrorAction Stop |
+                            ForEach-Object { $_.Thumbprint })
+                        Tablette   = @(@(".", "autorite.crt", "Installer sur la tablette.txt") |
+                            Where-Object { Test-Path -LiteralPath (Join-Path $tablette $_) })
+                    }
+                } catch {
+                    $avant = $null
+                }
+            }
         }
 
         # --- Le deblocage ---------------------------------------------------
@@ -318,8 +351,10 @@ try {
             throw "Le serveur ne repond pas : l'installation n'est pas terminee."
         }
 
-        if (Test-Path -LiteralPath $temoin) { Remove-Item -LiteralPath $temoin -Force }
+        # Reussie des que le serveur repond : un temoin qui ne s'efface pas ne doit pas faire
+        # annuler une installation qui marche. Le lancement suivant le retire.
         $codeFinal = 0
+        if (Test-Path -LiteralPath $temoin) { Remove-Item -LiteralPath $temoin -Force -ErrorAction SilentlyContinue }
         Consigner "REUSSITE" @{ duree_s = [int]$chronometre.Elapsed.TotalSeconds }
 
         Write-Host ""
@@ -367,6 +402,37 @@ try {
     Write-Host "Relancer Installer.cmd reprend ou l'installation s'est arretee."
     Write-Host "Si l'arret se repete, envoyer au support ce fichier : $cheminDuJournal"
 } finally {
+    # --- L'annulation d'une premiere installation --------------------------
+    #
+    # Dans le finally : elle se joue aussi sur Ctrl+C. Trois conditions, aucune ne suffit seule :
+    # l'installation n'a pas abouti, CETTE execution a commence sans cabinet en service, et le
+    # temoin est la. Elle se joue avant de rendre le verrou.
+    if ($codeFinal -ne 0 -and $debutSansCabinet -and (Test-Path -LiteralPath $temoin)) {
+        Write-Host ""
+        if ($null -eq $avant) {
+            Write-Host "Ce que ce PC portait avant cette installation n'a pas pu etre etabli : rien n'est annule."
+            Write-Host "Pour tout retirer, double-cliquer sur Desinstaller, dans ce dossier."
+        } else {
+            $annulationFaite = $false
+            try {
+                $global:LASTEXITCODE = 0
+                & (Join-Path $racine "desinstaller-poste.ps1") -Annulation -Avant $avant
+                $annulationFaite = ($LASTEXITCODE -eq 0)
+            } catch {
+                $annulationFaite = $false
+            }
+            if ($annulationFaite) {
+                Write-Host "Ce que cette installation avait pose est retire. La configuration et les cles restent pour la reprise."
+            } else {
+                Write-Host "L'annulation n'est pas complete : double-cliquer sur Desinstaller, dans ce dossier."
+            }
+        }
+        # L'erreur d'origine reste la derniere affichee.
+        if ($messageAffiche -match ".") {
+            Write-Host "Motif de l'arret de l'installation :"
+            Write-Host $messageAffiche
+        }
+    }
     Consigner "FIN" @{ code = $codeFinal; duree_s = [int]$chronometre.Elapsed.TotalSeconds }
     # Avant l'attente d'une touche : une fenetre restee ouverte ne doit pas empecher de relancer.
     if ($verrouTenu) { $verrou.ReleaseMutex() }

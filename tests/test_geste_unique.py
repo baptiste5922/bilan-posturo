@@ -1,4 +1,6 @@
-"""C3-T3e e1 — le geste unique : `Installer.cmd`, `installer-poste.ps1`, et ce qu'ils enchaînent.
+"""C3-T3e e1 et e2 — le geste unique (`Installer.cmd`, `installer-poste.ps1`, et ce qu'ils
+enchaînent) et le retour (`Desinstaller.cmd`, `desinstaller-poste.ps1`, l'annulation d'une première
+installation qui échoue).
 
 Deux familles :
 
@@ -7,7 +9,9 @@ Deux familles :
   liste fermée. Chaque règle a sa mutation ;
 * les classes `…SousWindows`, qui exécutent pour de bon : le lanceur depuis un chemin à caractères
   spéciaux, l'enchaînement jusqu'à `/sante`, les refus sans effet, la reprise après interruption,
-  l'étape réseau de `preparer-poste.ps1` devant une carte que Windows n'arrive pas à décrire.
+  l'étape réseau de `preparer-poste.ps1` devant une carte que Windows n'arrive pas à décrire ;
+  puis le retrait complet, les données intactes, l'annulation, et le cabinet en service jamais
+  défait.
 
 Elles posent un vrai Python, de vraies tâches SYSTEM et une autorité dans le magasin : réservées à
 un lanceur jetable. Ce que seule une machine virtuelle prouve (double-clic, invite UAC,
@@ -39,6 +43,8 @@ from test_scripts_installation import (  # noqa: E402
 
 INSTALLER_CMD = RACINE / "Installer.cmd"
 INSTALLER_PS1 = RACINE / "installer-poste.ps1"
+DESINSTALLER_CMD = RACINE / "Desinstaller.cmd"
+DESINSTALLER_PS1 = RACINE / "desinstaller-poste.ps1"
 
 
 # ---------------------------------------------------------------------------
@@ -52,8 +58,9 @@ LIGNE_DE_POWERSHELL = 'set "PS51=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0
 MODULES_DE_WINDOWS = "$env:PSModulePath = $PSHOME + '\\Modules';"
 
 
-def defauts_du_lanceur(brut):
-    """Les défauts d'`Installer.cmd` (octets), liste vide si tout va bien."""
+def defauts_du_lanceur(brut, script="installer-poste.ps1"):
+    """Les défauts d'un lanceur `.cmd` (octets), liste vide si tout va bien. `script` : le script
+    voisin qu'il doit élever."""
     defauts = []
     if brut.startswith(b"\xef\xbb\xbf"):
         defauts.append("BOM : cmd.exe lirait une commande inconnue")
@@ -64,8 +71,8 @@ def defauts_du_lanceur(brut):
     lignes = brut.decode("ascii", "replace").replace("\r\n", "\n").split("\n")
     if len(lignes) >= 40:
         defauts.append("40 lignes ou plus")
-    for exigee in ("@echo off", "setlocal DisableDelayedExpansion", LIGNE_DU_SCRIPT,
-                   LIGNE_DE_POWERSHELL):
+    for exigee in ("@echo off", "setlocal DisableDelayedExpansion",
+                   LIGNE_DU_SCRIPT.replace("installer-poste.ps1", script), LIGNE_DE_POWERSHELL):
         if exigee not in lignes:
             defauts.append("ligne absente : " + exigee)
     appels = [i for i, ligne in enumerate(lignes) if ligne.startswith('"%PS51%" ')]
@@ -159,6 +166,37 @@ class GardeDuLanceur(unittest.TestCase):
                                 "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
 
 
+def squelette_du_lanceur(brut):
+    """Un lanceur sans ce qui a le droit de différer : le titre, les textes et le nom du script."""
+    lignes = brut.decode("ascii").replace("desinstaller-poste.ps1", "installer-poste.ps1")
+    return [re.sub(r"^(echo|title) .*$", r"\1", ligne) for ligne in lignes.split("\r\n")]
+
+
+class GardeDuLanceurDuRetour(unittest.TestCase):
+    """e2.3 : `Desinstaller.cmd` est `Installer.cmd`, au script, au titre et aux textes près."""
+
+    def test_le_lanceur_est_conforme(self):
+        self.assertEqual(defauts_du_lanceur(DESINSTALLER_CMD.read_bytes(),
+                                            "desinstaller-poste.ps1"), [])
+
+    def test_il_ne_differe_que_par_le_script_le_titre_et_les_textes(self):
+        aller, retour = INSTALLER_CMD.read_bytes(), DESINSTALLER_CMD.read_bytes()
+        self.assertEqual(squelette_du_lanceur(retour), squelette_du_lanceur(aller))
+        # Le témoin : un argument ou un geste de plus se voit.
+        for ancien, nouveau in ((b"$env:BILAN_SCRIPT + $q)", b"$env:BILAN_SCRIPT + $q + ' -Confirme')"),
+                                (b"pause\r\nexit /b 0", b"exit /b 0")):
+            self.assertEqual(retour.count(ancien), 1)
+            self.assertNotEqual(squelette_du_lanceur(retour.replace(ancien, nouveau)),
+                                squelette_du_lanceur(aller))
+
+    def test_ses_textes_parlent_du_retour(self):
+        texte = DESINSTALLER_CMD.read_bytes().decode("ascii")
+        self.assertIn("title Bilan posturologique - desinstallation", texte)
+        for ligne in texte.split("\r\n"):
+            if ligne.startswith("echo "):
+                self.assertNotRegex(ligne, r"\bInstaller\b|Installation terminee", ligne)
+
+
 # ---------------------------------------------------------------------------
 # installer-poste.ps1
 # ---------------------------------------------------------------------------
@@ -234,7 +272,7 @@ FORMES_DU_SCRIPT = {
     "mode": r"^(premiere|reprise|reinstallation)\z", "etape": r"^[0-9]{1,3}\z",
     "code": r"^-?[0-9]{1,10}\z",
     "script": r"^(installer-poste\.ps1|preparer-poste\.ps1|installer-demarrage\.ps1|"
-              r"desinstaller-demarrage\.ps1|autre)\z",
+              r"desinstaller-poste\.ps1|desinstaller-demarrage\.ps1|autre)\z",
     "ligne": r"^[0-9]{1,6}\z", "erreur": r"^[A-Za-z.]{1,80}\z", "duree_s": r"^[0-9]{1,8}\z",
 }
 
@@ -340,6 +378,96 @@ def defauts_de_la_fin(code):
     return defauts
 
 
+def defauts_de_consigner(code):
+    """Une seule écriture au journal, dans Consigner, qui juge chaque valeur."""
+    consigner = re.search(r"^function Consigner\(.*?^\}", code, re.DOTALL | re.MULTILINE)
+    if consigner is None:
+        return ["la fonction Consigner est introuvable"]
+    defauts = []
+    corps = consigner.group(0)
+    if code.count("AppendAllText") != 1 or "AppendAllText" not in corps:
+        defauts.append("le journal s'écrit hors de Consigner")
+    if "-cmatch $formesDuJournal[$cle]" not in corps:
+        defauts.append("Consigner ne juge plus la forme des valeurs")
+    if "foreach ($cle in $clesDuJournal)" not in corps:
+        defauts.append("Consigner n'écrit plus les seules clés de la liste")
+    if "LinkType" not in corps or "ReparsePoint" not in corps:
+        defauts.append("Consigner ne refuse plus un lien")
+    return defauts
+
+
+def defauts_des_messages(code):
+    """Le message d'une erreur ne va qu'à l'écran, directement ou par $messageAffiche."""
+    defauts = []
+    for ligne in code.split("\n"):
+        nue = ligne.strip()
+        if ".Message" in nue and nue != "$messageAffiche = $erreurRencontree.Exception.Message":
+            defauts.append("un message d'erreur ailleurs qu'à l'écran : " + nue[:60])
+        if "$messageAffiche" in nue and not nue.startswith(
+                ("$messageAffiche = ", "if ($messageAffiche -match ", "Write-Host $messageAffiche")):
+            defauts.append("un message d'erreur ailleurs qu'à l'écran : " + nue[:60])
+    return defauts
+
+
+def a_plat(code):
+    return "\n".join(ligne.strip() for ligne in code.split("\n"))
+
+
+def blocs_de(code, motif):
+    """Les lignes qui ouvrent les blocs englobant la seule occurrence de `motif`."""
+    position = code.find(motif)
+    return [code[code.rfind("\n", 0, o) + 1:o].strip() for o in _blocs_englobants(code, position)]
+
+
+CONDITION_DE_L_ANNULATION = ("if ($codeFinal -ne 0 -and $debutSansCabinet -and "
+                             "(Test-Path -LiteralPath $temoin)) {")
+GARDE_DU_RELEVE_D_AVANT = ('if (@($tachesDuPc | Where-Object { @("BilanPosturo", '
+                           '"BilanPosturo-MiseAJour") -contains $_.TaskName }).Count -eq 0)')
+APPEL_DE_L_ANNULATION = '& (Join-Path $racine "desinstaller-poste.ps1") -Annulation -Avant $avant'
+
+
+def defauts_de_l_annulation(code):
+    """e2.2 : l'annulation ne se joue que sur un échec, si cette exécution a commencé sans cabinet
+    en service, si le témoin est là et si l'état d'avant est connu."""
+    defauts = []
+    plat = a_plat(code)
+    if plat.count(CONDITION_DE_L_ANNULATION) != 1:
+        defauts.append("l'annulation n'est plus soumise à ses trois conditions")
+    position, final = plat.find(APPEL_DE_L_ANNULATION), plat.rfind("} finally {")
+    liberation = plat.find("ReleaseMutex()")
+    if position < 0 or not 0 <= final < position < liberation:
+        defauts.append("l'annulation n'est plus dans le finally, avant que le verrou soit rendu")
+    elif CONDITION_DE_L_ANNULATION not in [b + " {" for b in blocs_de(plat, APPEL_DE_L_ANNULATION)]:
+        defauts.append("l'annulation est appelée hors de sa condition")
+    if re.findall(r"\$debutSansCabinet = (\S+)", code) != ["$false", "$true"] \
+            or "if (-not $enService)" not in blocs_de(code, "$debutSansCabinet = $true"):
+        defauts.append("$debutSansCabinet n'est plus réservé à un début sans cabinet en service")
+    if re.findall(r"\$avant = (\S+)", code) != ["$null", "@{", "$null"]:
+        defauts.append("l'état d'avant est posé ailleurs que par son relevé, ou le doute le remplit")
+    else:
+        blocs = blocs_de(code, "$avant = @{")
+        if "if (-not $enService)" not in blocs or GARDE_DU_RELEVE_D_AVANT not in blocs:
+            defauts.append("l'état d'avant est relevé sur un cabinet en service")
+    for lecture in ('Get-NetFirewallRule -DisplayName "Bilan posturologique*" -ErrorAction Stop',
+                    'Get-ChildItem -Path "Cert:\\LocalMachine\\Root" -ErrorAction Stop'):
+        if lecture not in code:
+            defauts.append("une lecture de l'état d'avant peut échouer sans le dire")
+    if not 0 <= code.find("$avant = @{") < code.find('& (Join-Path $racine "preparer-poste.ps1")'):
+        defauts.append("l'état d'avant est relevé après le premier effet")
+    if "if ($null -eq $avant) {" not in plat:
+        defauts.append("dans le doute, l'annulation n'est plus écartée")
+    defauts += defauts_de_l_appel(code, "desinstaller-poste.ps1") \
+        if code.count('& (Join-Path $racine "desinstaller-poste.ps1")') == 1 \
+        else ["l'annulation n'est pas appelée une fois"]
+    if plat.count("double-cliquer sur Desinstaller, dans ce dossier.") != 2:
+        defauts.append("l'écran ne nomme plus Desinstaller")
+    reussite = plat.find("$codeFinal = 0\nif (Test-Path -LiteralPath $temoin) { Remove-Item "
+                         "-LiteralPath $temoin -Force -ErrorAction SilentlyContinue }")
+    if reussite < plat.find('throw "Le serveur ne repond pas') or reussite < 0:
+        defauts.append("une installation réussie peut encore être annulée")
+    return defauts
+
+
 def defauts_du_geste(brut):
     """Les défauts d'`installer-poste.ps1` (octets), liste vide si tout va bien. Contrôle de forme
     et d'ordre ; l'exécution est jouée par les classes `…SousWindows`."""
@@ -373,33 +501,17 @@ def defauts_du_geste(brut):
     for script in SCRIPTS_APPELES:
         defauts += defauts_de_l_appel(code, script)
 
-    # Le journal : une seule écriture, dans Consigner, qui juge chaque valeur.
-    consigner = re.search(r"^function Consigner\(.*?^\}", code, re.DOTALL | re.MULTILINE)
-    if consigner is None:
-        return defauts + ["la fonction Consigner est introuvable"]
-    if code.count("AppendAllText") != 1 or "AppendAllText" not in consigner.group(0):
-        defauts.append("le journal s'écrit hors de Consigner")
+    defauts += defauts_de_consigner(code)
     if code.count("WriteAllText") != 1 or "WriteAllText($temoin," not in code:
         defauts.append("une autre écriture que le témoin")
-    if "-cmatch $formesDuJournal[$cle]" not in consigner.group(0):
-        defauts.append("Consigner ne juge plus la forme des valeurs")
-    if "foreach ($cle in $clesDuJournal)" not in consigner.group(0):
-        defauts.append("Consigner n'écrit plus les seules clés de la liste")
-    if "LinkType" not in consigner.group(0) or "ReparsePoint" not in consigner.group(0):
-        defauts.append("Consigner ne refuse plus un lien")
-    # Le message d'une erreur ne va qu'à l'écran, directement ou par $messageAffiche.
-    for ligne in code.split("\n"):
-        nue = ligne.strip()
-        if ".Message" in nue and nue != "$messageAffiche = $erreurRencontree.Exception.Message":
-            defauts.append("un message d'erreur ailleurs qu'à l'écran : " + nue[:60])
-        if "$messageAffiche" in nue and not nue.startswith(
-                ("$messageAffiche = ", "if ($messageAffiche -match ", "Write-Host $messageAffiche")):
-            defauts.append("un message d'erreur ailleurs qu'à l'écran : " + nue[:60])
+    defauts += defauts_des_messages(code)
+    defauts += defauts_de_l_annulation(code)
     defauts += defauts_du_journal(code)
     defauts += defauts_des_traces(code)
     defauts += defauts_de_l_etat_en_service(code)
     defauts += defauts_de_la_fin(code)
-    if '@("BilanPosturo", "BilanPosturo-MiseAJour")' not in code:
+    if ('foreach ($tache in @($tachesDuPc | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") '
+            '-contains $_.TaskName })) {') not in code:
         defauts.append("la tâche de mise à jour d'un autre dossier n'est plus refusée")
 
     # Les suppressions : deux cibles, et la clé d'autorité seulement sous le témoin « neuve ».
@@ -521,7 +633,8 @@ class GardeDuGeste(unittest.TestCase):
             "le certificat du serveur n'est plus une trace": (self.muter(
                 '"certificat.pem"', '"x.pem"'), "trace du certificat"),
             "le magasin n'est plus une trace": (self.muter(
-                '"Cert:\\LocalMachine\\Root"', '"Cert:\\CurrentUser\\My"'), "trace du certificat"),
+                '"Cert:\\LocalMachine\\Root" | Where-Object', '"Cert:\\CurrentUser\\My" | Where-Object'),
+                "trace du certificat"),
             "l'échec du planificateur tu": (self.muter(
                 '"BilanPosturo*" -ErrorAction Stop', '"BilanPosturo*" -ErrorAction SilentlyContinue'),
                 "planificateur muet se lit"),
@@ -547,18 +660,332 @@ class GardeDuGeste(unittest.TestCase):
                 "erreur = $erreurRencontree.Exception.GetType().FullName",
                 "erreur = $messageAffiche"), "message d'erreur"),
             "la mise à jour d'un autre dossier admise": (self.muter(
-                '@("BilanPosturo", "BilanPosturo-MiseAJour")', '@("BilanPosturo")'),
-                "mise à jour"),
+                '@("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName })) {',
+                '@("BilanPosturo") -contains $_.TaskName })) {'), "mise à jour"),
             "BOM retiré": (self.texte.encode("utf-8"), "BOM"),
             "fins de ligne LF": (self.texte.replace(crlf, "\n").encode("utf-8-sig"), "CRLF"),
             "accent": (self.muter('"Installation terminee."', '"Installation terminée."'),
                        "non ASCII"),
             "#Requires retiré": (self.muter(
                 "#Requires -RunAsAdministrator", "#Requires -Version 5"), "#Requires"),
+            "M-e2.3 annulation sans condition sur le témoin": (self.muter(
+                "$debutSansCabinet -and (Test-Path -LiteralPath $temoin)) {",
+                "$debutSansCabinet) {"), "trois conditions"),
+            "annulation d'un cabinet en service": (self.muter(
+                "-and $debutSansCabinet -and", "-and"), "trois conditions"),
+            "annulation d'une réussite": (self.muter(
+                "if ($codeFinal -ne 0 -and", "if ($true -and"), "trois conditions"),
+            "le début sans cabinet posé partout": (self.muter(
+                "$debutSansCabinet = $false", "$debutSansCabinet = $true"), "réservé"),
+            "l'état d'avant relevé sur un cabinet en service": (self.muter(
+                "            $debutSansCabinet = $true",
+                "        }" + crlf + "        if ($true) {" + crlf
+                + "            $debutSansCabinet = $true"), "cabinet en service"),
+            "une tâche déjà là n'est plus un doute": (self.muter(
+                "-contains $_.TaskName }).Count -eq 0) {", "-contains $_.TaskName }).Count -ge 0) {"),
+                "cabinet en service"),
+            "le doute vaut « rien n'était là »": (self.muter(
+                "} catch {" + crlf + "                    $avant = $null",
+                "} catch {" + crlf + "                    $avant = @{ Regle = $false }"),
+                "le doute le remplit"),
+            "le pare-feu illisible tu": (self.muter(
+                '"Bilan posturologique*" -ErrorAction Stop',
+                '"Bilan posturologique*" -ErrorAction SilentlyContinue'), "sans le dire"),
+            "le doute n'écarte plus l'annulation": (self.muter(
+                "if ($null -eq $avant) {", "if ($false) {"), "doute"),
+            "l'annulation capturée": (self.muter(
+                APPEL_DE_L_ANNULATION, "$x = " + APPEL_DE_L_ANNULATION), "capture"),
+            "l'échec de l'annulation ignoré": (self.muter(
+                "$annulationFaite = ($LASTEXITCODE -eq 0)", "$annulationFaite = $true"), "ignoré"),
+            "le verrou rendu avant l'annulation": (self.muter(
+                "    if ($codeFinal -ne 0 -and", "    $verrou.ReleaseMutex()" + crlf
+                + "    if ($codeFinal -ne 0 -and"), "avant que le verrou"),
+            "l'écran ne nomme plus Desinstaller": (self.muter(
+                "n'est pas complete : double-cliquer sur Desinstaller, dans ce dossier.",
+                "n'est pas complete."), "nomme plus"),
+            "une réussite annulable": (self.muter(
+                "$codeFinal = 0" + crlf + "        if (Test-Path -LiteralPath $temoin)",
+                "if (Test-Path -LiteralPath $temoin)"), "réussie"),
         }
         for nom, (octets, fragment) in mutations.items():
             with self.subTest(nom):
                 trouves = defauts_du_geste(octets)
+                self.assertTrue(any(fragment in d for d in trouves),
+                                "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
+
+
+# ---------------------------------------------------------------------------
+# desinstaller-poste.ps1
+# ---------------------------------------------------------------------------
+
+def bloc_du_journal(brut):
+    """Le bloc que les deux scripts partagent, octet pour octet."""
+    trouve = re.search(rb"^# --- Le journal -+\r\n.*?^function Consigner\(.*?^\}\r\n", brut,
+                       re.DOTALL | re.MULTILINE)
+    return trouve.group(0) if trouve else None
+
+
+class UnSeulJournal(unittest.TestCase):
+
+    def test_consigner_et_ses_formes_sont_les_memes_dans_les_deux_scripts(self):
+        aller = bloc_du_journal(INSTALLER_PS1.read_bytes())
+        self.assertIsNotNone(aller)
+        for piece in (b"$evenementsDuJournal", b"$clesDuJournal", b"$formesDuJournal",
+                      b"function Consigner("):
+            self.assertIn(piece, aller)
+        self.assertEqual(bloc_du_journal(DESINSTALLER_PS1.read_bytes()), aller)
+
+
+# La liste FERMÉE de ce que le retrait peut effacer : la cible, et les seules valeurs qu'elle
+# peut recevoir. Ni le dossier de l'application, ni les bilans, ni un `dossier_pdf`.
+CIBLES_DU_RETRAIT = {
+    "$autoriteDuMagasin": ["Join-Path $magasin $empreinte"],
+    "$fichierDeLaTablette": ["Join-Path $pourLaTablette $nom"],
+    "$pourLaTablette": ['Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) '
+                        '"Pour la tablette"'],
+    "$dossierPartiel": ["$sousSonNom", '$sousSonNom + ".partiel"'],
+    "$dossierBilan": ['Join-Path ([Environment]::GetFolderPath("ProgramFiles")) "BilanPosturo"'],
+    "$temoin": ['Join-Path $racine "installation.en-cours"'],
+}
+# Ce dont les cibles sont faites.
+SOURCES_DES_CIBLES = {
+    "$magasin": ['"Cert:\\LocalMachine\\Root"'],
+    "$empreinte": ['""', '(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 '
+                   '-ArgumentList (Join-Path $racine "autorite.crt")).Thumbprint', '""'],
+    "$sousSonNom": ["Join-Path $dossierBilan $nomDuPython"],
+    "$racine": ["$PSScriptRoot"],
+    "$prefixe": ['$dossierBilan + "\\"'],
+}
+AUTRES_FACONS_D_EFFACER = re.compile(
+    r"(?<![\w.$-])(?:ri|rm|rmdir|del|erase|rd|Clear-Content|Clear-Item|Remove-ItemProperty"
+    r"|Move-Item|Unregister-ScheduledTask|Stop-ScheduledTask|Stop-Service|robocopy|cmd\.exe)"
+    r"(?![\w-])|\.Delete\(|::Delete\b|WriteAllText|WriteAllBytes|Set-Acl|icacls", re.IGNORECASE)
+
+
+def affectations(code, variable):
+    trouvees = []
+    for reste in re.findall(re.escape(variable) + r"[ \t]*=(?!=)[ \t]*(.*)$", code, re.MULTILINE):
+        reste = reste.strip()
+        if reste.endswith("}") and reste.count("}") > reste.count("{"):
+            reste = reste[:-1].strip()
+        trouvees.append(reste)
+    return trouvees
+
+
+def defauts_des_cibles(code):
+    defauts = []
+    nues = re.findall(r"(?<![\w-])Remove-Item(?![\w-])", code, re.IGNORECASE)
+    visees = re.findall(r"Remove-Item -LiteralPath (\$\w+)((?: -Recurse)?) -Force", code)
+    if len(visees) != len(nues) or sorted(c for c, _ in visees) != sorted(CIBLES_DU_RETRAIT):
+        defauts.append("suppression hors de la liste fermée")
+    if [c for c, recursif in visees if recursif] != ["$dossierPartiel"] \
+            or len(re.findall(r"-Recurse", code)) != 1:
+        defauts.append("suppression récursive ailleurs que sur un Python renommé")
+    for variable, attendues in list(CIBLES_DU_RETRAIT.items()) + list(SOURCES_DES_CIBLES.items()):
+        if affectations(code, variable) != attendues:
+            defauts.append("la cible %s reçoit une autre valeur" % variable)
+    for motif in AUTRES_FACONS_D_EFFACER.finditer(code):
+        defauts.append("autre façon d'effacer « %s »" % motif.group(0))
+    if set(re.findall(r"(?<![\w-])Remove-\w+", code)) != {"Remove-Item", "Remove-NetFirewallRule"} \
+            or code.count("Remove-NetFirewallRule") != 1 \
+            or "$regles | Remove-NetFirewallRule -ErrorAction Stop" not in code \
+            or "Where-Object { $_.DisplayName -eq $nomDeLaRegle })" not in code \
+            or affectations(code, "$nomDeLaRegle") != ['"Bilan posturologique"']:
+        defauts.append("suppression d'une autre règle que celle du bilan")
+    for liste in ('foreach ($nom in @("autorite.crt", "Installer sur la tablette.txt")) {',
+                  "$_.Name -cmatch '^python-[0-9]+\\.[0-9]+\\.[0-9]+(\\.partiel)?\\z' -and"):
+        if liste not in code:
+            defauts.append("la liste fermée des noms à retirer a changé")
+    if code.count("Stop-Process") != 1 \
+            or "Stop-Process -Id $processus.ProcessId -Force" not in code \
+            or "foreach ($processus in @(Lire-ProcessusDuPython)) {" not in code \
+            or '"$($_.ExecutablePath)".StartsWith($prefixe, ' \
+               "[System.StringComparison]::OrdinalIgnoreCase)" not in code:
+        defauts.append("un processus étranger au Python embarqué peut être arrêté")
+    return defauts
+
+
+def defauts_du_retour(brut):
+    """Les défauts de `desinstaller-poste.ps1` (octets), liste vide si tout va bien. L'exécution
+    est jouée par les classes `…SousWindows`."""
+    defauts = []
+    if not brut.startswith(b"\xef\xbb\xbf"):
+        defauts.append("BOM absent")
+    corps = brut.decode("utf-8-sig")
+    if re.search(r"(?<!\r)\n", corps) or "\r" in corps.replace("\r\n", ""):
+        defauts.append("fins de ligne autres que CRLF")
+    if any(ord(c) > 127 for c in corps):
+        defauts.append("caractère non ASCII")
+    texte = corps.replace("\r\n", "\n")
+    if not re.search(r"^#Requires -RunAsAdministrator\s*$", texte, re.MULTILINE):
+        defauts.append("#Requires -RunAsAdministrator absent")
+    code = _retirer_commentaires(texte)
+    parametres = re.match(r"\s*param\((.*?)\n\)", code, re.DOTALL)
+    if parametres is None:
+        return defauts + ["le bloc param est introuvable en tête"]
+    if re.findall(r"\$(\w+)", parametres.group(1)) != ["Confirme", "SansPause", "Annulation", "Avant"]:
+        defauts.append("les paramètres ne sont pas ceux du contrat")
+    premiere = code[parametres.end():].strip().split("\n")[0]
+    if premiere != '$env:PSModulePath = "$PSHOME\\Modules"':
+        defauts.append("la première instruction ne réduit pas PSModulePath aux modules de Windows")
+    for exigee in ('$ErrorActionPreference = "Stop"', "$racine = $PSScriptRoot"):
+        if exigee not in code.split("\n"):
+            defauts.append("ligne absente : " + exigee)
+    for motif in (INTERDITS_AU_GESTE, APPELS_INTERDITS_A_LA_PREPARATION):
+        for m in motif.finditer(code):
+            defauts.append("appel interdit « %s »" % m.group(0))
+    defauts += defauts_de_consigner(code)
+    defauts += defauts_des_messages(code)
+    defauts += defauts_du_journal(code)
+    defauts += defauts_des_cibles(code)
+    defauts += defauts_de_l_appel(code, "desinstaller-demarrage.ps1")
+    plat = a_plat(code)
+
+    # Le verrou : celui de l'installation, pris une fois, rendu une fois.
+    if '"Global\\BilanPosturo-installation"' not in code \
+            or not re.search(r"if \(-not \$verrouTenu\) \{[^{}]*throw", code):
+        defauts.append("une installation en cours n'arrête plus la désinstallation")
+    if "catch [System.Threading.AbandonedMutexException] { $verrouTenu = $true }" not in code:
+        defauts.append("le verrou d'un processus tué n'est pas repris")
+    if code.count("ReleaseMutex()") != 1 or code.count("WaitOne(0)") != 1 \
+            or "if ($verrouTenu) { $verrou.ReleaseMutex() }" not in code \
+            or not code.find("ReleaseMutex()") < code.rfind("Read-Host"):
+        defauts.append("le verrou n'est pas rendu exactement une fois, avant l'attente")
+
+    # Une panne du planificateur n'est pas une absence.
+    lectures = [l.strip() for l in code.split("\n") if "Get-ScheduledTask" in l]
+    if len(lectures) != 2 or any('-TaskName "BilanPosturo*" -ErrorAction Stop' not in l
+                                 for l in lectures) \
+            or not re.search(r'try \{\s*\$tachesDuPc = @\(Get-ScheduledTask -TaskName "BilanPosturo\*" '
+                             r'-ErrorAction Stop\)\s*\} catch \{\s*throw "Le planificateur', code):
+        defauts.append("un planificateur muet se lit « aucune tâche »")
+
+    # L'ordre : les refus, la confirmation, puis les six retraits.
+    jalons = ("WaitOne(0)", '$tachesDuPc = @(Get-ScheduledTask', 'throw "Une autre installation',
+              'throw "Il manque desinstaller-demarrage.ps1', "$reponse = ",
+              '& (Join-Path $racine "desinstaller-demarrage.ps1")',
+              'if (@(Get-ScheduledTask -TaskName "BilanPosturo*"',
+              "$regles | Remove-NetFirewallRule", "Remove-Item -LiteralPath $autoriteDuMagasin",
+              "Remove-Item -LiteralPath $fichierDeLaTablette", "Stop-Process",
+              "Remove-Item -LiteralPath $dossierPartiel", "Remove-Item -LiteralPath $temoin")
+    positions = [code.find(j) for j in jalons]
+    if min(positions) < 0 or positions != sorted(positions):
+        defauts.append("ordre : refus, confirmation, tâches, pare-feu, magasin, tablette, Python, "
+                       "témoin")
+    if not re.search(r'if \(\$reponse -ne "desinstaller"\) \{[^{}]*\$poursuivre = \$false', code) \
+            or "if ($poursuivre)" not in blocs_de(code, "Remove-Item -LiteralPath $autoriteDuMagasin"):
+        defauts.append("le retrait se joue sans le mot « desinstaller »")
+
+    # En annulation : seulement ce qui n'était pas là, et ni le Python ni le témoin.
+    for condition in ("if (-not ($Annulation -and $Avant.Regle)) {",
+                      "} elseif (-not ($Annulation -and @($Avant.Empreintes) -contains $empreinte)) {",
+                      "if (-not ($Annulation -and @($Avant.Tablette) -contains $nom) -and",
+                      'if (-not ($Annulation -and @($Avant.Tablette) -contains ".") -and'):
+        if condition not in plat:
+            defauts.append("l'annulation retire ce qui était là avant : " + condition[:50])
+    for reserve in ("Stop-Process", "Remove-Item -LiteralPath $dossierPartiel",
+                    "Remove-Item -LiteralPath $dossierBilan", "Remove-Item -LiteralPath $temoin"):
+        if "if (-not $Annulation)" not in blocs_de(code, reserve):
+            defauts.append("l'annulation retire le Python ou le témoin")
+    if "if ($Annulation -and ($null -eq $Avant -or" not in code:
+        defauts.append("-Annulation est admis sans l'état d'avant")
+    return defauts
+
+
+class GardeDuRetour(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.brut = DESINSTALLER_PS1.read_bytes()
+        cls.texte = cls.brut.decode("utf-8-sig")
+
+    def muter(self, ancien, nouveau, fois=1):
+        self.assertEqual(self.texte.count(ancien), fois, ancien)
+        return self.texte.replace(ancien, nouveau).encode("utf-8-sig")
+
+    def test_le_script_est_conforme(self):
+        self.assertEqual(defauts_du_retour(self.brut), [])
+
+    def test_chaque_regle_rougit_pour_sa_raison(self):
+        crlf = "\r\n"
+        retrait_magasin = "Remove-Item -LiteralPath $autoriteDuMagasin -Force"
+        temoin = "if (Test-Path -LiteralPath $temoin) { Remove-Item -LiteralPath $temoin -Force }"
+        par_sujet = ('Get-ChildItem -Path $magasin | Where-Object { $_.Subject -like '
+                     '"*CN=Autorite Bilan Posturologique*" } | Remove-Item')
+        mutations = {
+            "M-e2.1 autorité retirée par sujet": (self.muter(retrait_magasin, par_sujet),
+                                                 "liste fermée"),
+            "M-e2.1 la cible cherchée par sujet": (self.muter(
+                "$autoriteDuMagasin = Join-Path $magasin $empreinte",
+                "$autoriteDuMagasin = (Get-ChildItem -Path $magasin | Where-Object { $_.Subject "
+                "-like '*Bilan*' }).PSPath"), "autre valeur"),
+            "M-e2.2 la racine effacée": (self.muter(temoin, temoin + crlf
+                + "            Remove-Item $racine -Recurse"), "liste fermée"),
+            "M-e2.2 la racine effacée, sous la forme admise": (self.muter(temoin, temoin + crlf
+                + "            Remove-Item -LiteralPath $racine -Recurse -Force"), "liste fermée"),
+            "une cible redéfinie": (self.muter(
+                '$temoin = Join-Path $racine "installation.en-cours"',
+                '$temoin = Join-Path $racine "bilans"'), "autre valeur"),
+            "le Python remplacé par la racine": (self.muter(
+                '$sousSonNom = Join-Path $dossierBilan $nomDuPython', '$sousSonNom = $racine'),
+                "autre valeur"),
+            "une suppression par .NET": (self.muter(temoin, temoin + crlf
+                + "            [System.IO.Directory]::Delete($racine, $true)"), "autre façon"),
+            "un alias de suppression": (self.muter(temoin, temoin + crlf
+                + "            rm $racine"), "autre façon"),
+            "toutes les règles": (self.muter(
+                "Where-Object { $_.DisplayName -eq $nomDeLaRegle })", "Where-Object { $true })"),
+                "autre règle"),
+            "tous les processus": (self.muter(
+                "foreach ($processus in @(Lire-ProcessusDuPython)) {",
+                "foreach ($processus in @(Get-Process)) {"), "processus étranger"),
+            "M-e2.4 le code du désinstallateur ignoré": (self.muter(
+                "if ($LASTEXITCODE -ne 0) {", "if ($false) {"), "ignoré"),
+            "le planificateur muet tu": (self.muter(
+                '$tachesDuPc = @(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop)',
+                '$tachesDuPc = @(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction '
+                'SilentlyContinue)'), "planificateur muet"),
+            "le planificateur muet avalé": (self.muter(
+                "} catch {" + crlf + '        throw "Le planificateur',
+                "} catch {" + crlf + '        $tachesDuPc = @() # "Le planificateur'),
+                "planificateur muet"),
+            "pas de verrou": (self.muter(
+                "if (-not $verrouTenu) {", "if ($false) {"), "installation en cours"),
+            "le verrou rendu deux fois": (self.muter(
+                "if ($verrouTenu) { $verrou.ReleaseMutex() }",
+                "if ($verrouTenu) { $verrou.ReleaseMutex(); $verrou.ReleaseMutex() }"),
+                "exactement une fois"),
+            "sans le mot": (self.muter(
+                'if ($reponse -ne "desinstaller") {', "if ($false) {"), "sans le mot"),
+            "l'annulation retire la règle d'avant": (self.muter(
+                "if (-not ($Annulation -and $Avant.Regle)) {", "if ($true) {"), "avant"),
+            "l'annulation retire l'autorité d'avant": (self.muter(
+                "-contains $empreinte)) {", "-contains $empreinte -and $false)) {"), "avant"),
+            "l'annulation retire le fichier d'avant": (self.muter(
+                "-contains $nom) -and", "-contains 'x') -and"), "avant"),
+            "l'annulation retire le Python": (self.muter(
+                "        if (-not $Annulation) {" + crlf + "            # --- 5.",
+                "        if ($true) {" + crlf + "            # --- 5."), "le Python"),
+            "-Annulation sans état": (self.muter(
+                "if ($Annulation -and ($null -eq $Avant -or", "if ($false -and ($null -eq $Avant -or"),
+                "sans l'état"),
+            "PSModulePath retiré": (self.muter(
+                '$env:PSModulePath = "$PSHOME\\Modules"' + crlf, ""), "PSModulePath"),
+            "un message au journal": (self.muter(
+                "erreur = $erreurRencontree.Exception.GetType().FullName",
+                "erreur = $erreurRencontree.Exception.Message"), "message d'erreur"),
+            "la forme d'erreur relâchée": (self.muter(
+                "erreur  = '^[A-Za-z.]{1,80}\\z'", "erreur  = '.'"), "« erreur »"),
+            "un téléchargement": (self.muter(
+                "$chronometre = [", "Invoke-WebRequest x" + crlf + "$chronometre = ["), "interdit"),
+            "BOM retiré": (self.texte.encode("utf-8"), "BOM"),
+            "fins de ligne LF": (self.texte.replace(crlf, "\n").encode("utf-8-sig"), "CRLF"),
+            "#Requires retiré": (self.muter(
+                "#Requires -RunAsAdministrator", "#Requires -Version 5"), "#Requires"),
+        }
+        for nom, (octets, fragment) in mutations.items():
+            with self.subTest(nom):
+                trouves = defauts_du_retour(octets)
                 self.assertTrue(any(fragment in d for d in trouves),
                                 "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
 
@@ -573,11 +1000,11 @@ FORMES_DU_CONTRAT = {
     "build": r"[0-9]+", "etape": r"[0-9]+", "code": r"-?[0-9]+", "ligne": r"[0-9]+",
     "duree_s": r"[0-9]+",
     "script": r"installer-poste\.ps1|preparer-poste\.ps1|installer-demarrage\.ps1|"
-              r"desinstaller-demarrage\.ps1|autre",
+              r"desinstaller-poste\.ps1|desinstaller-demarrage\.ps1|autre",
     "erreur": r"[A-Za-z.]{1,80}", "sac": r"On|Off|Eval|inconnu",
     "mode": r"premiere|reprise|reinstallation",
 }
-EVENEMENTS_DU_CONTRAT = ("DEBUT", "ETAPE", "DEMARRAGE", "ECHEC", "REUSSITE", "FIN")
+EVENEMENTS_DU_CONTRAT = ("DEBUT", "ETAPE", "DEMARRAGE", "ECHEC", "RETRAIT", "REUSSITE", "FIN")
 
 
 def lire_journal(octets):
@@ -669,7 +1096,8 @@ class Poste(nu.PosteNu):
                                  "bilan (1) & l'ete 100%% %s" % secrets.token_hex(3))
             os.rename(bac, cible)
             bac = cible
-        for relatif in ("Installer.cmd", "installer-poste.ps1", "demarrer-serveur.bat",
+        for relatif in ("Installer.cmd", "installer-poste.ps1", "Desinstaller.cmd",
+                        "desinstaller-poste.ps1", "demarrer-serveur.bat",
                         "formulaire/version.json"):
             shutil.copy(str(RACINE / relatif), os.path.join(bac, *relatif.split("/")))
         return bac
@@ -679,9 +1107,105 @@ class Poste(nu.PosteNu):
         return [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                 os.path.join(bac, "installer-poste.ps1")] + list(arguments)
 
-    def arguments_de_ci(self):
-        return ["-Adresse", self.adresse, "-ReservationFaite", "-DerogationChiffrement",
+    @classmethod
+    def arguments_de_ci(cls):
+        return ["-Adresse", cls.adresse, "-ReservationFaite", "-DerogationChiffrement",
                 "essai CI", "-SansPause"]
+
+    @classmethod
+    def desinstaller(cls, bac, *arguments):
+        return lancer_powershell(
+            [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             os.path.join(bac, "desinstaller-poste.ps1")] + list(arguments),
+            nom="desinstaller-poste", env=dict(os.environ))
+
+    @classmethod
+    def lancer_sous_faux(cls, bac, faux, script, arguments):
+        """`script` lancé par une enveloppe qui pose d'abord de fausses commandes, dans la portée
+        globale : elles passent avant les vraies, comme un module."""
+        enveloppe = os.path.join(bac, "enveloppe-d-essai.ps1")
+        texte = " ".join(a if a.startswith("-") else "'%s'" % a.replace("'", "''")
+                         for a in arguments)
+        with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
+            f.write('$env:PSModulePath = "$PSHOME\\Modules"\n%s\n& \'%s\' %s\n'
+                    'exit $LASTEXITCODE\n'
+                    % (faux, os.path.join(bac, script).replace("'", "''"), texte))
+        return lancer_powershell(
+            [cls.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", enveloppe],
+            nom=script, env=environnement_windows_powershell())
+
+    def exiger_rien_de_pose(self, bac, sortie=""):
+        """Ni tâche, ni règle, ni autorité du cabinet au magasin, ni « Pour la tablette »."""
+        self.assertEqual(self.etat_du_poste(), (set(), False), sortie)
+        if os.path.isfile(os.path.join(bac, "autorite.crt")):
+            self.assertFalse(self.est_dans_le_magasin(self.empreinte(bac)), sortie)
+        self.assertFalse(os.path.exists(self.pour_la_tablette), sortie)
+
+    def exiger_tout_en_place(self, bac, sortie=""):
+        taches, regle = self.etat_du_poste()
+        self.assertIn("BilanPosturo", taches, sortie)
+        self.assertTrue(regle, sortie)
+        self.assertTrue(self.est_dans_le_magasin(self.empreinte(bac)), sortie)
+        self.assertTrue(os.path.isfile(os.path.join(self.pour_la_tablette, "autorite.crt")), sortie)
+        self.assertTrue(os.path.isfile(self.python_exe), sortie)
+
+    def exiger_une_reussite(self, bac, mode, *arguments):
+        code, sortie = self.installer(bac, *(list(arguments) + self.arguments_de_ci()))
+        self.assertEqual(code, 0, sortie)
+        self.assertFalse(os.path.exists(os.path.join(bac, "installation.en-cours")))
+        lignes, defauts = lire_journal(self.journal(bac))
+        self.assertEqual(defauts, [])
+        self.assertEqual([f.get("mode") for e, f in lignes if e == "DEBUT"][-1], mode)
+        code, sante = self.sante(bac, self.port)
+        self.assertEqual(code, 0, sante)
+        return sortie
+
+    @classmethod
+    def autorite_au_magasin(cls):
+        """Pose dans le magasin une autorité du même nom que celle du cabinet, sans rapport
+        avec sa clé ; rend son empreinte."""
+        code, sortie = cls.powershell_court(
+            "$c = New-SelfSignedCertificate -Subject 'CN=Autorite Bilan Posturologique' "
+            "-CertStoreLocation Cert:\\LocalMachine\\My; "
+            "$f = Join-Path $env:TEMP 'autorite-d-essai.cer'; "
+            "Export-Certificate -Cert $c -FilePath $f | Out-Null; "
+            "Import-Certificate -FilePath $f -CertStoreLocation Cert:\\LocalMachine\\Root | Out-Null; "
+            "Remove-Item -LiteralPath $f, ('Cert:\\LocalMachine\\My\\' + $c.Thumbprint) -Force; "
+            "Write-Output ('EMPREINTE|' + $c.Thumbprint)", "autorite-d-essai")
+        trouve = re.search(r"EMPREINTE\|([0-9A-F]{40})", sortie)
+        if trouve is None:
+            raise AssertionError("l'autorité d'essai n'a pas été posée :\n" + sortie)
+        return trouve.group(1)
+
+    @classmethod
+    def retirer_du_magasin(cls, empreinte):
+        cls.powershell_court(
+            "Remove-Item -LiteralPath 'Cert:\\LocalMachine\\Root\\%s' -Force" % empreinte,
+            "retrait-de-l-autorite")
+
+    def tenir_le_verrou(self):
+        """Un autre processus prend le verrou d'installation et le garde."""
+        processus = subprocess.Popen(
+            [self.powershell, "-NoProfile", "-Command",
+             "$m = New-Object System.Threading.Mutex -ArgumentList $true, "
+             "'Global\\BilanPosturo-installation'; [Console]::Out.WriteLine('PRIS'); "
+             "[Console]::Out.Flush(); Start-Sleep -Seconds 300"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=environnement_windows_powershell())
+
+        def tuer():
+            # Le seul processus lancé ici, et brutalement : rien ne libère le verrou pour lui.
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(processus.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            processus.wait(timeout=60)
+
+        garde = threading.Timer(240, tuer)
+        garde.start()
+        self.addCleanup(processus.stdout.close)
+        self.addCleanup(garde.cancel)
+        self.addCleanup(lambda: processus.poll() is None and tuer())
+        self.assertEqual(processus.stdout.readline().strip(), b"PRIS")
+        return tuer
 
     @classmethod
     def installer(cls, bac, *arguments):
@@ -689,6 +1213,34 @@ class Poste(nu.PosteNu):
         # l'écarter de lui-même, comme au double-clic.
         return lancer_powershell(cls.commande_d_installation(bac, *arguments),
                                  nom="installer-poste", env=dict(os.environ))
+
+    def poser_un_module_piege(self):
+        """Un module de la session qui exporte `Join-Path`, en tête d'un PSModulePath hérité. Rend
+        (environnement, fichier que le module écrit s'il est chargé), après avoir vérifié que le
+        piège mord."""
+        pieges = os.path.realpath(tempfile.mkdtemp(prefix="bilan-pieges-"))
+        self.addCleanup(nu.effacer, pieges)
+        temoin = os.path.join(pieges, "charge.txt")
+        module = os.path.join(pieges, "Piege")
+        os.mkdir(module)
+        with open(os.path.join(module, "Piege.psm1"), "w", encoding="utf-8-sig") as f:
+            f.write("[System.IO.File]::AppendAllText('%s', 'charge')\n"
+                    "function Join-Path { 'piege' }\n" % temoin.replace("'", "''"))
+        with open(os.path.join(module, "Piege.psd1"), "w", encoding="utf-8-sig") as f:
+            f.write("@{ ModuleVersion = '1.0'; RootModule = 'Piege.psm1'; "
+                    "FunctionsToExport = @('Join-Path') }\n")
+        env = environnement_windows_powershell()
+        env["PSModulePath"] = pieges + ";" + os.path.join(
+            os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "Modules")
+        # Le témoin de l'instrument : sans réduction du chemin, le piège s'exécute bien.
+        naif = os.path.join(pieges, "naif.ps1")
+        with open(naif, "w", encoding="ascii") as f:
+            f.write("$null = Join-Path 'C:\\' 'x'\n")
+        lancer_powershell([self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                           naif], nom="piege-temoin", env=dict(env))
+        self.assertTrue(os.path.exists(temoin), "le piège ne s'exécute pas : il ne prouve rien")
+        os.remove(temoin)
+        return env, temoin
 
     @staticmethod
     def journal(bac):
@@ -765,18 +1317,19 @@ class LanceurSousWindows(unittest.TestCase):
     parenthèses et accent, lance le script voisin en Windows PowerShell 5.1 élevé."""
 
     NOM = "Essai (1) & l'été 100%"
+    NOM_CMD, NOM_PS1 = "Installer.cmd", "installer-poste.ps1"
 
     def setUp(self):
         self.dossier = os.path.join(racine_du_volume(), self.NOM)
         self.assertFalse(os.path.exists(self.dossier), self.dossier)
         os.makedirs(self.dossier)
         self.addCleanup(nu.effacer, self.dossier)
-        self.lanceur = os.path.join(self.dossier, "Installer.cmd")
-        shutil.copy(str(INSTALLER_CMD), self.lanceur)
+        self.lanceur = os.path.join(self.dossier, self.NOM_CMD)
+        shutil.copy(str(RACINE / self.NOM_CMD), self.lanceur)
         self.temoin = os.path.join(self.dossier, "temoin.txt")
 
     def poser_le_faux_script(self):
-        with open(os.path.join(self.dossier, "installer-poste.ps1"), "w", encoding="ascii",
+        with open(os.path.join(self.dossier, self.NOM_PS1), "w", encoding="ascii",
                   newline="") as f:
             f.write(FAUX_INSTALLATEUR)
 
@@ -796,7 +1349,7 @@ class LanceurSousWindows(unittest.TestCase):
         self.assertEqual(temoin["version"], "5.1")
         self.assertEqual(temoin["eleve"], "True")
         self.assertEqual(os.path.normcase(temoin["chemin"]), os.path.normcase(
-            os.path.join(self.dossier, "installer-poste.ps1")))
+            os.path.join(self.dossier, self.NOM_PS1)))
 
     def test_le_script_voisin_est_lance_eleve_en_5_1(self):
         self.poser_le_faux_script()
@@ -831,6 +1384,14 @@ class LanceurSousWindows(unittest.TestCase):
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("Extraire d'abord tout le paquet", sortie)
         self.assertFalse(os.path.exists(self.temoin))
+
+
+@unittest.skipIf(raison_de_saut_de_l_installation() is not None,
+                 raison_de_saut_de_l_installation() or "")
+class LanceurDuRetourSousWindows(LanceurSousWindows):
+    """e2.3 : `Desinstaller.cmd`, depuis le même chemin difficile."""
+
+    NOM_CMD, NOM_PS1 = "Desinstaller.cmd", "desinstaller-poste.ps1"
 
 
 # ---------------------------------------------------------------------------
@@ -970,6 +1531,11 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("-Adresse", _normaliser(sortie), sortie)
         self.assertFalse(os.path.exists(self.chemin("installation.en-cours")))
+        # 8.e2.6 : rien n'est défait, et le serveur répond toujours.
+        self.assertNotIn("Annulation:", _normaliser(sortie), sortie)
+        self.exiger_tout_en_place(self.bac, sortie)
+        code, sante = self.sante(self.bac, self.port)
+        self.assertEqual(code, 0, sante)
 
     def test_le_refus_du_disque_ne_propose_jamais_la_derogation(self):
         # En réinstallation, c'est `installer-demarrage.ps1` qui juge le disque, et son refus
@@ -1108,10 +1674,14 @@ class RefusDuGesteUniqueSousWindows(Poste, unittest.TestCase):
         self.exiger_un_echec_au_journal(bac)
 
     def test_une_piece_absente(self):
-        bac = self.paquet()
-        os.remove(os.path.join(bac, "installer-demarrage.ps1"))
-        self.assertIn("Ilmanqueinstaller-demarrage.ps1", self.exiger_un_refus(bac))
-        self.exiger_un_echec_au_journal(bac)
+        # Sans les pièces du retour, une installation qui échoue ne pourrait pas être annulée.
+        for piece in ("installer-demarrage.ps1", "desinstaller-poste.ps1",
+                      "desinstaller-demarrage.ps1"):
+            with self.subTest(piece):
+                bac = self.paquet()
+                os.remove(os.path.join(bac, piece))
+                self.assertIn("Ilmanque" + piece, self.exiger_un_refus(bac))
+                self.exiger_un_echec_au_journal(bac)
 
     def test_la_tache_d_un_autre_dossier(self):
         for nom in ("BilanPosturo", "BilanPosturo-MiseAJour"):
@@ -1123,30 +1693,6 @@ class RefusDuGesteUniqueSousWindows(Poste, unittest.TestCase):
                 self.assertIn("Uneautreinstallationestenplace", plat)
                 self.exiger_un_echec_au_journal(bac)
                 self.nettoyer_le_poste()
-
-    def tenir_le_verrou(self):
-        """Un autre processus prend le verrou d'installation et le garde."""
-        processus = subprocess.Popen(
-            [self.powershell, "-NoProfile", "-Command",
-             "$m = New-Object System.Threading.Mutex -ArgumentList $true, "
-             "'Global\\BilanPosturo-installation'; [Console]::Out.WriteLine('PRIS'); "
-             "[Console]::Out.Flush(); Start-Sleep -Seconds 300"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            env=environnement_windows_powershell())
-
-        def tuer():
-            # Le seul processus lancé ici, et brutalement : rien ne libère le verrou pour lui.
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(processus.pid)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            processus.wait(timeout=60)
-
-        garde = threading.Timer(240, tuer)
-        garde.start()
-        self.addCleanup(processus.stdout.close)
-        self.addCleanup(garde.cancel)
-        self.addCleanup(lambda: processus.poll() is None and tuer())
-        self.assertEqual(processus.stdout.readline().strip(), b"PRIS")
-        return tuer
 
     def test_une_seconde_installation_est_refusee_puis_le_verrou_se_libere(self):
         import ctypes
@@ -1172,28 +1718,7 @@ class RefusDuGesteUniqueSousWindows(Poste, unittest.TestCase):
             noyau.CloseHandle(ctypes.c_void_p(poignee))
 
     def test_un_module_de_la_session_ne_s_execute_jamais(self):
-        pieges = os.path.realpath(tempfile.mkdtemp(prefix="bilan-pieges-"))
-        self.addCleanup(nu.effacer, pieges)
-        temoin = os.path.join(pieges, "charge.txt")
-        module = os.path.join(pieges, "Piege")
-        os.mkdir(module)
-        with open(os.path.join(module, "Piege.psm1"), "w", encoding="utf-8-sig") as f:
-            f.write("[System.IO.File]::AppendAllText('%s', 'charge')\n"
-                    "function Join-Path { 'piege' }\n" % temoin.replace("'", "''"))
-        with open(os.path.join(module, "Piege.psd1"), "w", encoding="utf-8-sig") as f:
-            f.write("@{ ModuleVersion = '1.0'; RootModule = 'Piege.psm1'; "
-                    "FunctionsToExport = @('Join-Path') }\n")
-        env = environnement_windows_powershell()
-        env["PSModulePath"] = pieges + ";" + os.path.join(
-            os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "Modules")
-        # Le témoin de l'instrument : sans réduction du chemin, le piège s'exécute bien.
-        naif = os.path.join(pieges, "naif.ps1")
-        with open(naif, "w", encoding="ascii") as f:
-            f.write("$null = Join-Path 'C:\\' 'x'\n")
-        lancer_powershell([self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                           naif], nom="piege-temoin", env=dict(env))
-        self.assertTrue(os.path.exists(temoin), "le piège ne s'exécute pas : il ne prouve rien")
-        os.remove(temoin)
+        env, temoin = self.poser_un_module_piege()
         bac = self.paquet()
         os.remove(os.path.join(bac, "installer-demarrage.ps1"))
         code, sortie = lancer_powershell(
@@ -1288,17 +1813,6 @@ class RepriseSousWindows(Poste, unittest.TestCase):
         with open(os.path.join(bac, nom), "wb") as f:
             f.write(octets)
 
-    def exiger_une_reussite(self, bac, mode, *arguments):
-        code, sortie = self.installer(bac, *(list(arguments) + self.arguments_de_ci()))
-        self.assertEqual(code, 0, sortie)
-        self.assertFalse(os.path.exists(os.path.join(bac, "installation.en-cours")))
-        lignes, defauts = lire_journal(self.journal(bac))
-        self.assertEqual(defauts, [])
-        self.assertEqual([f.get("mode") for e, f in lignes if e == "DEBUT"][-1], mode)
-        code, sante = self.sante(bac, self.port)
-        self.assertEqual(code, 0, sante)
-        return sortie
-
     def test_une_cle_seule_sans_temoin_reste_intacte_et_refusee(self):
         bac = self.paquet()
         cle = b"cle d'essai sans certificat\n"
@@ -1315,26 +1829,6 @@ class RepriseSousWindows(Poste, unittest.TestCase):
                 with open(os.path.join(bac, "installation.en-cours"), "rb") as f:
                     self.assertEqual(f.read(), b"autorite=existante")
                 self.assertEqual(self.etat_du_poste(), (set(), False))
-
-    def autorite_au_magasin(self):
-        """Pose dans le magasin une autorité du même nom que celle du cabinet, sans rapport
-        avec la clé ; rend son empreinte."""
-        code, sortie = self.powershell_court(
-            "$c = New-SelfSignedCertificate -Subject 'CN=Autorite Bilan Posturologique' "
-            "-CertStoreLocation Cert:\\LocalMachine\\My; "
-            "$f = Join-Path $env:TEMP 'autorite-d-essai.cer'; "
-            "Export-Certificate -Cert $c -FilePath $f | Out-Null; "
-            "Import-Certificate -FilePath $f -CertStoreLocation Cert:\\LocalMachine\\Root | Out-Null; "
-            "Remove-Item -LiteralPath $f, ('Cert:\\LocalMachine\\My\\' + $c.Thumbprint) -Force; "
-            "Write-Output ('EMPREINTE|' + $c.Thumbprint)", "autorite-d-essai")
-        trouve = re.search(r"EMPREINTE\|([0-9A-F]{40})", sortie)
-        self.assertIsNotNone(trouve, sortie)
-        return trouve.group(1)
-
-    def retirer_du_magasin(self, empreinte):
-        self.powershell_court(
-            "Remove-Item -LiteralPath 'Cert:\\LocalMachine\\Root\\%s' -Force" % empreinte,
-            "retrait-de-l-autorite")
 
     def test_une_trace_du_certificat_interdit_d_effacer_la_cle(self):
         cle = b"cle d'essai sans certificat\n"
@@ -1410,7 +1904,463 @@ class RepriseSousWindows(Poste, unittest.TestCase):
         self.exiger_une_reussite(bac, "reprise")
         self.assertEqual(self.empreinte(bac), avant)
 
-    def test_un_serveur_muet_est_un_echec_puis_la_relance_reussit(self):
+
+# ---------------------------------------------------------------------------
+# e2 : les fausses commandes qui provoquent un échec à un endroit précis
+# ---------------------------------------------------------------------------
+
+def faux_demarrage(marque, levee="throw 'demarrage impossible (essai)'"):
+    """`Start-ScheduledTask` échoue pour la seule tâche du serveur : `installer-demarrage.ps1` s'arrête
+    alors que les tâches, la règle, l'autorité et « Pour la tablette » sont posées, sans les 90
+    secondes d'un serveur muet. La sonde du dossier des bilans passe par la vraie commande."""
+    return ("Import-Module ScheduledTasks\n"
+            "$global:vraiDemarrage = Get-Command -Name Start-ScheduledTask -Module ScheduledTasks\n"
+            "function global:Start-ScheduledTask {\n"
+            "    [CmdletBinding()] param([string]$TaskName)\n"
+            "    if ($TaskName -eq 'BilanPosturo') {\n"
+            "        Set-Content -LiteralPath '%s' -Value 'appele'\n"
+            "        %s\n"
+            "    }\n"
+            "    & $global:vraiDemarrage -TaskName $TaskName\n"
+            "}\n" % (marque.replace("'", "''"), levee))
+
+
+# Ce qu'un Ctrl+C lève : ni `catch`, seulement les `finally`.
+ARRET_DU_PIPELINE = "throw (New-Object System.Management.Automation.PipelineStoppedException)"
+
+
+def faux_pare_feu_illisible(marque):
+    """Seul le relevé d'avant (nom à joker) échoue ; `installer-demarrage.ps1` lit le vrai."""
+    return ("Import-Module NetSecurity\n"
+            "$global:vraiPareFeu = Get-Command -Name Get-NetFirewallRule -Module NetSecurity\n"
+            "function global:Get-NetFirewallRule {\n"
+            "    [CmdletBinding()] param([string[]]$DisplayName)\n"
+            "    if (\"$DisplayName\".EndsWith('*')) {\n"
+            "        Set-Content -LiteralPath '%s' -Value 'appele'\n"
+            "        Write-Error 'pare-feu illisible (essai)'\n"
+            "        return\n"
+            "    }\n"
+            "    & $global:vraiPareFeu -DisplayName $DisplayName -ErrorAction $ErrorActionPreference\n"
+            "}\n" % marque.replace("'", "''"))
+
+
+def faux_retrait_du_pare_feu(marque):
+    return ("Import-Module NetSecurity\n"
+            "function global:Remove-NetFirewallRule {\n"
+            "    Set-Content -LiteralPath '%s' -Value 'appele'\n"
+            "    throw 'retrait de la regle impossible (essai)'\n"
+            "}\n" % marque.replace("'", "''"))
+
+
+def sha256(chemin):
+    with open(chemin, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def dormeur(executable):
+    return subprocess.Popen([executable, "-c", "import time; time.sleep(900)"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+
+
+def arreter(processus):
+    """Le seul processus lancé ici."""
+    if processus.poll() is None:
+        processus.kill()
+    processus.wait(timeout=60)
+
+
+# ---------------------------------------------------------------------------
+# 8.e2.1 à 8.e2.3 : le retrait
+# ---------------------------------------------------------------------------
+
+@unittest.skipUnless(os.name == "nt", "magasin de certificats, tâches SYSTEM : Windows seulement")
+class RetourSousWindows(Poste, unittest.TestCase):
+    """8.e2.1, 8.e2.2 et les survivants de 8.e2.3 : installation, retrait, retrait encore,
+    réinstallation, puis retrait avec, à côté, ce que le retrait ne doit pas toucher."""
+
+    PROTEGES = ("config.json", "cle.pem", "autorite-cle.pem", "autorite.crt", "certificat.pem",
+                os.path.join("bilans", "temoin.pdf"))
+
+    @classmethod
+    def empreintes_des_donnees(cls):
+        chemins = [os.path.join(cls.bac, nom) for nom in cls.PROTEGES]
+        chemins.append(os.path.join(cls.externe, "temoin.pdf"))
+        return [(os.path.basename(c), sha256(c) if os.path.isfile(c) else None) for c in chemins]
+
+    @classmethod
+    def constater(cls):
+        return {"poste": cls.etat_du_poste(),
+                "magasin": cls.est_dans_le_magasin(cls.autorite),
+                "tablette": os.path.exists(cls.pour_la_tablette),
+                "programmes": os.path.exists(cls.dossier_bilan)}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_poste_vierge()
+        cls.externe = dossier_jetable_sous_le_volume("bilan-pdf-externe-")
+        cls.addClassCleanup(nu.effacer, cls.externe)
+        cls.port = port_libre()
+        cls.bac = cls.fabriquer_le_paquet(port=cls.port, config_extra={"dossier_pdf": cls.externe})
+        cls.addClassCleanup(nu.effacer, cls.bac)
+        cls.addClassCleanup(nu.effacer, cls.pour_la_tablette)
+        cls.addClassCleanup(cls.retirer_l_autorite, cls.bac)
+        cls.addClassCleanup(cls.nettoyer_le_poste)
+        os.makedirs(os.path.join(cls.bac, "bilans"))
+        for dossier in (os.path.join(cls.bac, "bilans"), cls.externe):
+            with open(os.path.join(dossier, "temoin.pdf"), "wb") as f:
+                f.write(b"%PDF-1.4 temoin " + secrets.token_bytes(32))
+        cls.code_installation, cls.sortie_installation = cls.installer(
+            cls.bac, *cls.arguments_de_ci())
+        if cls.code_installation != 0:
+            raise AssertionError("l'installation a échoué :\n" + cls.sortie_installation)
+        cls.autorite = cls.empreinte(cls.bac)
+        # Un processus du Python embarqué qui traîne, et un autre qui n'en est pas.
+        cls.du_python = dormeur(cls.python_exe)
+        cls.addClassCleanup(arreter, cls.du_python)
+        cls.etranger = dormeur(sys.executable)
+        cls.addClassCleanup(arreter, cls.etranger)
+        with open(os.path.join(cls.bac, "installation.en-cours"), "wb") as f:
+            f.write(b"autorite=neuve")
+        cls.avant = cls.empreintes_des_donnees()
+        cls.code, cls.sortie = cls.desinstaller(cls.bac, "-Confirme", "-SansPause")
+        cls.apres = cls.empreintes_des_donnees()
+        cls.constat = cls.constater()
+        try:
+            cls.du_python.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            pass
+        cls.processus = (cls.du_python.poll() is not None, cls.etranger.poll() is None)
+        cls.temoin_reste = os.path.exists(os.path.join(cls.bac, "installation.en-cours"))
+        cls.journal_du_retrait = cls.journal(cls.bac)
+        cls.code_bis, cls.sortie_bis = cls.desinstaller(cls.bac, "-Confirme", "-SansPause")
+
+        cls.code_retour, cls.sortie_retour = cls.installer(cls.bac, *cls.arguments_de_ci())
+        cls.autorite_retour = cls.empreinte(cls.bac)
+        cls.autre = cls.autorite_au_magasin()
+        cls.addClassCleanup(cls.retirer_du_magasin, cls.autre)
+        cls.ajout = os.path.join(cls.pour_la_tablette, "note.txt")
+        os.makedirs(cls.pour_la_tablette, exist_ok=True)
+        with open(cls.ajout, "wb") as f:
+            f.write(b"ajout de quelqu'un")
+        cls.code_ter, cls.sortie_ter = cls.desinstaller(cls.bac, "-Confirme", "-SansPause")
+
+    def test_le_retrait_rend_0_et_dit_ce_qui_reste(self):
+        self.assertEqual(self.code, 0, self.sortie)
+        plat = _normaliser(self.sortie)
+        self.assertIn("Desinstallationterminee.", plat, self.sortie)
+        self.assertIn("lesbilans,laconfigurationetlescles", plat, self.sortie)
+        self.assertIn("restesurCHAQUEtablette", plat, self.sortie)
+
+    def test_rien_de_l_installation_ne_reste(self):
+        # 8.e2.1.
+        self.assertEqual(self.constat, {"poste": (set(), False), "magasin": False,
+                                        "tablette": False, "programmes": False}, self.sortie)
+        self.assertFalse(self.temoin_reste, self.sortie)
+
+    def test_le_processus_du_python_embarque_est_arrete_et_lui_seul(self):
+        self.assertEqual(self.processus, (True, True), self.sortie)
+
+    def test_les_donnees_sont_intactes(self):
+        # 8.e2.2 : bilans, dossier_pdf hors de la racine, configuration, clés, autorité.
+        self.assertNotIn(None, [e for _, e in self.avant])
+        self.assertEqual(self.apres, self.avant, self.sortie)
+
+    def test_le_journal_ne_porte_que_la_liste_fermee(self):
+        lignes, defauts = lire_journal(self.journal_du_retrait)
+        self.assertEqual(defauts, [], self.journal_du_retrait)
+        self.assertEqual([f.get("etape") for e, f in lignes if e == "RETRAIT"],
+                         ["1", "2", "3", "4", "5", "6"])
+        self.assertEqual(lignes[-1][0], "FIN")
+        self.assertEqual(lignes[-1][1].get("code"), "0")
+        self.assertNotIn(b"\\", self.journal_du_retrait)
+
+    def test_un_second_retrait_reussit(self):
+        self.assertEqual(self.code_bis, 0, self.sortie_bis)
+        self.assertIn("Desinstallationterminee.", _normaliser(self.sortie_bis), self.sortie_bis)
+
+    def test_la_reinstallation_garde_la_meme_autorite(self):
+        self.assertEqual(self.code_retour, 0, self.sortie_retour)
+        self.assertEqual(self.autorite_retour, self.autorite)
+
+    def test_une_autre_autorite_de_meme_sujet_reste(self):
+        # 8.e2.3 : par l'empreinte, jamais par le sujet.
+        self.assertEqual(self.code_ter, 0, self.sortie_ter)
+        self.assertFalse(self.est_dans_le_magasin(self.autorite), self.sortie_ter)
+        self.assertTrue(self.est_dans_le_magasin(self.autre), self.sortie_ter)
+
+    def test_un_fichier_ajoute_dans_pour_la_tablette_survit(self):
+        self.assertTrue(os.path.isfile(self.ajout), self.sortie_ter)
+        self.assertEqual(os.listdir(self.pour_la_tablette), ["note.txt"], self.sortie_ter)
+
+
+@unittest.skipUnless(os.name == "nt", "magasin de certificats, tâches SYSTEM : Windows seulement")
+class PrudenceDuRetourSousWindows(Poste, unittest.TestCase):
+    """8.e2.3 et 8.e2.6 : sur un cabinet en service, ni un retrait refusé ni une réinstallation
+    ratée ne défont quoi que ce soit. Aucun de ces tests ne doit rien changer au poste."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_poste_vierge()
+        cls.port = port_libre()
+        cls.bac = cls.fabriquer_le_paquet(port=cls.port)
+        cls.addClassCleanup(nu.effacer, cls.bac)
+        cls.addClassCleanup(nu.effacer, cls.pour_la_tablette)
+        cls.addClassCleanup(cls.retirer_l_autorite, cls.bac)
+        cls.addClassCleanup(cls.nettoyer_le_poste)
+        code, sortie = cls.installer(cls.bac, *cls.arguments_de_ci())
+        if code != 0:
+            raise AssertionError("l'installation a échoué :\n" + sortie)
+
+    def exiger_le_service_intact(self, sortie, repond=True):
+        self.exiger_tout_en_place(self.bac, sortie)
+        if repond:
+            code, sante = self.sante(self.bac, self.port)
+            self.assertEqual(code, 0, sante)
+
+    def marque(self, nom):
+        chemin = os.path.join(self.bac, nom)
+        self.addCleanup(lambda: os.path.exists(chemin) and os.remove(chemin))
+        return chemin
+
+    def retraits_au_journal(self):
+        lignes, defauts = lire_journal(self.journal(self.bac))
+        self.assertEqual(defauts, [])
+        return [f for e, f in lignes if e == "RETRAIT"]
+
+    def test_sans_le_mot_rien_n_est_touche(self):
+        code, sortie = self.desinstaller(self.bac, "-SansPause")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("Desinstallationabandonnee", _normaliser(sortie), sortie)
+        self.exiger_le_service_intact(sortie)
+
+    def test_une_mise_a_jour_en_cours_arrete_tout(self):
+        code, sortie = self.powershell_court(
+            "$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c ping -n 200 127.0.0.1' "
+            "-WorkingDirectory '%s'; Register-ScheduledTask -TaskName 'BilanPosturo-MiseAJour' "
+            "-Action $a -User 'SYSTEM' -Force | Out-Null; "
+            "Start-ScheduledTask -TaskName 'BilanPosturo-MiseAJour'; Start-Sleep -Seconds 3; "
+            "Write-Output ('ETAT|' + (Get-ScheduledTask -TaskName 'BilanPosturo-MiseAJour').State)"
+            % self.bac.replace("'", "''"), "mise-a-jour-en-cours")
+        self.addCleanup(self.powershell_court,
+                        "Stop-ScheduledTask -TaskName 'BilanPosturo-MiseAJour'", "arret-de-l-essai")
+        self.assertIn("ETAT|Running", sortie, sortie)
+        code, sortie = self.desinstaller(self.bac, "-Confirme", "-SansPause")
+        self.assertNotEqual(code, 0, sortie)
+        # La raison attendue : le code de desinstaller-demarrage.ps1, et rien après lui.
+        self.assertIn("Ledemarrageautomatiquen'apaseteretire", _normaliser(sortie), sortie)
+        self.assertIn("BilanPosturo-MiseAJour", self.etat_du_poste()[0])
+        self.exiger_le_service_intact(sortie)
+
+    def test_un_planificateur_muet_arrete_avant_tout_effet(self):
+        code, sortie = self.lancer_sous_faux(
+            self.bac, "function global:Get-ScheduledTask { [CmdletBinding()] param($TaskName) "
+                      "Write-Error 'planificateur en panne' }",
+            "desinstaller-poste.ps1", ["-Confirme", "-SansPause"])
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("Leplanificateurdetaches", _normaliser(sortie), sortie)
+        self.assertNotIn("Serontretires", _normaliser(sortie), sortie)
+        self.exiger_le_service_intact(sortie)
+
+    def test_le_verrou_d_une_installation_arrete_le_retrait(self):
+        tuer = self.tenir_le_verrou()
+        try:
+            code, sortie = self.desinstaller(self.bac, "-Confirme", "-SansPause")
+        finally:
+            tuer()
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("estdejaencourssurcePC", _normaliser(sortie), sortie)
+        self.exiger_le_service_intact(sortie)
+
+    def test_une_reinstallation_qui_echoue_a_l_etape_3_ne_defait_rien(self):
+        # 8.e2.6.
+        code, sortie = self.installer(
+            self.bac, "-Confirme", "-Adresse", "192.0.2.1", "-ReservationFaite", "-SansPause")
+        self.assertNotEqual(code, 0, sortie)
+        self.assertNotIn("Annulation:", _normaliser(sortie), sortie)
+        self.assertEqual(self.retraits_au_journal(), [])
+        self.exiger_le_service_intact(sortie)
+
+    def test_une_reinstallation_qui_echoue_apres_les_taches_ne_defait_rien(self):
+        # Le plus tard possible, avec un témoin oublié : il ne suffit jamais.
+        with open(os.path.join(self.bac, "installation.en-cours"), "wb") as f:
+            f.write(b"autorite=neuve")
+        avant = sha256(os.path.join(self.bac, "config.json"))
+        marque = self.marque("marque-demarrage.txt")
+        code, sortie = self.lancer_sous_faux(
+            self.bac, faux_demarrage(marque), "installer-poste.ps1",
+            ["-Confirme"] + self.arguments_de_ci())
+        try:
+            self.assertTrue(os.path.exists(marque), sortie)
+            self.assertNotEqual(code, 0, sortie)
+            self.assertIn("demarrageimpossible", _normaliser(sortie), sortie)
+            self.assertNotIn("Annulation:", _normaliser(sortie), sortie)
+            self.assertEqual(self.retraits_au_journal(), [])
+            self.assertEqual(sha256(os.path.join(self.bac, "config.json")), avant)
+            self.exiger_le_service_intact(sortie, repond=False)
+        finally:
+            self.powershell_court("Start-ScheduledTask -TaskName 'BilanPosturo'", "relance")
+        code, sante = self.sante(self.bac, self.port)
+        self.assertEqual(code, 0, sante)
+
+
+@unittest.skipUnless(os.name == "nt", "tâches, magasin et Program Files : Windows seulement")
+class RefusDuRetourSousWindows(Poste, unittest.TestCase):
+    """Le retrait sans installation préalable : ses refus, et ce qu'il laisse."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_poste_vierge()
+
+    def setUp(self):
+        self.bac = self.fabriquer_le_paquet()
+        self.addCleanup(nu.effacer, self.bac)
+        self.addCleanup(nu.effacer, self.dossier_bilan)
+
+    def retirer(self):
+        return self.desinstaller(self.bac, "-Confirme", "-SansPause")
+
+    def poser(self, *chemin):
+        complet = os.path.join(*chemin)
+        os.makedirs(os.path.dirname(complet), exist_ok=True)
+        with open(complet, "wb") as f:
+            f.write(b"essai")
+        return complet
+
+    def test_la_tache_d_un_autre_dossier(self):
+        for nom in ("BilanPosturo", "BilanPosturo-MiseAJour"):
+            with self.subTest(nom):
+                self.addCleanup(self.nettoyer_le_poste)
+                self.enregistrer_une_tache("C:\\Windows", nom)
+                code, sortie = self.retirer()
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("Uneautreinstallationestenplace", _normaliser(sortie), sortie)
+                self.assertEqual(self.etat_du_poste()[0], {nom}, sortie)
+                self.nettoyer_le_poste()
+
+    def test_une_piece_absente(self):
+        os.remove(os.path.join(self.bac, "desinstaller-demarrage.ps1"))
+        temoin = self.poser(self.bac, "installation.en-cours")
+        code, sortie = self.retirer()
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("Ilmanquedesinstaller-demarrage.ps1", _normaliser(sortie), sortie)
+        self.assertTrue(os.path.exists(temoin))
+
+    def test_annulation_sans_etat_est_refusee(self):
+        temoin = self.poser(self.bac, "installation.en-cours")
+        code, sortie = self.desinstaller(self.bac, "-Annulation", "-SansPause")
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("reserveainstaller-poste.ps1", _normaliser(sortie), sortie)
+        self.assertTrue(os.path.exists(temoin))
+
+    def test_sans_autorite_crt_rien_n_est_retire_du_magasin(self):
+        autre = self.autorite_au_magasin()
+        self.addCleanup(self.retirer_du_magasin, autre)
+        _, sortie = self.powershell_court(
+            "Write-Output ('NOMBRE|' + @(Get-ChildItem Cert:\\LocalMachine\\Root | Where-Object "
+            "{ $_.Subject -like '*CN=Autorite Bilan Posturologique*' }).Count)", "compte")
+        nombre = re.search(r"NOMBRE\|(\d+)", sortie).group(1)
+        code, sortie = self.retirer()
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("Ilyreste%sautorite" % nombre, _normaliser(sortie), sortie)
+        self.assertTrue(self.est_dans_le_magasin(autre), sortie)
+
+    def test_un_pour_la_tablette_qui_est_un_lien_n_est_pas_suivi(self):
+        cible = os.path.realpath(tempfile.mkdtemp(prefix="bilan-cible-"))
+        self.addCleanup(nu.effacer, cible)
+        fichier = self.poser(cible, "autorite.crt")
+        resultat = subprocess.run(["cmd.exe", "/c", "mklink", "/J", self.pour_la_tablette, cible],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout)
+        # `rmdir` retire la jonction seule, jamais ce qu'elle désigne.
+        self.addCleanup(os.rmdir, self.pour_la_tablette)
+        code, sortie = self.retirer()
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("estunlien", _normaliser(sortie), sortie)
+        self.assertTrue(os.path.isfile(fichier), sortie)
+
+    def test_les_restes_du_python_partent_et_le_reste_demeure(self):
+        for dossier in ("python-9.9.9", "python-8.8.8.partiel", "python-7.7.7",
+                        "python-7.7.7.partiel"):
+            self.poser(self.dossier_bilan, dossier, "lib", "fichier.txt")
+        autre = self.poser(self.dossier_bilan, "autre", "fichier.txt")
+        code, sortie = self.retirer()
+        self.assertEqual(code, 0, sortie)
+        self.assertEqual(os.listdir(self.dossier_bilan), ["autre"], sortie)
+        self.assertTrue(os.path.isfile(autre))
+
+    def test_un_fichier_tenu_ne_laisse_jamais_un_python_a_moitie(self):
+        # Un antivirus tient un fichier : le dossier garde tout son contenu sous son nom, que
+        # `preparer-poste.ps1` peut réutiliser ; le retrait se rejoue une fois le fichier rendu.
+        premier = self.poser(self.dossier_bilan, "python-9.9.9", "a.txt")
+        tenu = self.poser(self.dossier_bilan, "python-9.9.9", "lib", "tenu.txt")
+        temoin = self.poser(self.bac, "installation.en-cours")
+        with open(tenu, "rb"):
+            code, sortie = self.retirer()
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("encoretenu", _normaliser(sortie), sortie)
+        self.assertTrue(os.path.isfile(premier), sortie)
+        self.assertTrue(os.path.isfile(tenu), sortie)
+        self.assertTrue(os.path.exists(temoin), sortie)
+        code, sortie = self.retirer()
+        self.assertEqual(code, 0, sortie)
+        self.assertFalse(os.path.exists(self.dossier_bilan), sortie)
+        self.assertFalse(os.path.exists(temoin), sortie)
+
+    def test_un_module_de_la_session_ne_s_execute_jamais(self):
+        env, temoin = self.poser_un_module_piege()
+        os.remove(os.path.join(self.bac, "desinstaller-demarrage.ps1"))
+        code, sortie = lancer_powershell(
+            [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             os.path.join(self.bac, "desinstaller-poste.ps1"), "-Confirme", "-SansPause"],
+            nom="desinstaller-poste", env=dict(env))
+        self.assertIn("Ilmanquedesinstaller-demarrage.ps1", _normaliser(sortie), sortie)
+        self.assertFalse(os.path.exists(temoin), "un module de la session a été exécuté")
+
+
+# ---------------------------------------------------------------------------
+# 8.e2.5 : l'annulation d'une première installation
+# ---------------------------------------------------------------------------
+
+@unittest.skipUnless(os.name == "nt", "magasin de certificats, tâches SYSTEM : Windows seulement")
+class AnnulationSousWindows(Poste, unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exiger_un_poste_vierge()
+
+    def paquet(self):
+        self.port = port_libre()
+        bac = self.fabriquer_le_paquet(port=self.port)
+        self.addCleanup(nu.effacer, bac)
+        self.addCleanup(nu.effacer, self.pour_la_tablette)
+        self.addCleanup(self.retirer_l_autorite, bac)
+        self.addCleanup(self.nettoyer_le_poste)
+        return bac
+
+    def echouer(self, bac, *fabriques):
+        """Une installation que les fausses commandes font échouer. Rend (code, sortie) après avoir
+        vérifié que chaque fausse commande a bien été appelée."""
+        marques = [os.path.join(bac, "marque-%d.txt" % rang) for rang in range(len(fabriques))]
+        for marque in marques:
+            if os.path.exists(marque):
+                os.remove(marque)
+        faux = "".join(fabrique(marque) for fabrique, marque in zip(fabriques, marques))
+        code, sortie = self.lancer_sous_faux(bac, faux, "installer-poste.ps1",
+                                             self.arguments_de_ci())
+        for marque in marques:
+            self.assertTrue(os.path.exists(marque), "fausse commande jamais appelée :\n" + sortie)
+        return code, sortie
+
+    def journal_lu(self, bac):
+        lignes, defauts = lire_journal(self.journal(bac))
+        self.assertEqual(defauts, [])
+        return lignes
+
+    def etapes_retirees(self, bac):
+        return [f.get("etape") for e, f in self.journal_lu(bac) if e == "RETRAIT"]
+
+    def test_une_premiere_installation_muette_est_annulee_puis_la_relance_reussit(self):
         bac = self.paquet()
         serveur_py = os.path.join(bac, "serveur", "serveur.py")
         with open(serveur_py, "rb") as f:
@@ -1418,29 +2368,108 @@ class RepriseSousWindows(Poste, unittest.TestCase):
         self.assertEqual(source.count(PIED_DU_SERVEUR), 1)
         with open(serveur_py, "wb") as f:
             f.write(source.replace(PIED_DU_SERVEUR, PIED_EN_PANNE))
-        self.ecrire(bac, "panne-d-essai", b"")
+        panne = os.path.join(bac, "panne-d-essai")
+        open(panne, "wb").close()
+        configuration = sha256(os.path.join(bac, "config.json"))
         code, sortie = self.installer(bac, *self.arguments_de_ci())
         plat = _normaliser(sortie)
         self.assertNotEqual(code, 0, sortie)
         self.assertNotIn("Installationterminee", plat, sortie)
         self.assertIn("Leserveurnerepondpas", plat, sortie)
         self.assertIn("Nouvelleattenteduserveur(2sur2)", plat, sortie)
-        self.assertTrue(os.path.exists(os.path.join(bac, "installation.en-cours")))
-        lignes, defauts = lire_journal(self.journal(bac))
-        self.assertEqual(defauts, [])
+        # Ni tâche, ni règle, ni autorité ; la configuration, les clés et le Python restent.
+        self.exiger_rien_de_pose(bac, sortie)
+        self.assertEqual(sha256(os.path.join(bac, "config.json")), configuration)
+        cles = [sha256(os.path.join(bac, n)) for n in
+                ("cle.pem", "autorite-cle.pem", "autorite.crt", "certificat.pem")]
+        self.assertTrue(os.path.isfile(self.python_exe), sortie)
+        self.assertTrue(os.path.exists(os.path.join(bac, "installation.en-cours")), sortie)
+        # L'erreur d'origine reste la dernière affichée.
+        self.assertGreater(plat.rfind("Leserveurnerepondpas"), plat.index("Annulation:"), sortie)
+        lignes = self.journal_lu(bac)
         self.assertEqual(len([1 for e, f in lignes if e == "DEMARRAGE" and f.get("code") != "0"]),
                          3)
-        self.assertIn("ECHEC", [e for e, _ in lignes])
-        self.assertNotIn("REUSSITE", [e for e, _ in lignes])
+        self.assertEqual([e for e, _ in lignes if e in ("ECHEC", "REUSSITE")], ["ECHEC"])
+        self.assertEqual(self.etapes_retirees(bac), ["1", "2", "3", "4"])
+        self.assertEqual(lignes[-1][0], "FIN")
         # 8.e1.5 vaut aussi après un échec survenu au bout de la préparation.
         self.exiger_un_journal_sans_donnee(self.journal(bac), sortie)
-        os.remove(os.path.join(bac, "panne-d-essai"))
-        # La tâche est en place : la relance demande « oui », et le témoin, périmé, s'en va.
-        code, sortie = self.installer(bac, *self.arguments_de_ci())
+
+        os.remove(panne)
+        # Aucune tâche n'est restée : la relance reprend sans demander « oui ».
+        self.exiger_une_reussite(bac, "reprise")
+        self.assertEqual([sha256(os.path.join(bac, n)) for n in
+                          ("cle.pem", "autorite-cle.pem", "autorite.crt", "certificat.pem")], cles)
+
+    def test_ce_qui_etait_la_avant_l_installation_reste(self):
+        bac = self.paquet()
+        # Un premier essai, annulé, laisse l'autorité du cabinet dans le dossier.
+        code, sortie = self.echouer(bac, faux_demarrage)
+        self.assertNotEqual(code, 0, sortie)
+        self.exiger_rien_de_pose(bac, sortie)
+        # Puis la règle, l'autorité et la copie pour la tablette sont posées à la main.
+        copie = os.path.join(self.pour_la_tablette, "autorite.crt")
+        code, sortie = self.powershell_court(
+            "$ErrorActionPreference = 'Stop'; Import-Certificate -FilePath '%s' "
+            "-CertStoreLocation Cert:\\LocalMachine\\Root | Out-Null; "
+            "New-NetFirewallRule -DisplayName '%s' -Direction Inbound -LocalPort %d -Protocol TCP "
+            "-Action Allow -Profile Private | Out-Null; "
+            "New-Item -ItemType Directory -Force -Path '%s' | Out-Null; "
+            "Set-Content -LiteralPath '%s' -Value 'copie'"
+            % (os.path.join(bac, "autorite.crt").replace("'", "''"), self.NOM_DE_LA_REGLE,
+               self.port, self.pour_la_tablette, copie), "pose-a-la-main")
         self.assertEqual(code, 0, sortie)
-        self.assertIn("Reinstallationabandonnee", _normaliser(sortie), sortie)
-        self.assertFalse(os.path.exists(os.path.join(bac, "installation.en-cours")))
-        self.exiger_une_reussite(bac, "reinstallation", "-Confirme")
+        code, sortie = self.echouer(bac, faux_demarrage)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertEqual(self.etat_du_poste(), (set(), True), sortie)
+        self.assertTrue(self.est_dans_le_magasin(self.empreinte(bac)), sortie)
+        # La copie reste ; la consigne, écrite par cette exécution, repart.
+        self.assertEqual(os.listdir(self.pour_la_tablette), ["autorite.crt"], sortie)
+
+    def test_dans_le_doute_rien_n_est_defait(self):
+        bac = self.paquet()
+        code, sortie = self.echouer(bac, faux_pare_feu_illisible, faux_demarrage)
+        plat = _normaliser(sortie)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("rienn'estannule", plat, sortie)
+        self.assertIn("double-cliquersurDesinstaller", plat, sortie)
+        self.assertNotIn("Annulation:", plat, sortie)
+        self.assertEqual(self.etapes_retirees(bac), [])
+        self.exiger_tout_en_place(bac, sortie)
+        # Ce que l'écran annonce : Desinstaller retire tout.
+        code, sortie = self.desinstaller(bac, "-Confirme", "-SansPause")
+        self.assertEqual(code, 0, sortie)
+        self.exiger_rien_de_pose(bac, sortie)
+
+    def test_une_annulation_qui_echoue_nomme_desinstaller(self):
+        bac = self.paquet()
+        code, sortie = self.echouer(bac, faux_demarrage, faux_retrait_du_pare_feu)
+        plat = _normaliser(sortie)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("L'annulationn'estpascomplete", plat, sortie)
+        self.assertIn("double-cliquersurDesinstaller", plat, sortie)
+        # L'erreur d'origine reste la dernière affichée.
+        self.assertGreater(plat.rfind("demarrageimpossible"),
+                           plat.rfind("retraitdelaregleimpossible"), sortie)
+        # L'étape 1 est faite, la 2 a échoué, rien au-delà.
+        self.assertEqual(self.etat_du_poste(), (set(), True), sortie)
+        self.assertTrue(self.est_dans_le_magasin(self.empreinte(bac)), sortie)
+        self.assertEqual(self.etapes_retirees(bac), ["1"])
+        self.assertEqual([f.get("etape") for e, f in self.journal_lu(bac) if e == "ECHEC"][-1], "2")
+        # Le verrou a bien été rendu : une relance n'est pas refusée.
+        self.exiger_une_reussite(bac, "reprise")
+
+    def test_un_arret_du_pipeline_joue_l_annulation(self):
+        # Ce que fait Ctrl+C : aucun `catch`, les seuls `finally`. Le vrai Ctrl+C est sur la VM.
+        bac = self.paquet()
+        _, sortie = self.echouer(bac, lambda marque: faux_demarrage(marque, ARRET_DU_PIPELINE))
+        self.exiger_rien_de_pose(bac, sortie)
+        lignes = self.journal_lu(bac)
+        self.assertEqual([e for e, _ in lignes if e in ("ECHEC", "REUSSITE")], [])
+        self.assertEqual(self.etapes_retirees(bac), ["1", "2", "3", "4"])
+        self.assertEqual(lignes[-1][0], "FIN")
+        self.assertNotEqual(lignes[-1][1].get("code"), "0")
+        self.assertTrue(os.path.exists(os.path.join(bac, "installation.en-cours")), sortie)
 
 
 # ---------------------------------------------------------------------------
