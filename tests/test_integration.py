@@ -30,8 +30,10 @@ import warnings
 
 PROJET = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PROJET, "serveur"))
+sys.path.insert(0, os.path.join(PROJET, "tests", "outils"))
 
 import serveur
+from port_essai import port_libre  # noqa: E402
 
 # Depuis C5-T2a, serveur.py importe ces deux modules voisins (la forme d'un
 # numéro de version et la lecture JSON stricte, empruntées à paquet_signe) : un
@@ -87,12 +89,6 @@ def chercher_adresse(texte, ipv6=True):
             return ("une adresse IPv6 figure dans le journal technique : "
                     + repr(ligne))
     return None
-
-
-def port_libre():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def cryptography_absente():
