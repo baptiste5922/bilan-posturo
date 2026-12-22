@@ -1036,7 +1036,7 @@ function Get-NetIPConfiguration {
             IPv4Address        = @([pscustomobject]@{ IPAddress = "192.168.$rang.10"; PrefixOrigin = "Dhcp" })
         }
         if ($nom -eq "illisible") {
-            # Un tableau ne se convertit pas en nombre : l'affectation lève à coup sûr.
+            # Un tableau ne se convertit pas en nombre : affectation impossible a coup sur.
             $piege = New-Object System.Timers.Timer
             $piege.Interval = @(1, 2)
         } else {
@@ -1046,6 +1046,14 @@ function Get-NetIPConfiguration {
     }
 }
 """
+
+
+class FauxReleveEcrivable(unittest.TestCase):
+    """Sur les trois systèmes : le faux relevé s'écrit en ASCII, sans BOM, pour PowerShell 5.1.
+    Un accent dans ses commentaires ne se verrait sinon que dans les jobs Windows."""
+
+    def test_le_faux_releve_est_ascii(self):
+        self.assertTrue(FAUX_RELEVE.isascii())
 
 
 @unittest.skipUnless(os.name == "nt", "preparer-poste.ps1 : Windows seulement")
