@@ -942,7 +942,7 @@ async function n7(s) {
 // CONSTAT P10, à inverser quand le défaut sera corrigé : sur un dépôt de taille
 // réelle, le refus du PC se perd en route et la tablette lit « serveur
 // injoignable ». En direct, sans le relais, qui absorbe la réinitialisation.
-// Jugé sous Windows seulement, où la perte est quasi certaine (148 sur 150
+// Jugé sous Windows seulement, où la perte est quasi certaine (154 sur 155
 // mesurées) ; elle est aléatoire sous Linux et rare sous macOS.
 async function p10(s) {
     if (process.platform !== "win32") return "jugé sous Windows seulement";

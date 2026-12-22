@@ -2038,7 +2038,7 @@ gratuits.
 
 | N° | Défaut |
 |---|---|
-| P10 | **Sous Windows, le refus d'un dépôt ne parvient pas à la tablette.** Le serveur répond 401 sans lire le corps puis ferme : sur un bilan de 1,5 Mo, la réponse est perdue (148 fois sur 150 mesurées, Chrome, sans relais) et l'écran dit « serveur injoignable » ; les bons identifiants donnés à l'invite ne font pas partir le bilan (40 sur 40). Aléatoire sous Linux, rare sous macOS ; aucune perte sur un dépôt de 200 octets ni après le seuil de 10 refus. Le bilan reste en file. La version du cabinet (`d43350a`) refuse aussi sans lire le corps : **concernée par lecture du code, non mesurée** |
+| P10 | **Sous Windows, le refus d'un dépôt ne parvient pas à la tablette.** Le serveur répond 401 sans lire le corps puis ferme : sur un bilan de 1,5 Mo, la réponse est perdue (154 fois sur 155 mesurées, Chrome, sans relais) et l'écran dit « serveur injoignable » ; les bons identifiants donnés à l'invite ne font pas partir le bilan (40 sur 40). Aléatoire sous Linux, rare sous macOS ; aucune perte sur un dépôt de 200 octets ni après le seuil de 10 refus. Le bilan reste en file. La version du cabinet (`d43350a`) refuse aussi sans lire le corps : **concernée par lecture du code, non mesurée** |
 | P7 | `transactionFile` conclut sur `request.onsuccess`, pas sur `transaction.oncomplete`. Un échec au commit (quota) annonce « déposé sur le PC : null » en vert, sans rien sur le PC **ni en file** (mesuré par une transaction avortée à la main, hors suite) |
 | P5 | File illisible : `listerFile` rend `[]`. « Réessayer » annonce « Tout est déposé sur le PC. » avec des bilans en attente ; l'export annonce « … et déposé sur le PC : null », PC éteint compris |
 | P1 | Réponse perdue après écriture : doublon `-2`, sans un mot à l'écran |
@@ -2054,8 +2054,9 @@ gratuits.
   mesurés** : un 413 perdu serait retenté sans fin). À noter : à l'export, la demande
   de licence précède le dépôt et provoque l'invite ; la reprise seule (bouton,
   minuterie) n'en provoque aucune.
-- **Ordre proposé :** P10 d'abord s'il est confirmé au cabinet, puis P7 et P5 (l'écran affirme un dépôt qui n'a pas eu
-  lieu), P1 et P2 ensuite (doublon chez un patient), le reste est affaire de libellés.
+- **Ordre proposé :** P10 d'abord s'il est confirmé au cabinet ; puis P7 et P5 (l'écran
+  affirme un dépôt qui n'a pas eu lieu), P1 et P2 (doublon chez un patient), enfin les
+  libellés.
 
 ---
 
