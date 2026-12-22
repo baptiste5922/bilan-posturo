@@ -552,6 +552,20 @@ class Poste(nu.PosteNu):
             timeout=120)
         return resultat.returncode, resultat.stdout.decode("utf-8", "replace")
 
+    def exiger_un_journal_sans_donnee(self, octets, sortie):
+        texte = octets.decode("ascii").lower()
+        interdits = [self.adresse, UTILISATEUR, os.environ["COMPUTERNAME"],
+                     os.environ["USERNAME"], "\\"]
+        identite = nu.identite_fictive()
+        interdits += [identite[c] for c in ("nom", "praticien", "adresse", "courriel",
+                                            "telephone")]
+        for motif in (r"Adresse MAC\s*:\s*(\S+)", r"Passerelle \(box\)\s*:\s*(\S+)"):
+            trouve = re.search(motif, sortie)
+            self.assertIsNotNone(trouve, sortie)
+            interdits.append(trouve.group(1))
+        for valeur in interdits:
+            self.assertNotIn(valeur.lower(), texte)
+
 
 FAUX_INSTALLATEUR = (
     "$admin = (New-Object Security.Principal.WindowsPrincipal("
@@ -722,21 +736,7 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
         for cle in ("version", "build", "sac"):
             self.assertIn(cle, debut)
         self.assertEqual(lignes[-1][1].get("code"), "0")
-        self.exiger_un_journal_sans_donnee(self.journal_initial)
-
-    def exiger_un_journal_sans_donnee(self, octets):
-        texte = octets.decode("ascii").lower()
-        interdits = [self.adresse, UTILISATEUR, os.environ["COMPUTERNAME"],
-                     os.environ["USERNAME"], "\\"]
-        identite = nu.identite_fictive()
-        interdits += [identite[c] for c in ("nom", "praticien", "adresse", "courriel",
-                                            "telephone")]
-        for motif in (r"Adresse MAC\s*:\s*(\S+)", r"Passerelle \(box\)\s*:\s*(\S+)"):
-            trouve = re.search(motif, self.sortie)
-            self.assertIsNotNone(trouve, self.sortie)
-            interdits.append(trouve.group(1))
-        for valeur in interdits:
-            self.assertNotIn(valeur.lower(), texte)
+        self.exiger_un_journal_sans_donnee(self.journal_initial, self.sortie)
 
     def test_un_cabinet_en_service_n_est_pas_reinstalle_sans_un_oui(self):
         # Entrée vide : personne n'a tapé « oui ».
@@ -1009,6 +1009,8 @@ class RepriseSousWindows(Poste, unittest.TestCase):
                          3)
         self.assertIn("ECHEC", [e for e, _ in lignes])
         self.assertNotIn("REUSSITE", [e for e, _ in lignes])
+        # 8.e1.5 vaut aussi après un échec survenu au bout de la préparation.
+        self.exiger_un_journal_sans_donnee(self.journal(bac), sortie)
         os.remove(os.path.join(bac, "panne-d-essai"))
         self.exiger_une_reussite(bac, "reprise")
 
@@ -1058,12 +1060,20 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
             f.write(FAUX_RELEVE)
 
     def etape_3(self, cartes, suivi=False, entree=""):
-        commande = "Import-Module '%s'; & '%s' -ArreterApres 3 -ReservationFaite" % (
-            self.module, os.path.join(self.bac, "preparer-poste.ps1"))
+        # Par un script lancé avec -File, comme au double-clic : -File exécute à la portée
+        # GLOBALE, et c'est ce « Stop » global que voit la fonction d'un module. Par -Command,
+        # il resterait dans la portée du script et l'erreur n'arrêterait rien : le test
+        # passerait sans le correctif (constaté par mutation).
+        appel = "& '%s' -ArreterApres 3 -ReservationFaite" % os.path.join(
+            self.bac, "preparer-poste.ps1")
         if suivi:
-            commande += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
+            appel += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
+        enveloppe = os.path.join(self.bac, "enveloppe-releve.ps1")
+        with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
+            f.write('$ErrorActionPreference = "Stop"\nImport-Module \'%s\'\n%s\nexit $LASTEXITCODE\n'
+                    % (self.module, appel))
         resultat = subprocess.run(
-            [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", commande],
+            [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", enveloppe],
             input=entree.encode("ascii"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=300, env=environnement_windows_powershell(
                 dict(os.environ, BILAN_FAUSSES_CARTES=cartes)))
