@@ -9,7 +9,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
 (vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01` (`25364a6`). Attendent sur leur branche,
-relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour` (répétés ensemble, verts), puis `c7-t4-recette-parc`.
+relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour` (répétés ensemble, verts), puis `c7-t4-recette-parc` et `c7-t3-file-navigateur`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -94,8 +94,8 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`) sur branche** ; VM à faire ; T3f, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
-| C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI) sur branche** ; T3 |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate ; **T11 (file d'attente : faux « déposé », doublons, refus perdu) cadrée, e1 en cours** |
+| C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI), T3a (file dans un vrai Chrome) sur branche** ; T3 : essai sur la tablette dû |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
 
@@ -166,6 +166,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-22 — La file d'attente, dans un vrai Chrome](docs/resumes/2026-12-22-file-dans-chrome.md) :
+  C7-T3a livrée sur branche ; quatorze défauts de la file décrits, correction C6-T11 en cours.
 - [2026-12-22 — Le vrai paquet, sur un Windows neuf, à chaque CI](docs/resumes/2026-12-22-recette-du-parc.md) :
   C7-T4 livrée sur branche ; six fusions répétées sans conflit ; défaut du double-clic (étape 3) à corriger.
 - [2026-12-22 — Désinstaller sans rien perdre](docs/resumes/2026-12-22-retour.md) :
@@ -174,8 +176,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C3-T3e e1 livrée sur branche, audit CONFORME au réaudit ; essai sur un vrai PC x64 à faire.
 - [2026-12-22 — Une clé ne s'ouvre plus, même un instant](docs/resumes/2026-12-22-cles-et-licences.md) :
   C3-T3e cadrée (e1 à e3) ; e3 livrée sur branche, audit CONFORME ; questions de licence au conseil.
-- [2026-12-21 — Un PC sans Python, et le gel avant le jour J](docs/resumes/2026-12-21-poste-nu.md) :
-  C3-T3d (d1 fusionnée ; d2, d3 sur branche), C7-T8 sur branche ; fiche du jour J et SHA gelé.
 
 ## Comment on travaille ici
 
@@ -196,6 +196,8 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
 
 ## Pièges connus
 
+- **Pas de `npm test` depuis le dépôt principal** avant la fusion de `c7-t3-file-navigateur` : des tests de
+  `main` écrivent dans les journaux réels de la racine.
 - **Un garde-fou non mis en échec ne garde rien.** Le piège le plus coûteux du
   dépôt, quatre fois sur la seule C4-T1 : test qui ne mordait pas, détection non
   ancrée, **`assert` nus qui s'évaporent sous `python -O`**, liste de noms tenue

@@ -1028,6 +1028,17 @@ D'après `docs/references-visuelles/CONSTAT-2026-11-06-C1-T4a.md` (E1 à E7, N1)
 - un second appui sur « Générer le PDF » pendant un export est ignoré ;
 - **inchangés** : le nom du fichier PDF, et le PDF lui-même.
 
+**Défauts connus de cet affichage**, corrigés dans une version suivante (C6-T11). Chaque
+export enregistre aussi une copie sur la tablette. **Lui dire :** « En cas de doute, c'est
+le dossier du PC qui fait foi, pas le message. »
+- « Envoi au PC différé » peut rester affiché alors que le bilan est arrivé ;
+- « le PC refuse le dépôt (cause inconnue) » peut paraître si l'on exporte pendant un autre
+  envoi : le bilan part à la reprise suivante ;
+- après une coupure, ou avec deux onglets ouverts, un bilan peut arriver **deux fois** : le
+  second porte `-2`. Comparer les deux avant d'en effacer un, car deux vrais bilans du même
+  patient, le même jour, portent les mêmes noms. Garder **un seul onglet** ouvert ;
+- rarement, « Tout est déposé sur le PC » ou « déposé sur le PC : null » s'affiche à tort.
+
 ### 11.2 Sur le PC
 
 - **Plus de fenêtre à laisser ouverte** : le serveur démarre avec le PC, sans session, et
@@ -1074,6 +1085,8 @@ Avant de toucher au PC, serveur nouveau **encore en marche** :
    laisser la page ouverte ou toucher « Réessayer maintenant », jusqu'à « Tout est déposé
    sur le PC. » Raison : `d43350a` ouvre la base du navigateur en version 1 et échoue sur
    une base passée en version 2 ; les bilans en file ne partiraient plus ;
+   **Vérifier ensuite dans le dossier des bilans** que ceux du jour y sont : ce message
+   peut être faux (§11.1).
 2. **aucun bilan en cours** : terminer, ou « Nouveau bilan ».
 
 Si le serveur nouveau ne répond plus, la file ne peut pas s'écouler : **ne pas revenir à
