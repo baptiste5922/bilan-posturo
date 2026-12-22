@@ -11,9 +11,10 @@
     configure, un disque non protege.
 
     Une premiere installation qui echoue est annulee (C3-T3e e2) : desinstaller-poste.ps1 retire
-    ce que CETTE execution a pose (taches, pare-feu, magasin, "Pour la tablette"). La
-    configuration, les cles et le Python restent pour la reprise. Un cabinet deja en service n'est
-    jamais defait, et au moindre doute rien ne l'est.
+    ce que CETTE execution a pu poser (taches, pare-feu, magasin, "Pour la tablette"), d'apres les
+    etapes qu'elle a entamees. La configuration, les cles et le Python restent pour la reprise. Un
+    cabinet deja en service, ou apparu pendant l'installation, n'est jamais defait, et au moindre
+    doute rien ne l'est.
 
     Deux fichiers a la racine du paquet :
       installation.log      les faits d'une liste fermee (version, etape, ligne et type d'une erreur).
@@ -96,7 +97,7 @@ function Consigner([string]$evenement, [hashtable]$faits) {
             [System.Text.Encoding]::ASCII)
     } catch {
         $etatDuJournal.Actif = $false
-        Write-Warning "installation.log ne peut pas etre ecrit : l'installation continue sans lui."
+        Write-Warning "installation.log ne peut pas etre ecrit : la suite continue sans lui."
     }
 }
 
@@ -133,6 +134,9 @@ $tachesDuPc = @()
 $codeFinal = 1
 $debutSansCabinet = $false
 $avant = $null
+# Ce que cette execution a entame, et une installation faite par quelqu'un d'autre pendant elle.
+$demarrageLance = $false
+$apparue = $false
 $messageAffiche = ""
 $etatPoste = @{ Etape = -1; Adresse = ""; Pythonw = "" }
 $verrou = $null
@@ -207,7 +211,7 @@ try {
     foreach ($tache in @($tachesDuPc | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName })) {
         $dossierDeLaTache = "$($tache.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\')
         if ($dossierDeLaTache -ne $racine.TrimEnd('\')) {
-            throw "Une autre installation est en place sur ce PC (tache planifiee $($tache.TaskName)) : la desinstaller d'abord avec desinstaller-demarrage.ps1, depuis son dossier, puis relancer. Rien n'a ete touche."
+            throw "Une autre installation est en place sur ce PC (tache planifiee $($tache.TaskName)) : double-cliquer sur Desinstaller dans le dossier de cette installation, puis relancer ; s'il n'y en a pas, appeler le support. Rien n'a ete touche."
         }
     }
 
@@ -333,6 +337,19 @@ try {
         $portLu = (Get-Content -LiteralPath (Join-Path $racine "config.json") -Raw -Encoding UTF8 | ConvertFrom-Json).port
         if ($portLu) { $port = [int]$portLu }
 
+        # Relu juste avant de lancer : une tache apparue depuis le debut (une autre console, les
+        # commandes de secours) est celle d'un cabinet en service, qu'aucun echec ne doit defaire.
+        if ($debutSansCabinet) {
+            try {
+                if (@(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName }).Count -gt 0) {
+                    $apparue = $true
+                }
+            } catch {
+                $avant = $null
+            }
+        }
+
+        $demarrageLance = $true
         $global:LASTEXITCODE = 0
         & (Join-Path $racine "installer-demarrage.ps1") @argumentsDuDemarrage
         $codeDuDemarrage = $LASTEXITCODE
@@ -394,44 +411,62 @@ try {
     if ($messageAffiche -match "DerogationChiffrement") {
         $messageAffiche = "Le disque qui porte les bilans n'est pas protege par BitLocker (ou par le chiffrement de l'appareil) : l'activer dans les Parametres de Windows, noter la cle de recuperation et la garder au cabinet, puis relancer."
     }
-    Write-Host ""
-    Write-Host "=================================================================="
-    Write-Host "L'installation s'est arretee :"
-    Write-Host $messageAffiche
-    Write-Host ""
-    Write-Host "Relancer Installer.cmd reprend ou l'installation s'est arretee."
-    Write-Host "Si l'arret se repete, envoyer au support ce fichier : $cheminDuJournal"
 } finally {
+    # Un seul motif et une seule consigne, affiches apres l'annulation.
+    $consigneFinale = "Relancer Installer.cmd reprend ou l'installation s'est arretee."
+
     # --- L'annulation d'une premiere installation --------------------------
     #
     # Dans le finally : elle se joue aussi sur Ctrl+C. Trois conditions, aucune ne suffit seule :
     # l'installation n'a pas abouti, CETTE execution a commence sans cabinet en service, et le
     # temoin est la. Elle se joue avant de rendre le verrou.
     if ($codeFinal -ne 0 -and $debutSansCabinet -and (Test-Path -LiteralPath $temoin)) {
-        Write-Host ""
-        if ($null -eq $avant) {
-            Write-Host "Ce que ce PC portait avant cette installation n'a pas pu etre etabli : rien n'est annule."
-            Write-Host "Pour tout retirer, double-cliquer sur Desinstaller, dans ce dossier."
-        } else {
-            $annulationFaite = $false
-            try {
-                $global:LASTEXITCODE = 0
-                & (Join-Path $racine "desinstaller-poste.ps1") -Annulation -Avant $avant
-                $annulationFaite = ($LASTEXITCODE -eq 0)
-            } catch {
-                $annulationFaite = $false
-            }
-            if ($annulationFaite) {
-                Write-Host "Ce que cette installation avait pose est retire. La configuration et les cles restent pour la reprise."
+        # Ce que CETTE execution a pu poser, d'apres les etapes reellement entamees. Le suivi est
+        # appele a la FIN d'une etape : la 8 (magasin) a pu commencer des que la 7 est finie, la 9
+        # (tablette) des que la 8 l'est.
+        $pose = @{ Demarrage = $demarrageLance; Magasin = ($etatPoste.Etape -ge 7); Tablette = ($etatPoste.Etape -ge 8) }
+        # Relu juste avant de defaire : une tache que cette execution n'a pas lancee est celle
+        # d'un cabinet en service.
+        $tacheEnPlace = $false
+        try {
+            $tacheEnPlace = @(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName }).Count -gt 0
+        } catch {
+            $avant = $null
+        }
+        if ($apparue -or ($tacheEnPlace -and -not $demarrageLance)) {
+            $consigneFinale = "Une autre installation est apparue en service sur ce PC pendant celle-ci : rien n'est annule."
+        } elseif ($pose.Demarrage -or $pose.Magasin) {
+            Write-Host ""
+            if ($null -eq $avant) {
+                $consigneFinale = "Ce que ce PC portait avant cette installation n'a pas pu etre etabli : rien n'est annule. Pour tout retirer, double-cliquer sur Desinstaller, dans ce dossier."
             } else {
-                Write-Host "L'annulation n'est pas complete : double-cliquer sur Desinstaller, dans ce dossier."
+                $avant.Pose = $pose
+                $annulationFaite = $false
+                try {
+                    $global:LASTEXITCODE = 0
+                    & (Join-Path $racine "desinstaller-poste.ps1") -Annulation -Avant $avant
+                    $annulationFaite = ($LASTEXITCODE -eq 0)
+                } catch {
+                    $annulationFaite = $false
+                }
+                if ($annulationFaite) {
+                    Write-Host "Ce qui avait ete pose est retire. La configuration et les cles restent pour la reprise."
+                } else {
+                    $consigneFinale = "L'annulation n'est pas complete : double-cliquer sur Desinstaller, dans ce dossier."
+                }
             }
         }
-        # L'erreur d'origine reste la derniere affichee.
+    }
+    if ($codeFinal -ne 0) {
+        Write-Host ""
+        Write-Host "=================================================================="
         if ($messageAffiche -match ".") {
-            Write-Host "Motif de l'arret de l'installation :"
+            Write-Host "L'installation s'est arretee :"
             Write-Host $messageAffiche
+            Write-Host ""
         }
+        Write-Host $consigneFinale
+        Write-Host "Si l'arret se repete, envoyer au support ce fichier : $cheminDuJournal"
     }
     Consigner "FIN" @{ code = $codeFinal; duree_s = [int]$chronometre.Elapsed.TotalSeconds }
     # Avant l'attente d'une touche : une fenetre restee ouverte ne doit pas empecher de relancer.

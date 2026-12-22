@@ -9,7 +9,7 @@ echo Windows va demander une autorisation : repondre Oui.
 if errorlevel 1 goto refusee
 echo.
 echo La fenetre de desinstallation est fermee. Son resultat est aussi note dans installation.log.
-echo S'il n'etait pas "Desinstallation terminee", double-cliquer de nouveau sur Desinstaller.
+echo Rien d'autre a faire apres "terminee" ou "abandonnee". Sinon, suivre la consigne de l'autre fenetre.
 echo Si elle s'est fermee sans rien afficher, Windows a bloque le script.
 pause
 exit /b 0

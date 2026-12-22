@@ -14,11 +14,12 @@
     d'ou l'autorite se retire a la main.
 
     Avant tout effet, il refuse : une installation ou une desinstallation en cours, un
-    planificateur de taches muet, une installation en service dans un autre dossier.
+    planificateur de taches muet, une installation en service dans un autre dossier, un programme
+    du Python embarque qui tourne et qui n'est pas le serveur de la tache de ce dossier.
 
     -Annulation -Avant <etat> : reserve a installer-poste.ps1. Les quatre premiers retraits
-    seulement, et seulement de ce que le PC ne portait pas avant cette installation. Le Python et
-    le temoin restent pour la reprise.
+    seulement, seulement ceux que cette installation a pu poser, et seulement de ce que le PC ne
+    portait pas avant elle. Le Python et le temoin restent pour la reprise.
 
     -Confirme (repond a la question) et -SansPause : reserves a la console et aux tests, jamais
     passes par Desinstaller.cmd.
@@ -93,7 +94,7 @@ function Consigner([string]$evenement, [hashtable]$faits) {
             [System.Text.Encoding]::ASCII)
     } catch {
         $etatDuJournal.Actif = $false
-        Write-Warning "installation.log ne peut pas etre ecrit : l'installation continue sans lui."
+        Write-Warning "installation.log ne peut pas etre ecrit : la suite continue sans lui."
     }
 }
 
@@ -107,6 +108,11 @@ $magasin = "Cert:\LocalMachine\Root"
 $temoin = Join-Path $racine "installation.en-cours"
 $dossierBilan = Join-Path ([Environment]::GetFolderPath("ProgramFiles")) "BilanPosturo"
 $pourLaTablette = Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Pour la tablette"
+# Le sujet de toute autorite du bilan, le meme chez tous les cabinets : il ne suffit jamais a
+# retirer une racine, mais il est exige en plus de l'empreinte.
+$sujetDeLAutorite = "*CN=Autorite Bilan Posturologique*"
+# La fin de la ligne de commande du serveur que la tache de ce dossier lance.
+$serveurAttendu = '"' + (Join-Path $racine "serveur\serveur.py") + '"'
 
 # Les processus dont l'executable est sous le dossier du Python embarque, et eux seuls.
 function Lire-ProcessusDuPython {
@@ -117,13 +123,15 @@ function Lire-ProcessusDuPython {
 
 $etapeDuRetrait = 0
 $codeFinal = 1
+$autoritesRestantes = 0
 $verrou = $null
 $verrouTenu = $false
 
 try {
     # Sans l'etat d'avant, rien ne dirait ce qu'il faut garder.
     if ($Annulation -and ($null -eq $Avant -or -not $Avant.ContainsKey("Regle") -or
-            -not $Avant.ContainsKey("Empreintes") -or -not $Avant.ContainsKey("Tablette"))) {
+            -not $Avant.ContainsKey("Empreintes") -or -not $Avant.ContainsKey("Tablette") -or
+            -not $Avant.ContainsKey("Pose"))) {
         throw "-Annulation est reserve a installer-poste.ps1. Rien n'a ete touche."
     }
 
@@ -152,7 +160,7 @@ try {
     foreach ($tache in @($tachesDuPc | Where-Object { @("BilanPosturo", "BilanPosturo-MiseAJour") -contains $_.TaskName })) {
         $dossierDeLaTache = "$($tache.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\')
         if ($dossierDeLaTache -ne $racine.TrimEnd('\')) {
-            throw "Une autre installation est en place sur ce PC (tache planifiee $($tache.TaskName)) : lancer Desinstaller depuis son dossier. Rien n'a ete touche."
+            throw "Une autre installation est en place sur ce PC (tache planifiee $($tache.TaskName)) : lancer Desinstaller depuis son dossier ; s'il n'y en a pas, appeler le support. Rien n'a ete touche."
         }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $racine "desinstaller-demarrage.ps1"))) {
@@ -172,8 +180,10 @@ try {
         Write-Host "bilans range ailleurs ; l'autorite installee sur chaque tablette."
         Write-Host ""
         Write-Host "Le serveur ne repondra plus : ne pas le faire pendant une consultation."
+        Write-Host "Verifier d'abord sur la tablette qu'aucun bilan n'attend l'envoi."
         if (-not $Confirme) {
-            $reponse = "$(Read-Host 'Taper desinstaller pour continuer')".Trim().ToLowerInvariant()
+            # "desinstaller" avec son accent est accepte aussi.
+            $reponse = "$(Read-Host 'Taper desinstaller pour continuer')".Trim().ToLowerInvariant().Replace([string][char]0xE9, 'e')
             if ($reponse -ne "desinstaller") {
                 Write-Host "Desinstallation abandonnee : rien n'a ete touche."
                 $poursuivre = $false
@@ -183,23 +193,47 @@ try {
     }
 
     if ($poursuivre) {
+        # --- Avant tout effet : rien d'autre que le serveur ne tourne ---------
+        #
+        # La tache de CE dossier va arreter son serveur : lui seul peut vivre encore. Une mise a
+        # jour, une reprise ou un serveur lance a la main, d'ici ou d'un autre dossier : on refuse,
+        # on ne les tue pas. L'annulation, elle, n'arrete aucun processus.
+        $duServeur = @()
+        if (-not $Annulation) {
+            $tacheEnMarche = @(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop | Where-Object {
+                    $_.TaskName -eq "BilanPosturo" -and "$($_.State)" -eq "Running" -and
+                    "$($_.Actions[0].WorkingDirectory)".Trim('"').TrimEnd('\') -eq $racine.TrimEnd('\') }).Count -gt 0
+            $processusVus = @(Lire-ProcessusDuPython)
+            $duServeur = @($processusVus | Where-Object { $tacheEnMarche -and $_.Name -eq "pythonw.exe" -and
+                    "$($_.CommandLine)".TrimEnd().EndsWith($serveurAttendu, [System.StringComparison]::OrdinalIgnoreCase) } |
+                ForEach-Object { $_.ProcessId })
+            if (@($processusVus | Where-Object { $duServeur -notcontains $_.ProcessId }).Count -gt 0) {
+                throw "Un programme du bilan tourne encore sur ce PC (mise a jour, reprise, ou serveur lance a la main) : le laisser finir ou fermer sa fenetre (a defaut, redemarrer le PC), puis relancer. Rien n'a ete touche."
+            }
+        }
+
         # --- 1. Les taches planifiees ----------------------------------------
         $etapeDuRetrait = 1
-        $global:LASTEXITCODE = 0
-        & (Join-Path $racine "desinstaller-demarrage.ps1")
-        if ($LASTEXITCODE -ne 0) {
-            throw "Le demarrage automatique n'a pas ete retire (motif ci-dessus) : rien d'autre n'a ete touche."
-        }
-        # desinstaller-demarrage.ps1 tait les erreurs du planificateur : l'absence est relue.
-        if (@(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop).Count -gt 0) {
-            throw "Une tache planifiee du bilan est encore en place : rien d'autre n'a ete touche."
+        if (-not $Annulation -or $Avant.Pose.Demarrage) {
+            $global:LASTEXITCODE = 0
+            # 6>$null : ses Write-Host parlent d'un PC qui garde son Python (demarrage manuel,
+            # regle a retirer a la main). Avertissements et erreurs restent a l'ecran.
+            & (Join-Path $racine "desinstaller-demarrage.ps1") 6>$null
+            if ($LASTEXITCODE -ne 0) {
+                throw "Le demarrage automatique n'a pas ete retire (motif ci-dessus) : rien d'autre n'a ete touche."
+            }
+            # desinstaller-demarrage.ps1 tait les erreurs du planificateur : l'absence est relue.
+            if (@(Get-ScheduledTask -TaskName "BilanPosturo*" -ErrorAction Stop).Count -gt 0) {
+                throw "Une tache planifiee du bilan est encore en place (le serveur a pu etre arrete) : rien d'autre n'a ete touche."
+            }
+            Write-Host "Demarrage automatique retire."
         }
         Write-Host "(La suite se fait d'elle-meme : ne rien taper.)"
         Consigner "RETRAIT" @{ etape = 1 }
 
         # --- 2. La regle de pare-feu -----------------------------------------
         $etapeDuRetrait = 2
-        if (-not ($Annulation -and $Avant.Regle)) {
+        if (-not $Annulation -or ($Avant.Pose.Demarrage -and -not $Avant.Regle)) {
             # Avec le joker, une absence ne leve rien ; une lecture en echec, si.
             $regles = @(Get-NetFirewallRule -DisplayName "$nomDeLaRegle*" -ErrorAction Stop |
                 Where-Object { $_.DisplayName -eq $nomDeLaRegle })
@@ -213,20 +247,25 @@ try {
         # --- 3. L'autorite dans le magasin du PC ------------------------------
         #
         # Par l'empreinte d'autorite.crt, jamais par le sujet : il est le meme chez tous les
-        # cabinets.
+        # cabinets. Le sujet est exige EN PLUS : un autorite.crt remplace par le certificat d'une
+        # autre racine ne doit pas la faire retirer.
         $etapeDuRetrait = 3
         $empreinte = ""
+        $sujet = ""
         try {
-            $empreinte = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (Join-Path $racine "autorite.crt")).Thumbprint
+            $certificat = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (Join-Path $racine "autorite.crt")
+            $empreinte = $certificat.Thumbprint
+            $sujet = $certificat.Subject
         } catch {
             $empreinte = ""
+            $sujet = ""
         }
-        if (-not $empreinte) {
-            if (-not $Annulation) {
-                $memeNom = @(Get-ChildItem -Path $magasin | Where-Object { $_.Subject -like "*CN=Autorite Bilan Posturologique*" }).Count
-                Write-Warning "autorite.crt manque ou est illisible : aucune autorite n'est retiree du magasin de ce PC. Il y reste $memeNom autorite(s) de ce nom : appeler le support."
+        $autoriteReconnue = $empreinte -and $sujet -like $sujetDeLAutorite
+        if (-not $autoriteReconnue) {
+            if ($empreinte -and -not $Annulation) {
+                Write-Warning "autorite.crt n'est pas l'autorite du bilan : le certificat qu'il designe n'est pas retire du magasin de ce PC."
             }
-        } elseif (-not ($Annulation -and @($Avant.Empreintes) -contains $empreinte)) {
+        } elseif (-not $Annulation -or ($Avant.Pose.Magasin -and @($Avant.Empreintes) -notcontains $empreinte)) {
             $autoriteDuMagasin = Join-Path $magasin $empreinte
             if (Test-Path -LiteralPath $autoriteDuMagasin) {
                 Remove-Item -LiteralPath $autoriteDuMagasin -Force
@@ -237,14 +276,28 @@ try {
                 throw "L'autorite du cabinet est encore dans le magasin de ce PC."
             }
         }
-        Consigner "RETRAIT" @{ etape = 3 }
+        # Une autorite refaite, un autre dossier, un autorite.crt disparu : celles qui restent sont
+        # comptees et annoncees, jamais retirees par leur nom. Au journal, code = leur nombre.
+        $faitsDeLAutorite = @{ etape = 3 }
+        if (-not $Annulation) {
+            $autoritesRestantes = @(Get-ChildItem -Path $magasin | Where-Object { $_.Subject -like $sujetDeLAutorite }).Count
+            if ($autoritesRestantes -gt 0) {
+                $faitsDeLAutorite.code = $autoritesRestantes
+                Write-Warning "Il reste $autoritesRestantes autorite(s) du bilan dans le magasin de ce PC : appeler le support."
+            }
+        }
+        Consigner "RETRAIT" $faitsDeLAutorite
 
         # --- 4. "Pour la tablette" --------------------------------------------
         $etapeDuRetrait = 4
-        if (Test-Path -LiteralPath $pourLaTablette) {
+        if ((-not $Annulation -or $Avant.Pose.Tablette) -and (Test-Path -LiteralPath $pourLaTablette)) {
             if ((Get-Item -LiteralPath $pourLaTablette -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
                 # Un lien a cet endroit ferait effacer ailleurs, jusque dans ce dossier-ci.
                 Write-Warning "'Pour la tablette' est un lien : rien n'y est retire."
+            } elseif (-not $autoriteReconnue) {
+                # Sans autorite.crt du bilan dans ce dossier, la copie est peut-etre le dernier
+                # exemplaire, celui qu'il faudra remettre.
+                Write-Warning "'Pour la tablette' est conservee : sa copie d'autorite.crt est peut-etre la derniere."
             } else {
                 foreach ($nom in @("autorite.crt", "Installer sur la tablette.txt")) {
                     $fichierDeLaTablette = Join-Path $pourLaTablette $nom
@@ -270,7 +323,12 @@ try {
             while ((Get-Date) -lt $limite -and @(Lire-ProcessusDuPython).Count -gt 0) {
                 Start-Sleep -Milliseconds 500
             }
-            foreach ($processus in @(Lire-ProcessusDuPython)) {
+            $restants = @(Lire-ProcessusDuPython)
+            # Apparu depuis le controle : une mise a jour ou une reprise, qu'on ne coupe pas.
+            if (@($restants | Where-Object { $duServeur -notcontains $_.ProcessId }).Count -gt 0) {
+                throw "Un programme du bilan s'est lance pendant le retrait : il n'est pas arrete. Le laisser finir, puis relancer Desinstaller."
+            }
+            foreach ($processus in $restants) {
                 Stop-Process -Id $processus.ProcessId -Force -ErrorAction SilentlyContinue
             }
             if (Test-Path -LiteralPath $dossierBilan) {
@@ -324,6 +382,9 @@ try {
             Write-Host "L'autorite du cabinet reste sur CHAQUE tablette. Pour l'en retirer : Reglages, Securite,"
             Write-Host "Chiffrement et identifiants, Identifiants de confiance, onglet Utilisateur."
             Write-Host "Pour reinstaller : double-cliquer sur Installer. L'autorite reste la meme."
+            if ($autoritesRestantes -gt 0) {
+                Write-Host "ATTENTION : il reste $autoritesRestantes autorite(s) du bilan dans le magasin de ce PC : appeler le support."
+            }
         }
         $codeFinal = 0
     }
@@ -349,7 +410,8 @@ try {
     Write-Host $messageAffiche
     Write-Host ""
     if (-not $Annulation) {
-        Write-Host "Relancer Desinstaller.cmd reprend : ce qui est deja retire le reste."
+        # Un refus porte deja sa consigne.
+        if ($etapeDuRetrait -gt 0) { Write-Host "Relancer Desinstaller reprend la ou il s'est arrete." }
         Write-Host "Si l'arret se repete, envoyer au support ce fichier : $cheminDuJournal"
     }
 } finally {
