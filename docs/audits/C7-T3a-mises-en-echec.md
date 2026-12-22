@@ -94,3 +94,22 @@ refusé de 1 500 000 octets, Chrome sans relais, résultat vu par la page :
 | macOS, Chrome 159, `03d34c6` | 10 de suite | 10 vertes, 103 à 121 s |
 | Linux (conteneur Debian, Chromium 156), `03d34c6` | 6 de suite | 6 vertes, 102 à 108 s |
 | CI, run 51160844292 | Linux 122 s, Windows 225 s | vertes, sans « SAUTÉ » |
+
+## Relecture : cinq tests Python écrivaient dans les journaux du dépôt
+
+Trouvé en jouant la suite module par module et en relevant, après chaque test, tout
+fichier laissé à la racine :
+
+- `test_maj` : `test_assurer_serveur_attend_la_fermeture_du_port` et
+  `test_assurer_serveur_ne_leve_jamais` ajoutaient une ligne à `journal.log`, faute de
+  `maj.contexte_serveur` ;
+- `test_reemission` et `test_veille_certificat` (`TestFil`) : trois tests ajoutaient une
+  ligne `LICENCE` à `technique.log`, faute de doubler `veiller_licence`.
+
+Lancés depuis un dossier qui porte un vrai cabinet, ils écrivaient dans SES journaux.
+Corrigé, et gardé en CI par un pas qui échoue si un `*.log*` paraît à la racine (éprouvé :
+rouge avant la correction de `test_maj`, vert après).
+
+**Un sixième test ne passait que grâce à cette fuite** :
+`test_la_veille_ecrit_valide_apres_la_reemission` comptait les lignes écrites, et la
+licence n'écrit qu'au premier passage du processus. Il est autonome désormais.
