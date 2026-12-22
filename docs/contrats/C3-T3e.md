@@ -558,9 +558,9 @@ e1.3, e1.4, E-2 et 8.e1.8 là où elles les contredisent.
    double-clic, `-Adresse` en console). Un relevé en échec ne dit plus « PC non relié ».
 6. **Réseau Public** signalé sous l'adresse finale. **Dérogation BitLocker** : le refus
    d'`installer-demarrage.ps1` qui la propose est remplacé à l'écran, sans toucher ce script.
-7. **8.e1.8, borne dépassée** : `preparer-poste.ps1` compte 39 ajouts et non 25 au plus. Les points
-   5 ci-dessus, le mot de passe annoncé et le retour avant les textes de l'étape 10 les
-   expliquent ; chacun a son test.
+7. **8.e1.8, borne dépassée** : `preparer-poste.ps1` compte 46 ajouts (et 4 retraits) et non 25
+   ajouts au plus. Les points 5 ci-dessus, le mot de passe annoncé, le retour avant les textes de
+   l'étape 10 et la suite R-1 et R-2 du réaudit les expliquent ; chacun a son test.
 
 **Résidus acceptés.**
 
@@ -573,3 +573,40 @@ e1.3, e1.4, E-2 et 8.e1.8 là où elles les contredisent.
 - Un `certificat` ou une `cle_privee` renommés à la main dans `config.json` ne comptent pas comme
   traces ; la tâche, le magasin et « Pour la tablette » restent jugés.
 
+
+## Notes d'implémentation — e2 (22 décembre 2026)
+
+Ces notes **priment** sur e2.1, e2.2 et sur la ligne M-e2.3 là où elles les complètent ou les
+contredisent.
+
+1. **L'annulation a trois conditions**, aucune ne suffisant seule : l'installation n'a pas abouti,
+   CETTE exécution a commencé sans cabinet en service (`$enService` faux, planificateur lisible), et
+   le témoin est là (exigence issue de l'audit d'e1).
+2. **Elle ne retire que ce qui n'existait pas avant elle.** `installer-poste.ps1` relève, avant le
+   premier effet, la règle de pare-feu, les empreintes du magasin `LocalMachine\Root` et les deux
+   fichiers de « Pour la tablette », et les passe à `desinstaller-poste.ps1 -Annulation -Avant`.
+   Une tâche `BilanPosturo` ou `BilanPosturo-MiseAJour` déjà là, ou une lecture en échec, vaut doute :
+   rien n'est annulé et l'écran le dit. **Conséquence :** ce qu'une tentative antérieure tuée avait
+   posé n'est pas retiré par l'annulation d'une reprise ; `Desinstaller.cmd` le retire.
+3. **Verrou partagé.** La désinstallation prend toujours `Global\BilanPosturo-installation`.
+   Appelée par l'installation, elle tourne sur le même fil : un mutex de Windows y est repris, puis
+   rendu une seule fois. Aucun cas particulier dans le code ; la CI le prouve (annulation réussie
+   pendant que l'installation tient le verrou).
+4. **Refus ajoutés à la désinstallation** : planificateur muet (même relevé qu'à l'installation),
+   `desinstaller-demarrage.ps1` absent, `-Annulation` sans `-Avant`. Les tâches sont relues après
+   `desinstaller-demarrage.ps1`, qui tait les erreurs du planificateur.
+5. **Python retiré sous le nom `.partiel`** : le dossier est renommé avant d'être effacé, pour
+   qu'un retrait interrompu ne laisse jamais un Python incomplet que `preparer-poste.ps1`
+   réutiliserait tel quel.
+6. **« Pour la tablette » qui est un lien** : rien n'y est retiré. Les dossiers de Windows sont
+   demandés à Windows (`GetFolderPath`), pas aux variables d'environnement.
+7. **Pièces exigées par l'installation** : `desinstaller-poste.ps1` et `desinstaller-demarrage.ps1`
+   s'ajoutent à la liste d'e1.3, point 3.
+8. **Réussite** : acquise dès que `/sante` répond, avant le retrait du témoin, pour qu'un témoin qui
+   ne s'efface pas ne fasse pas annuler une installation qui marche.
+9. **`Consigner` existe en deux copies**, comparées à l'octet par un test. La liste gagne
+   l'événement `RETRAIT` et le script `desinstaller-poste.ps1`. Le retrait écrit aussi `ECHEC` et
+   `FIN` ; en annulation, `FIN` reste celle de l'installation.
+10. **M-e2.3 et M-e2.4 rencontrent une seconde garde.** Retirer la seule condition sur le témoin ne
+    rend pas 8.e2.6 rouge (les deux autres tiennent) : la garde statique la voit. Voir
+    `docs/audits/C3-T3e2-mises-en-echec.md`.

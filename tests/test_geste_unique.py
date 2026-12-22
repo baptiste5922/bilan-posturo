@@ -887,6 +887,11 @@ def defauts_du_retour(brut):
                     "Remove-Item -LiteralPath $dossierBilan", "Remove-Item -LiteralPath $temoin"):
         if "if (-not $Annulation)" not in blocs_de(code, reserve):
             defauts.append("l'annulation retire le Python ou le témoin")
+    # Un « Pour la tablette » qui est un lien ferait effacer ailleurs.
+    if ("if ((Get-Item -LiteralPath $pourLaTablette -Force).Attributes -band "
+            "[System.IO.FileAttributes]::ReparsePoint) {") not in code \
+            or "} else" not in blocs_de(code, "Remove-Item -LiteralPath $fichierDeLaTablette"):
+        defauts.append("« Pour la tablette » qui est un lien serait suivi")
     if "if ($Annulation -and ($null -eq $Avant -or" not in code:
         defauts.append("-Annulation est admis sans l'état d'avant")
     return defauts
@@ -966,6 +971,9 @@ class GardeDuRetour(unittest.TestCase):
             "l'annulation retire le Python": (self.muter(
                 "        if (-not $Annulation) {" + crlf + "            # --- 5.",
                 "        if ($true) {" + crlf + "            # --- 5."), "le Python"),
+            "le lien de la tablette suivi": (self.muter(
+                "-band [System.IO.FileAttributes]::ReparsePoint) {" + crlf + "                # Un lien",
+                "-band 0) {" + crlf + "                # Un lien"), "serait suivi"),
             "-Annulation sans état": (self.muter(
                 "if ($Annulation -and ($null -eq $Avant -or", "if ($false -and ($null -eq $Avant -or"),
                 "sans l'état"),
