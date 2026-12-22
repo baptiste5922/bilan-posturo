@@ -1100,7 +1100,8 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   copie de « Pour la tablette » va avec la clé : le support compare avant de remettre ; (7) pour
 >   un `dossier_pdf` réseau ou derrière une jonction, « activer BitLocker » n'est pas le bon geste.
 > - **C3-T3e e2 — Le retour : livrée sur la branche `c3-t3e2-retour` (22 décembre 2026), NON
->   fusionnée, EMPILÉE sur e1 ; audit et revue à faire.** `Desinstaller.cmd` et
+>   fusionnée, EMPILÉE sur e1 ; audit CONFORME SOUS RÉSERVE et revue À CORRIGER, **corrections
+>   livrées, à relire**.** `Desinstaller.cmd` et
 >   `desinstaller-poste.ps1` (tâches, pare-feu, autorité par son empreinte, « Pour la tablette »,
 >   Python embarqué, témoin ; le dossier, les bilans, la configuration et les clés restent) ;
 >   `installer-poste.ps1` annule une installation ratée commencée sans cabinet en service, et ne
@@ -1112,6 +1113,14 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   `Get-ScheduledTask -ErrorAction SilentlyContinue` lit une panne comme une absence (le retrait relit
 >   les tâches après lui) ; (3) ce qu'une installation tuée avait posé n'est pas retiré par
 >   l'annulation de la reprise (voulu : seul `Desinstaller.cmd` le retire).
+>   **Corrigé après audit et revue :** l'annulation ne retire que ce que l'exécution a pu poser
+>   (une installation faite par une autre console n'est plus défaite) ; sujet exigé avec
+>   l'empreinte ; autorités restantes annoncées ; retrait refusé si un programme du bilan tourne ;
+>   copie de la tablette gardée sans `autorite.crt` ; messages et fiche VM. **Résidus acceptés**
+>   (notes d'e2 du contrat) : numéro de processus réattribué, droits resserrés non rendus d'un
+>   cabinet sans tâche, Ctrl+C entre `/sante` et la réussite, autre console pendant
+>   `installer-demarrage.ps1`, tâche `BilanPosturo-…` ajoutée à la main (support), jonction non
+>   mesurée sous Windows 10.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**

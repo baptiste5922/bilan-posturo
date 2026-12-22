@@ -69,3 +69,31 @@ en 3.9 comme en 3.14. CI des branches jetables réduite au seul job `windows-lat
 Aucun double-clic réel avec l'invite d'autorisation, aucun vrai Ctrl+C (la CI lève un
 `PipelineStoppedException`), aucune fenêtre fermée par sa croix, aucune tablette, aucun PC avec un
 antivirus tiers. Ces points sont dans la fiche `docs/essais/C3-T3e-windows.md`, §11.
+
+## Corrections d'audit et de revue (22 décembre 2026)
+
+Même méthode. Code éprouvé : `89b87a1`. Statiques : témoin vert avant et après, sous `python3` et
+`python3 -O` ; chaque mutation rougit sous les deux. Windows : `windows-latest`, Python 3.14,
+`tests.test_geste_unique`, branches jetables supprimées ensuite. Témoin : run 50982546832 (les deux jobs Windows verts, 96 tests du module, aucun saut).
+
+| Constat | Mutation | Statique | Tests Windows rouges | Run |
+|---|---|---|---|---|
+| 1, le moyen | retour au comportement d'avant (tout réputé posé, pas de relecture avant d'annuler) | `GardeDuGeste` | les trois `test_les_secours…` et `test_une_reservation_non_confirmee…` | 50982724262 |
+| 1 | pas de relecture avant d'annuler | `GardeDuGeste` | `test_les_secours_pendant_l_attente…`, `…_apres_le_magasin` | 50982738697 |
+| 1 | pas de relecture avant de lancer le démarrage | `GardeDuGeste` | `test_les_secours_puis_un_echec_du_demarrage` | 50982752358 |
+| 1 | magasin réputé posé dès le début | `GardeDuGeste` | `test_une_reservation_non_confirmee…` | 50982766566 |
+| 2 | dernière copie de « Pour la tablette » effacée | `GardeDuRetour` | les deux `test_sans_autorite_crt…` | 50982806317 |
+| 2 | autorités restantes tues ; journal écrit comme une réussite | `GardeDuRetour` | non joués | |
+| 3 | sujet non exigé | `GardeDuRetour` | `test_une_autre_racine_designee_par_autorite_crt_reste` | 50982806317 |
+| 4 | programme en cours ignoré | `GardeDuRetour` | `test_un_programme_du_python_qui_tourne…`, `test_le_serveur_de_la_tache…` | 50982780229 |
+| 4 | tout programme pris pour le serveur ; programme apparu tué | `GardeDuRetour` | non joués | |
+| 6 D, E, F | lien de Python suivi ; tâches, magasin non relus | `GardeDuRetour` | `test_un_python_qui_est_un_lien…`, `test_les_taches_sont_relues…`, `test_le_magasin_est_relu…` | 50982806317 |
+| 6 G, H | tâche d'un autre dossier admise ; règle d'avant niée | `GardeDuRetour`, `GardeDuGeste` | `test_la_tache_d_un_autre_dossier`, `test_ce_qui_etait_la_avant…` | 50982819735 |
+| 6 I | empreintes d'avant fausses | `GardeDuGeste` | `test_ce_qui_etait_la_avant…` | 50982832935 |
+| 7 | suppression qui traverse les jonctions | non joué | `test_une_jonction_dans_le_python…` | 50982792957 |
+| revue 2 | `6>$null` retiré | `GardeDuRetour` | `test_le_retrait_rend_0_et_dit_ce_qui_reste` | 50982806317 |
+
+**Constat 7, mesure** (run 50981250015, PowerShell 5.1.26100) : `Remove-Item -Recurse -Force` retire une
+jonction à deux profondeurs, un lien symbolique de dossier et de fichier, sans rien effacer derrière.
+Aucune correction ; le test `test_une_jonction_dans_le_python_n_efface_rien_derriere` le garde.
+Windows 10 n'est pas mesuré.

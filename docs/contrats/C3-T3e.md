@@ -610,3 +610,40 @@ contredisent.
 10. **M-e2.3 et M-e2.4 rencontrent une seconde garde.** Retirer la seule condition sur le témoin ne
     rend pas 8.e2.6 rouge (les deux autres tiennent) : la garde statique la voit. Voir
     `docs/audits/C3-T3e2-mises-en-echec.md`.
+
+## Notes d'implémentation — e2, corrections d'audit et de revue (22 décembre 2026)
+
+Ces notes **priment** sur celles qui précèdent quand elles les contredisent
+(`docs/audits/C3-T3e2.md`, `docs/revues/C3-T3e2.md`).
+
+1. **L'annulation ne retire que ce que CETTE exécution a pu poser**, d'après les étapes entamées :
+   les tâches et la règle seulement si elle a lancé `installer-demarrage.ps1` ; le magasin dès que
+   l'étape 7 est finie ; « Pour la tablette » dès que la 8 l'est. Rien d'entamé : rien n'est appelé.
+2. **Les tâches sont relues deux fois** : juste avant de lancer `installer-demarrage.ps1`, et juste
+   avant d'annuler. Une tâche que cette exécution n'a pas posée est celle d'un cabinet en service :
+   rien n'est défait, et l'écran le dit.
+3. **Le sujet est exigé en plus de l'empreinte** avant de retirer une racine.
+4. **Les autorités du bilan qui restent** sont comptées et annoncées, jamais retirées par leur nom.
+   La ligne `RETRAIT etape=3` porte alors `code=<nombre>` : clé et forme déjà dans la liste fermée.
+5. **Sans `autorite.crt` du bilan dans le dossier**, « Pour la tablette » est laissée.
+6. **Avant tout effet**, un programme du Python embarqué qui n'est pas le serveur de la tâche de ce
+   dossier (tâche « en cours », `pythonw.exe`, ligne de commande finissant par le `serveur.py` du
+   dossier) arrête le retrait. Un programme apparu ensuite arrête l'étape 5 sans être tué.
+   L'annulation n'arrête aucun processus et ne fait pas ce contrôle.
+7. **`desinstaller-demarrage.ps1` est appelé avec `6>$null`**, admis pour ce seul appel.
+8. **Un seul motif et une seule consigne**, affichés après l'annulation.
+
+**Résidus acceptés, non corrigés :**
+- entre la liste des processus et leur arrêt, un numéro réattribué viserait un autre programme ;
+- un cabinet sans tâche (démarrage à la main) dont la réinstallation échoue après l'étape 5 garde
+  des droits resserrés : `config.json` et les clés ne se lisent plus sans élévation
+  (`installer-demarrage.ps1`, depuis C3-T3b) ;
+- entre la réponse de `/sante`, **à l'intérieur** d'`installer-demarrage.ps1`, et la réussite notée par
+  l'installation, un Ctrl+C ou une erreur annule une première installation qui répond : il n'y a
+  pas de ligne à déplacer dans `installer-poste.ps1`, et le script du pilote ne change pas ;
+- une installation menée par une autre console **pendant** que celle-ci exécute
+  `installer-demarrage.ps1` n'est pas vue ;
+- une tâche `BilanPosturo-…` ajoutée à la main bloque le retrait à la relecture, après l'arrêt du
+  serveur : à dire au support ;
+- la suppression récursive n'efface rien derrière une jonction sous Windows PowerShell
+  5.1.26100 (mesuré, run 50981250015) ; **Windows 10 n'est pas mesuré** (fiche §11.5).

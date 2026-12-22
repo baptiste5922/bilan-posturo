@@ -163,6 +163,14 @@ already has an installation, type "oui". The installation.log file, in
 the same folder, may be sent to support: it holds no address, no name
 and no password.
 
+If the FIRST installation stops on an error, what it had put in place
+(automatic start, firewall rule, the authority on the PC, the "Pour la
+tablette" folder) is removed at once; the configuration and the keys
+stay, and nothing has to be typed again. A running installation, even
+one that appeared while the window was waiting, is never undone. If the
+window was closed with its cross, or the PC was switched off, nothing
+could be removed: just run "Installer" again.
+
 Finish the installation before leaving the PC: until it has gone
 through, the configuration file may stay readable and writable by the
 Windows session.
@@ -178,17 +186,12 @@ ADMINISTRATOR:
        .\installer-demarrage.ps1 -Python "<path shown at the end>"
 
 The second command is printed, with the exact Python path, at the end
-of the first one.
+of the first one. Do not use them while an "Installer" window is open:
+close it first.
 
-If the FIRST installation stops on an error, what it had put in place
-(automatic start, firewall rule, the authority on the PC, the "Pour la
-tablette" folder) is removed at once; the configuration and the keys
-stay, and nothing has to be typed again. A running installation is never
-undone by a reinstallation that fails. If the window was closed with its
-cross, or the PC was switched off, nothing could be removed: just run
-"Installer" again.
-
-TO REMOVE THE APPLICATION FROM THIS PC: outside consultation hours, open
+TO REMOVE THE APPLICATION FROM THIS PC: first check on the tablet that no
+assessment is waiting to be sent (one still waiting would never leave).
+Then, outside consultation hours, open
 the same folder, double-click "Desinstaller", answer "Yes", then type
 "desinstaller". Removed: the automatic start, the firewall rule, the
 authority from this PC's store, the files in "Pour la tablette" and the

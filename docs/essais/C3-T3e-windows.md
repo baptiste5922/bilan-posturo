@@ -114,8 +114,8 @@ Dans ce dossier, les deux noms voisins sont `Installer` (le seul à double-cliqu
 ## 6. Ctrl+C à l'étape 4, puis fenêtre fermée à l'étape 6
 
 1. À l'invite `Identifiant [...]` (étape 4) : **l'invite s'affiche-t-elle ?** C'est le point
-   principal. Faire **Ctrl+C**. Relever ce qui s'affiche et si la fenêtre reste ouverte. Depuis e2,
-   on attend aussi « Annulation : seul ce que cette installation a pose est retire. »
+   principal. Faire **Ctrl+C**. Relever ce qui s'affiche et si la fenêtre reste ouverte. Rien n'a
+   encore été posé sur le PC : **aucune** ligne « Annulation » n'est attendue (elle vient au §11.3).
 2. Console administrateur : `Get-Content C:\BilanPosturo-poste-nu-*\installation.en-cours` rend
    `autorite=neuve`.
 3. Double-cliquer sur « Installer » (réponses comme au §5). Attendu : `Python embarque deja en
@@ -209,7 +209,10 @@ rallume pas sans réinstaller Windows.
 
 ## 11. Le retour (e2)
 
-Partir d'une installation réussie (§7), tablette équipée de l'autorité (§8).
+**Partir d'un poste installé par les §2 à §8, et d'une tablette qui porte SON autorité.** Les §9 bis.3
+et §10 restaurent l'instantané « neuf », qui fabrique une **autre** autorité : restaurer « neuf »,
+rejouer §2, §4, §5 et §7, puis sur la tablette retirer l'ancienne autorité et installer celle-ci (§8).
+Sans cela, la tablette avertirait au §11.2 et 8.e2.7 serait jugé raté à tort.
 
 ### 11.1 Désinstaller par le double-clic
 
@@ -218,9 +221,11 @@ Partir d'une installation réussie (§7), tablette équipée de l'autorité (§8
    à l'autorisation : « Autorisation refusee : rien n'a ete touche ».
 3. Recommencer, « Oui ». La fenêtre annonce ce qui part et ce qui reste. Taper autre chose que
    `desinstaller` : « Desinstallation abandonnee », et la tablette répond toujours.
-4. Recommencer et taper `desinstaller`. Relever : le texte affiché par
-   `desinstaller-demarrage.ps1` sur la règle de pare-feu a-t-il fait hésiter ? Attendu à la fin :
-   « Desinstallation terminee. »
+4. Recommencer et taper `désinstaller`, avec son accent. Attendu : « Verifier d'abord sur la
+   tablette qu'aucun bilan n'attend l'envoi » avant la question ; puis « Demarrage automatique
+   retire. », **aucune** phrase sur `demarrer-serveur.bat` ni sur `Remove-NetFirewallRule` ; à la
+   fin, « Desinstallation terminee. » Si « Il reste … autorite(s) du bilan » s'affiche, le relever :
+   une autorité d'un essai précédent est restée au magasin.
 5. Contrôles, console administrateur :
    ```powershell
    Get-ScheduledTask -TaskName 'BilanPosturo*'                          # rien
@@ -239,20 +244,43 @@ Sur la tablette, **sans réinstaller l'autorité**, l'adresse répond sans avert
 
 ### 11.3 L'annulation sur la vraie console
 
-Depuis l'instantané « neuf » (paquet extrait, rien d'installé), jouer une installation et faire
-**Ctrl+C** : une fois pendant `Etape 6`, puis, à l'essai suivant, dès que « Demarrage du serveur... »
-s'affiche (les tâches sont alors enregistrées). `Etape 8` dure moins d'une seconde : la viser si
-possible, sinon ces deux moments la couvrent. Relever à chaque fois : « Annulation : … » s'affiche-t-il ?
-La fenêtre reste-t-elle ouverte ? Puis contrôler comme au 11.1, point 5, **sauf** `Program Files`, qui
-reste, et le bilan :
+Restaurer « neuf », rejouer §2 et §4 (paquet extrait, rien d'installé). Jouer une installation
+(§5) et faire **Ctrl+C** dès que « Demarrage du serveur... » s'affiche (les tâches sont alors
+enregistrées). Relever : « Annulation : … » s'affiche-t-il ? La fenêtre reste-t-elle ouverte ? Puis
+contrôler comme au 11.1, point 5, **sauf** `Program Files`, qui reste, et le bilan :
 
 ```powershell
 Get-Content C:\BilanPosturo-poste-nu-*\installation.log | Select-String "RETRAIT|FIN"
 ```
 
-Attendu : `RETRAIT etape=1` à `4`, puis `FIN`. Double-cliquer sur « Installer » : il reprend et va
-au bout. Enfin, refaire une installation et **fermer la fenêtre par la croix** pendant « Demarrage du
-serveur... » : rien n'est annulé (la fenêtre est tuée) ; relancer « Installer » doit suffire.
+Attendu : `RETRAIT etape=1` à `4`, puis `FIN`.
+
+Double-cliquer sur « Installer » : il reprend et va au bout. Puis, **avant l'essai de la croix**,
+« Desinstaller » (sans quoi il s'agirait d'une réinstallation, qu'aucune annulation ne concerne).
+Relancer « Installer » et **fermer la fenêtre par la croix** pendant « Demarrage du serveur... » :
+rien n'est annulé (la fenêtre est tuée). Relancer « Installer » : il demande « Taper oui pour
+reinstaller » (les tâches sont restées) ; **taper `oui`**, Entrée seule abandonnerait. Il va au bout.
+
+### 11.4 Les commandes de secours pendant qu'une fenêtre attend
+
+« Desinstaller », puis « Installer » jusqu'à la question de la réservation, et **ne pas répondre**.
+Dans une console administrateur, mener au bout les deux commandes de secours de `LISEZMOI.txt`
+(`preparer-poste.ps1`, puis `installer-demarrage.ps1`) ; vérifier que la tablette répond. Revenir à la
+première fenêtre et faire **Ctrl+C** (puis, à un second essai, Entrée). Attendu : « Une autre
+installation est apparue en service … rien n'est annule. », et **la tablette répond toujours**.
+
+### 11.5 Une jonction dans le Python embarqué
+
+Sous Windows 10 surtout (la CI ne mesure que Windows Server 2025). Console administrateur :
+
+```powershell
+New-Item -ItemType Directory C:\cible-jonction | Out-Null; Set-Content C:\cible-jonction\temoin.txt x
+$p = (Get-ChildItem "C:\Program Files\BilanPosturo" -Directory)[0].FullName
+cmd /c mklink /J "$p\lien-essai" C:\cible-jonction
+```
+
+« Desinstaller ». Attendu : `C:\Program Files\BilanPosturo` a disparu et
+`C:\cible-jonction\temoin.txt` **existe toujours**. Supprimer ensuite `C:\cible-jonction`.
 
 ## 12. Retour arrière complet
 
