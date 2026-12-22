@@ -1938,7 +1938,9 @@ class GardeApresAcceptation(Installation):
         ports = iter([False, False, True])
         self.patch(maj, "port_ferme", lambda port: next(ports))
         self.patch(maj.time, "sleep", lambda secondes: None)
-        self.assertTrue(maj.assurer_serveur(self.pilote, 1, 5))
+        # Sans ce contexte, la relance s'écrit dans le journal.log du dépôt.
+        with maj.contexte_serveur(self.racine):
+            self.assertTrue(maj.assurer_serveur(self.pilote, 1, 5))
         self.assertEqual(self.pilote.appels, ["demarrer"])
         with self.assertRaises(StopIteration):
             next(ports)
@@ -1948,7 +1950,8 @@ class GardeApresAcceptation(Installation):
             def demarrer(self):
                 raise RuntimeError("tâche introuvable")
 
-        self.assertFalse(maj.assurer_serveur(Panne(), 1, 1))
+        with maj.contexte_serveur(self.racine):
+            self.assertFalse(maj.assurer_serveur(Panne(), 1, 1))
 
 
 class SauvegardeCourante(Installation):

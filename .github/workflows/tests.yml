@@ -86,6 +86,17 @@ jobs:
           BILAN_FOURNITURES: ${{ runner.os == 'Windows' && format('{0}\fournitures', runner.temp) || '' }}
         run: python -W error::ResourceWarning -m unittest discover -s tests -v
 
+      # Un essai qui oublie de rediriger les journaux écrit à la racine du dépôt :
+      # chez qui y garde un vrai cabinet, dans SON journal (C7-T3a).
+      - name: Check that no test wrote a journal at the repository root
+        shell: bash
+        run: |
+          traces=$(find . -maxdepth 1 -name '*.log*' -print)
+          if [ -n "$traces" ]; then
+            echo "Un test a écrit à la racine du dépôt : $traces"
+            exit 1
+          fi
+
       # La file d'attente des dépôts vit dans le navigateur : les tests
       # Python s'arrêtent au serveur et ne la couvrent pas.
       - uses: actions/setup-node@v4
