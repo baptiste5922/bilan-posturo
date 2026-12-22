@@ -3257,6 +3257,16 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         self.assertIn(choisie.group(1), nu.adresses_privees_de_l_interface(self.powershell))
         self.assertNotIn("asignaleuneerreur", plat, sortie)
         self.assertNotIn("n'apaspudecrire", plat, sortie)
+        # Ce que la personne recopie dans la box vient bien des trois commandes réelles.
+        self.assertRegex(sortie, r"Adresse MAC\s*: [0-9A-F]{2}(-[0-9A-F]{2}){5}")
+        self.assertRegex(sortie, r"Passerelle \(box\)\s*: [0-9]+(\.[0-9]+){3}")
+        # Le nom de la carte, que le menu et les avertissements affichent, est porté par la route.
+        code, plat, sortie = lancer(
+            "-Command", "Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | "
+                        "ForEach-Object { Write-Host ('NOM|' + $_.InterfaceIndex + '|' + "
+                        "$_.InterfaceAlias) }")
+        self.assertEqual(code, 0, sortie)
+        self.assertRegex(sortie, r"NOM\|[0-9]+\|\S")
 
     def test_un_releve_en_echec_ne_dit_pas_pc_non_relie(self):
         for cartes in ("illisible", "panne", "double", "tout", "tout;bonne"):
