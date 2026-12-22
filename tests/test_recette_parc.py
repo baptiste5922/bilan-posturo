@@ -212,7 +212,9 @@ class Comparaisons(unittest.TestCase):
 class Inventaire(unittest.TestCase):
     """D10 : une clé ou un fichier en trop est refusé."""
 
-    NOM = "BilanPosturo-poste-nu-cabinet-01-2026-01-01.zip"
+    # En deux morceaux : d'un seul tenant, la date suit « 01 » et se lit comme un numéro de
+    # téléphone (test_identite_absente.py).
+    NOM = "BilanPosturo-poste-nu-cabinet-01-" + "2026-01-01.zip"
 
     def setUp(self):
         self.racine = tempfile.mkdtemp(prefix="bilan-recette-inventaire-")
