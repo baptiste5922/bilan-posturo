@@ -1767,8 +1767,8 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
                     a if a.startswith("-") else "'%s'" % a
                     for a in ["-Confirme"] + self.arguments_de_ci())
                 with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
-                    # `Get-NetIPConfiguration` appelle lui aussi ce cmdlet, par interface, et
-                    # n'accepte qu'un vrai profil : à ces appels-là, rien n'est rendu.
+                    # Un appel qui désigne une interface n'accepte qu'un vrai profil : à
+                    # ces appels-là, rien n'est rendu.
                     f.write("function global:Get-NetConnectionProfile { "
                             "param($InterfaceAlias, $InterfaceIndex) "
                             "if ($InterfaceAlias -or $InterfaceIndex) { return } "
@@ -2944,15 +2944,32 @@ class AnnulationSousWindows(Poste, unittest.TestCase):
 # L'étape 3 devant une carte que Windows n'arrive pas à décrire, et le choix d'une interface
 # ---------------------------------------------------------------------------
 
-# Un `Get-NetIPConfiguration` de remplacement, chargé avant le script. Comme le vrai devant un
-# commutateur virtuel (run 50909003524), il lève une exception d'affectation sur une propriété,
-# puis poursuit si on le lui permet : la carte sort alors sans NetAdapter.
+# Un PC de remplacement, chargé avant le script : les cartes se décrivent par
+# BILAN_FAUSSES_CARTES, une par rang (son InterfaceIndex), et les quatre commandes du réseau
+# répondent de la même description. `Get-NetIPConfiguration` n'est plus appelée par le script :
+# elle reste ici parce qu'elle reproduit la panne réelle (run 51144371547), une erreur
+# d'affectation au milieu de la description, que le relevé d'avant e4 ne survivait pas sous un
+# `try`. La même forme d'erreur sort des commandes lues carte par carte.
+#   bonne, debranchee : une carte décrite, en service ou non
+#   illisible         : la lecture de la carte lève l'erreur d'affectation
+#   double            : deux adaptateurs pour le même numéro, cause probable de la panne réelle
+#   sans-adresse      : la lecture des adresses lève l'erreur d'affectation
+#   panne             : une erreur qui n'arrête rien, et la carte disparaît avec elle
+#   tout              : le relevé entier lève, plus aucune carte
 FAUX_RELEVE = r"""
+function Get-FaussesCartes { @($env:BILAN_FAUSSES_CARTES -split ';') }
+
+# Un tableau ne se convertit pas en nombre : erreur d'affectation a coup sur, de la meme famille
+# que la vraie (ExceptionWhenSetting). Ecrite dans chaque fonction, jamais dans un appel a part.
 function Get-NetIPConfiguration {
     [CmdletBinding()]
     param()
+    if ((Get-FaussesCartes) -contains "tout") {
+        $piege = New-Object System.Timers.Timer
+        $piege.Interval = @(1, 2)
+    }
     $rang = 0
-    foreach ($nom in ($env:BILAN_FAUSSES_CARTES -split ';')) {
+    foreach ($nom in (Get-FaussesCartes)) {
         $rang++
         $carte = [pscustomobject]@{
             InterfaceAlias     = "Carte $rang"
@@ -2965,18 +2982,69 @@ function Get-NetIPConfiguration {
             continue
         }
         if ($nom -eq "debranchee") {
-            $carte.NetAdapter = [pscustomobject]@{ Status = "Disconnected"; MacAddress = "00-11-22-33-44-55" }
-        } elseif ($nom -eq "illisible") {
-            # Un tableau ne se convertit pas en nombre : affectation impossible a coup sur.
+            $carte.NetAdapter = [pscustomobject]@{ Status = "Disconnected"; MacAddress = "00-11-22-33-44-0$rang" }
+        } elseif (@("illisible", "double", "sans-adresse") -contains $nom) {
             $piege = New-Object System.Timers.Timer
             $piege.Interval = @(1, 2)
         } else {
-            $carte.NetAdapter = [pscustomobject]@{ Status = "Up"; MacAddress = "00-11-22-33-44-55" }
+            $carte.NetAdapter = [pscustomobject]@{ Status = "Up"; MacAddress = "00-11-22-33-44-0$rang" }
         }
         $carte
     }
     # Ce qu'un Windows sain laisse toujours dans -ErrorVariable : une route ou un profil absent.
     Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound"
+}
+
+function Get-NetRoute {
+    [CmdletBinding()]
+    param($AddressFamily, $DestinationPrefix)
+    if ($AddressFamily -ne "IPv4" -or $DestinationPrefix -ne "0.0.0.0/0") {
+        throw "requete de route inattendue"
+    }
+    if ((Get-FaussesCartes) -contains "tout") {
+        $piege = New-Object System.Timers.Timer
+        $piege.Interval = @(1, 2)
+    }
+    $rang = 0
+    foreach ($nom in (Get-FaussesCartes)) {
+        $rang++
+        if ($nom -eq "panne") {
+            Write-Error "panne du releve"
+            continue
+        }
+        [pscustomobject]@{ InterfaceIndex = $rang; InterfaceAlias = "Carte $rang"; NextHop = "192.168.$rang.1" }
+    }
+    Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound_DestinationPrefix"
+}
+
+function Get-NetAdapter {
+    [CmdletBinding()]
+    param($InterfaceIndex)
+    $nom = (Get-FaussesCartes)[$InterfaceIndex - 1]
+    if ($nom -eq "illisible") {
+        $piege = New-Object System.Timers.Timer
+        $piege.Interval = @(1, 2)
+        return
+    }
+    $etat = "Up"
+    if ($nom -eq "debranchee") { $etat = "Disconnected" }
+    [pscustomobject]@{ Status = $etat; MacAddress = "00-11-22-33-44-0$InterfaceIndex" }
+    if ($nom -eq "double") {
+        [pscustomobject]@{ Status = $etat; MacAddress = "00-11-22-33-44-99" }
+    }
+    Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound_InterfaceIndex"
+}
+
+function Get-NetIPAddress {
+    [CmdletBinding()]
+    param($InterfaceIndex, $AddressFamily)
+    if ((Get-FaussesCartes)[$InterfaceIndex - 1] -eq "sans-adresse") {
+        $piege = New-Object System.Timers.Timer
+        $piege.Interval = @(1, 2)
+        return
+    }
+    [pscustomobject]@{ IPAddress = "192.168.$InterfaceIndex.10"; PrefixOrigin = "Dhcp" }
+    Write-Error -Message "aucun objet trouve" -ErrorId "CmdletizationQuery_NotFound_InterfaceIndex"
 }
 """
 
@@ -3017,17 +3085,31 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         sortie = resultat.stdout.decode("utf-8", "replace")
         return resultat.returncode, _normaliser(sortie), sortie
 
-    def etape_3(self, cartes, suivi=False, entree="", adresse=None):
+    def etape_3(self, cartes, suivi=False, entree="", adresse=None, sous_try=False):
         appel = "& '%s' -ArreterApres 3 -ReservationFaite" % os.path.join(
             self.bac, "preparer-poste.ps1")
         if adresse:
             appel += " -Adresse " + adresse
         if suivi:
             appel += " -Suivi { param($e, $a, $p) Write-Host ('SUIVI|' + $e + '|' + $a) }"
-        return self.lancer(appel + "\nexit $LASTEXITCODE", cartes, entree)
+        if sous_try:
+            # Comme sous installer-poste.ps1. « BRUT » ne sort que d'une erreur d'affectation
+            # qui aurait traversé le script : un refus voulu garde son seul message.
+            appel = ("try {\n%s\n} catch {\n"
+                     "if ($_.FullyQualifiedErrorId -eq 'ExceptionWhenSetting') { Write-Host 'BRUT' }\n"
+                     "Write-Host $_.Exception.Message\nexit 9\n}" % appel)
+        code, plat, sortie = self.lancer(appel + "\nexit $LASTEXITCODE", cartes, entree)
+        self.assertNotIn("BRUT", plat, sortie)
+        return code, plat, sortie
+
+    def avec_et_sans_try(self):
+        """e4 : le même effet, que l'appelant attrape les erreurs ou non."""
+        for sous_try in (False, True):
+            with self.subTest(sous_try=sous_try):
+                yield sous_try
 
     def test_le_faux_releve_est_bien_fatal_sans_le_parametre(self):
-        # Le témoin de l'instrument : sans lui, les deux tests suivants passeraient à vide.
+        # Le témoin de l'instrument : sans lui, les tests suivants passeraient à vide.
         code, plat, sortie = self.lancer(
             "$lues = @(Get-NetIPConfiguration)\nWrite-Host ('LUES|' + $lues.Count)",
             "illisible;bonne")
@@ -3040,47 +3122,100 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
         self.assertEqual(code, 0, sortie)
         self.assertIn("LUES|2", plat, sortie)
 
+    def test_sous_un_try_silentlycontinue_ne_retient_pas_l_erreur(self):
+        # La cause prouvée du défaut d'e1 : la même lecture, la même préférence, et un `try`
+        # autour de l'appel. L'erreur, qui n'arrêtait que l'instruction, est attrapée, et avec
+        # elle TOUTES les cartes, la bonne comprise.
+        code, plat, sortie = self.lancer(
+            "try {\n$lues = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue)\n"
+            "Write-Host ('LUES|' + $lues.Count)\n} catch {\n"
+            "Write-Host ('ATTRAPE|' + $_.FullyQualifiedErrorId)\n}", "illisible;bonne")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("ATTRAPE|ExceptionWhenSetting", plat, sortie)
+        self.assertNotIn("LUES|", plat, sortie)
+
+    def test_sous_l_installateur_une_carte_illisible_n_arrete_rien(self):
+        # Le chemin du double-clic, par le vrai installer-poste.ps1 et son `try`. La réservation
+        # n'est pas confirmée : l'installation s'arrête à l'étape 3, après le choix.
+        bac = self.fabriquer_le_paquet()
+        self.addCleanup(nu.effacer, bac)
+        appel = ("& '%s' -DerogationChiffrement 'essai CI' -SansPause"
+                 % os.path.join(bac, "installer-poste.ps1"))
+        for adresse, entree in ((" -Adresse 192.168.2.10", "non\r\n"), ("", "1\r\nnon\r\n")):
+            with self.subTest(adresse=adresse or "menu du double-clic"):
+                code, plat, sortie = self.lancer(
+                    appel + adresse + "\nexit $LASTEXITCODE", "illisible;bonne", entree)
+                self.assertNotEqual(code, 0, sortie)
+                self.assertIn("n'apaspudecrirelacarte'Carte1'", plat, sortie)
+                self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+                self.assertIn("L'installations'estarretee:Reservationnonconfirmee", plat, sortie)
+
     def test_une_carte_illisible_est_signalee_et_non_fatale(self):
         # Avec -Adresse, le choix est fait par la personne : le relevé poursuit.
-        code, plat, sortie = self.etape_3("illisible;bonne", adresse="192.168.2.10")
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("n'apaspudecrirelacarte'Carte1'", plat, sortie)
-        self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
-        self.assertIn("Arretdemandeapresl'etape3", plat, sortie)
+        for cartes in ("illisible;bonne", "double;bonne"):
+            for sous_try in self.avec_et_sans_try():
+                with self.subTest(cartes):
+                    code, plat, sortie = self.etape_3(cartes, adresse="192.168.2.10",
+                                                      sous_try=sous_try)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertIn("n'apaspudecrirelacarte'Carte1'", plat, sortie)
+                    self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+                    self.assertIn("AdresseMAC:00-11-22-33-44-02", plat, sortie)
+                    self.assertIn("Arretdemandeapresl'etape3", plat, sortie)
 
     def test_une_carte_illisible_interdit_le_choix_automatique(self):
-        code, plat, sortie = self.etape_3("illisible;bonne")
-        self.assertNotEqual(code, 0, sortie)
-        self.assertIn("relanceravec-Adresse", plat, sortie)
-        self.assertNotIn("AdressedecePC:", plat, sortie)
-        # Au double-clic, la seule carte lisible est proposée, et il faut la désigner.
-        code, plat, sortie = self.etape_3("illisible;bonne", suivi=True, entree="1\r\n")
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
-        self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+        for sous_try in self.avec_et_sans_try():
+            code, plat, sortie = self.etape_3("illisible;bonne", sous_try=sous_try)
+            self.assertNotEqual(code, 0, sortie)
+            self.assertIn("relanceravec-Adresse", plat, sortie)
+            self.assertNotIn("AdressedecePC:", plat, sortie)
+            # Au double-clic, la seule carte lisible est proposée, et il faut la désigner.
+            code, plat, sortie = self.etape_3("illisible;bonne", suivi=True, entree="1\r\n",
+                                              sous_try=sous_try)
+            self.assertEqual(code, 0, sortie)
+            self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
+            self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
+
+    def test_la_vraie_carte_aboutit_entre_deux_illisibles(self):
+        for sous_try in self.avec_et_sans_try():
+            code, plat, sortie = self.etape_3("illisible;bonne;double", suivi=True,
+                                              entree="1\r\n", sous_try=sous_try)
+            self.assertEqual(code, 0, sortie)
+            self.assertIn("lacarte'Carte1'", plat, sortie)
+            self.assertIn("lacarte'Carte3'", plat, sortie)
+            self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
+            self.assertNotIn("2.Carte", plat, sortie)
+            self.assertIn("AdressedecePC:192.168.2.10", plat, sortie)
 
     def test_une_erreur_du_releve_interdit_le_choix_automatique(self):
         # Une carte disparaît avec l'erreur : celle qui reste n'est pas choisie d'office.
-        code, plat, sortie = self.etape_3("panne;bonne")
-        self.assertNotEqual(code, 0, sortie)
-        self.assertIn("asignaleuneerreur", plat, sortie)
-        self.assertIn("relanceravec-Adresse", plat, sortie)
-        self.assertNotIn("AdressedecePC:", plat, sortie)
-        code, plat, sortie = self.etape_3("panne;bonne", suivi=True, entree="1\r\n")
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
-        code, plat, sortie = self.etape_3("panne;bonne", adresse="192.168.2.10")
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("asignaleuneerreur", plat, sortie)
+        for cartes in ("panne;bonne", "sans-adresse;bonne"):
+            for sous_try in self.avec_et_sans_try():
+                with self.subTest(cartes):
+                    code, plat, sortie = self.etape_3(cartes, sous_try=sous_try)
+                    self.assertNotEqual(code, 0, sortie)
+                    self.assertIn("asignaleuneerreur", plat, sortie)
+                    self.assertIn("relanceravec-Adresse", plat, sortie)
+                    self.assertNotIn("AdressedecePC:", plat, sortie)
+                    code, plat, sortie = self.etape_3(cartes, suivi=True, entree="1\r\n",
+                                                      sous_try=sous_try)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertIn("1.Carte2:192.168.2.10", plat, sortie)
+                    code, plat, sortie = self.etape_3(cartes, adresse="192.168.2.10",
+                                                      sous_try=sous_try)
+                    self.assertEqual(code, 0, sortie)
+                    self.assertIn("asignaleuneerreur", plat, sortie)
 
     def test_une_absence_de_route_ou_de_profil_n_est_pas_une_panne(self):
-        code, plat, sortie = self.etape_3("bonne")
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("AdressedecePC:192.168.1.10", plat, sortie)
-        self.assertNotIn("asignaleuneerreur", plat, sortie)
+        for sous_try in self.avec_et_sans_try():
+            code, plat, sortie = self.etape_3("bonne", sous_try=sous_try)
+            self.assertEqual(code, 0, sortie)
+            self.assertIn("AdressedecePC:192.168.1.10", plat, sortie)
+            self.assertNotIn("asignaleuneerreur", plat, sortie)
 
     def test_le_releve_reel_du_poste_choisit_seul(self):
-        # Sans faux module. Le témoin d'abord : ce Windows sain laisse bien des erreurs.
+        # Sans faux module. Le témoin d'abord : une recherche vide de chacune des trois
+        # commandes laisse bien une erreur, et son identifiant est celui que le script écarte.
         environnement = environnement_windows_powershell(dict(os.environ))
 
         def lancer(*arguments):
@@ -3092,27 +3227,50 @@ class EtapeReseauSousWindows(Poste, unittest.TestCase):
             return resultat.returncode, _normaliser(sortie), sortie
 
         code, plat, sortie = lancer(
-            "-Command", "$null = Get-NetIPConfiguration -ErrorAction SilentlyContinue "
-                        "-ErrorVariable e; Write-Host ('ERREURS|' + $e.Count)")
+            "-Command",
+            "$e = @(); "
+            "try { $null = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '198.51.100.0/24' "
+            "-ErrorAction SilentlyContinue -ErrorVariable +e; "
+            "$null = Get-NetAdapter -InterfaceIndex 65000 -ErrorAction SilentlyContinue "
+            "-ErrorVariable +e; "
+            "$null = Get-NetIPAddress -InterfaceIndex 65000 -AddressFamily IPv4 "
+            "-ErrorAction SilentlyContinue -ErrorVariable +e } catch { Write-Host 'LEVE' }; "
+            "$e | ForEach-Object { Write-Host ('ID|' + $_.FullyQualifiedErrorId) }")
         self.assertEqual(code, 0, sortie)
-        self.assertNotIn("ERREURS|0", plat, sortie)
-        code, plat, sortie = lancer("-File", os.path.join(self.bac, "preparer-poste.ps1"),
-                                    "-ArreterApres", "3", "-ReservationFaite")
+        self.assertNotIn("LEVE", plat, sortie)
+        identifiants = re.findall(r"ID\|(\S+)", sortie)
+        self.assertGreaterEqual(len(identifiants), 3, sortie)
+        for identifiant in identifiants:
+            self.assertTrue(identifiant.startswith("CmdletizationQuery_NotFound"), sortie)
+
+        # Puis le relevé lui-même, sous un `try` comme au double-clic.
+        enveloppe = os.path.join(self.bac, "enveloppe-reelle.ps1")
+        with open(enveloppe, "w", encoding="utf-8-sig", newline="\r\n") as f:
+            f.write('$ErrorActionPreference = "Stop"\ntry {\n& \'%s\' -ArreterApres 3 '
+                    '-ReservationFaite\n} catch { Write-Host $_.Exception.Message; exit 9 }\n'
+                    'exit $LASTEXITCODE\n' % os.path.join(self.bac, "preparer-poste.ps1"))
+        code, plat, sortie = lancer("-File", enveloppe)
         self.assertEqual(code, 0, sortie)
-        self.assertIn("AdressedecePC:", plat, sortie)
+        choisie = re.search(r"Adresse de ce PC : ([0-9.]+)", sortie)
+        self.assertIsNotNone(choisie, sortie)
+        # L'autre lecture de Windows, indépendante de celle du script, donne la même.
+        self.assertIn(choisie.group(1), nu.adresses_privees_de_l_interface(self.powershell))
         self.assertNotIn("asignaleuneerreur", plat, sortie)
+        self.assertNotIn("n'apaspudecrire", plat, sortie)
 
     def test_un_releve_en_echec_ne_dit_pas_pc_non_relie(self):
-        for cartes in ("illisible", "panne"):
-            with self.subTest(cartes):
-                code, plat, sortie = self.etape_3(cartes)
-                self.assertNotEqual(code, 0, sortie)
-                self.assertIn("Lerelevedescartesreseauaechoue", plat, sortie)
-                self.assertIn("cartesreseauvirtuelles", plat, sortie)
-                self.assertNotIn("PCnonrelie", plat, sortie)
-        code, plat, sortie = self.etape_3("debranchee")
-        self.assertNotEqual(code, 0, sortie)
-        self.assertIn("PCnonrelie", plat, sortie)
+        for cartes in ("illisible", "panne", "double", "tout", "tout;bonne"):
+            for sous_try in self.avec_et_sans_try():
+                with self.subTest(cartes):
+                    code, plat, sortie = self.etape_3(cartes, sous_try=sous_try)
+                    self.assertNotEqual(code, 0, sortie)
+                    self.assertIn("Lerelevedescartesreseauaechoue", plat, sortie)
+                    self.assertIn("cartesreseauvirtuelles", plat, sortie)
+                    self.assertNotIn("PCnonrelie", plat, sortie)
+        for sous_try in self.avec_et_sans_try():
+            code, plat, sortie = self.etape_3("debranchee", sous_try=sous_try)
+            self.assertNotEqual(code, 0, sortie)
+            self.assertIn("PCnonrelie", plat, sortie)
 
     def test_deux_interfaces_se_departagent_a_l_ecran_sous_suivi(self):
         code, plat, sortie = self.etape_3("bonne;bonne", suivi=True, entree="2\r\n")

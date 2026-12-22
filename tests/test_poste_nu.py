@@ -1179,7 +1179,9 @@ class PreparationRefuseeSousWindows(PosteNu, unittest.TestCase):
 
 def adresses_privees_de_l_interface(powershell):
     """Les adresses privées que l'étape 3 pourrait choisir : celles des interfaces en service qui
-    ont une passerelle IPv4, relevées comme le script. Le relevé complet est écrit sur stderr :
+    ont une passerelle IPv4. Relevées par `Get-NetIPConfiguration`, que le script n'appelle plus
+    (C3-T3e e4) : les deux lectures se contrôlent l'une l'autre. Sans `try` autour, une carte que
+    Windows ne sait pas décrire laisse passer les autres. Le relevé complet est écrit sur stderr :
     c'est la mesure qui dit, dans le journal de la CI, ce que le lanceur offre vraiment."""
     commande = (
         "Get-NetIPConfiguration | ForEach-Object { 'INTERFACE|' + $_.InterfaceAlias + '|' + "
