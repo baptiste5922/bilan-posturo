@@ -9,6 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -18,7 +19,59 @@ const SCRIPT = path.join(__dirname, "..", "formulaire", "script.js");
 
 const { faireIndexedDB } = require("./outils/faux_indexeddb.js");
 
-const SOURCE = fs.readFileSync(SCRIPT, "utf8");
+// Chaque mutation défait une promesse dans la source chargée en mémoire, jamais
+// sur le disque : la suite doit alors rougir sur les cas annoncés (C6-T11).
+const MUTATIONS = {
+    J1: { attendu: "T1", quoi: "la file conclut au succès de la requête",
+          avant: "transaction.oncomplete = function () { resoudre(requete.result); };",
+          apres: "requete.onsuccess = function () { resoudre(requete.result); };" },
+    J2: { attendu: "T2", quoi: "une file illisible passe pour vide",
+          avant: "return magasin.getAll();\n    }) || [];",
+          apres: "return magasin.getAll();\n    }).catch(function () { return []; }) || [];" },
+    J3: { attendu: "T3", quoi: "« Réessayer » ignore les refus",
+          avant: "} else if (refusDeLaPage.length) {", apres: "} else if (false) {" },
+    J4: { attendu: "T5", quoi: "la file n'est lue qu'une fois par tournée",
+          avant: "const entree = entrees.find(function (e) { return !tentes.has(e.id); });",
+          apres: "tentes.premiere = tentes.premiere || entrees;\n"
+               + "        const entree = tentes.premiere.find(function (e) { return !tentes.has(e.id); });" },
+    J5: { attendu: "T5", quoi: "le second appel de l'export est retiré",
+          avant: "if (!tournee.resultats[id] && !tournee.cause && !tournee.illisible) {",
+          apres: "if (false) {" },
+    J6: { attendu: "T4", quoi: "l'export lit le fichier de la tournée, pas de son bilan",
+          avant: "if (tournee.resultats[id]) return tournee.resultats[id];",
+          apres: "if (tournee.fichier) return { etat: \"depose\", fichier: tournee.fichier };\n"
+               + "    if (tournee.resultats[id]) return tournee.resultats[id];" },
+    J7: { attendu: "T8", quoi: "la minuterie n'est annulée que pour un message passager",
+          avant: "clearTimeout(annoncer.minuterie);\n    if (!persistant) {",
+          apres: "if (!persistant) {\n        clearTimeout(annoncer.minuterie);" },
+    J8: { attendu: "F1", quoi: "le message orange survit au départ du bilan",
+          avant: "else actualiserAttente(tournee, entrees);", apres: "" },
+    J9: { attendu: "T10", quoi: "/sante n'est pas interrogée",
+          avant: "const repond = await serveurRepond();", apres: "const repond = false;" }
+};
+
+/** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
+function lireSource() {
+    const source = fs.readFileSync(SCRIPT, "utf8");
+    const [option, nom] = process.argv.slice(2);
+    if (option === undefined) return source;
+    const mutation = MUTATIONS[nom];
+    if (option !== "--mutation" || !mutation) {
+        console.log("Usage : node tests/test_file_depots.js [--mutation "
+                  + Object.keys(MUTATIONS).join("|") + "]");
+        process.exit(2);
+    }
+    const morceaux = source.split(mutation.avant);
+    if (morceaux.length !== 2) {
+        console.log("Mutation inapplicable : le motif figure " + (morceaux.length - 1) + " fois.");
+        process.exit(2);
+    }
+    console.log("MUTATION " + nom + " : " + mutation.quoi + " (doit rougir : "
+              + mutation.attendu + ")");
+    return morceaux.join(mutation.apres);
+}
+
+const SOURCE = lireSource();
 
 // Les minuteries longues (messages, délais d'envoi et de sonde) n'avancent que
 // quand le test le dit ; les courtes restent celles de Node.
@@ -663,21 +716,27 @@ async function casC6T11() {
     });
 
     await cas("B1 un bilan retiré par un autre onglet avant d'être vu : le PC est interrogé", async () => {
-        const { c, pc, base } = await poste();
-        const lecture = retenue();
-        base._retenir = (operation) => {
-            if (operation !== "getAll") return null;
-            base._retenir = null;
-            return lecture.promesse;
+        const retireAilleurs = async (regler) => {
+            const { c, pc, base } = await poste();
+            const lecture = retenue();
+            base._retenir = (operation) => {
+                if (operation !== "getAll") return null;
+                base._retenir = null;
+                return lecture.promesse;
+            };
+            const perimee = c.ecoulerFile();
+            const exporte = exporter(c, "Jour");
+            await jusqua(() => fileDe(base).length === 1);
+            base._magasins["file-depots"].clear();
+            regler(pc);
+            lecture.lacher();
+            await perimee;
+            await exporte;
+            return c;
         };
-        const perimee = c.ecoulerFile();
-        const exporte = exporter(c, "Jour");
-        await jusqua(() => fileDe(base).length === 1);
-        base._magasins["file-depots"].clear();
-        pc.eteindre();
-        lecture.lacher();
-        await perimee;
-        await exporte;
-        attendu(c, E4(MUET), "erreur");
+        attendu(await retireAilleurs((pc) => pc.eteindre()), E4(MUET), "erreur");
+        attendu(await retireAilleurs(() => {}), E1(nomDe("Jour")), "succes");
+        // Refusé : dit une fois, sans redite à la suite.
+        attendu(await retireAilleurs((pc) => { pc.depot = refuse; }), E3(MOTIF), "erreur");
     });
 }

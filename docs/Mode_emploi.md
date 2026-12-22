@@ -80,23 +80,49 @@ produisent :
 1. Le PDF part vers le PC et arrive dans `C:\Bilan_entrants`
 2. Une copie est téléchargée sur la tablette
 
-Un bandeau de couleur confirme le résultat :
+Un bandeau de couleur dit ensuite où est le bilan :
 
-- **Vert** — le bilan est arrivé sur le PC. Tout va bien.
-- **Orange** — le serveur du cabinet ne répondait pas. Le bilan est conservé
-  sur la tablette et **partira tout seul** dès que le serveur répondra. Il n'y
-  a rien à refaire, et surtout pas à regénérer le PDF.
-- **Rouge** — la création du PDF a échoué, ou le PC a refusé le fichier. La
-  saisie n'est pas perdue : réessayer.
+- **Vert** — le bilan est arrivé sur le PC. Rien à faire.
+- **Orange, « Pas encore sur le PC »** — le bilan est gardé dans la tablette et
+  **partira tout seul** : laisser la page ouverte. Le message dit pourquoi (le PC
+  ne répond pas, la connexion a été coupée, le mot de passe est demandé, le PC
+  n'arrive pas à enregistrer…) et, s'il y a quelque chose à faire, quoi. Ne pas
+  regénérer le PDF. Quand le bilan part, le message devient vert : « Le bilan en
+  attente est maintenant sur le PC ».
+- **Orange, « La copie sur la tablette a échoué »** — le bilan est bien sur le
+  PC ; seule la copie de la tablette manque.
+- **Rouge** — lire le message, il dit quoi faire :
+  - « le PC l'a refusé » ou « Le PC a refusé un bilan » : ce bilan n'est pas sur
+    le PC et ne partira pas tout seul. Transférer à la main le PDF gardé sur la
+    tablette. Le noter avant de fermer la page : le message nomme le bilan.
+  - « Il n'est pas sur le PC et ne partira pas tout seul » : ne pas fermer la
+    page, vérifier que le PDF s'ouvre sur la tablette, puis le transférer à la
+    main.
+  - « Il est gardé dans la tablette : fermez complètement le navigateur » : la
+    tablette n'arrive plus à relire ses bilans en attente. Fermer Chrome
+    entièrement, puis rouvrir le formulaire.
+  - « La copie sur la tablette a échoué, et le bilan n'est pas encore sur le
+    PC » : laisser la page ouverte.
+  - « Le bilan n'est enregistré nulle part » : ne pas fermer la page, la saisie
+    est toujours à l'écran ; prévenir le support.
+  - « La création du PDF a échoué » : la saisie n'est pas perdue, réessayer.
 
 Tant qu'un bilan attend, un bandeau reste affiché en haut de la page et
 indique combien il en reste. Le bouton **Réessayer maintenant** force une
-tentative sans attendre.
+tentative sans attendre, et la réponse dit où on en est. Si ce bandeau annonce
+une « liste illisible », fermer entièrement Chrome puis rouvrir le formulaire ;
+si cela revient, prévenir le support.
+
+**Ne jamais effacer les données du navigateur** : les bilans en attente y sont.
 
 > **Ce qui garde les bilans en attente, c'est la page ouverte.** Les bilans
 > sont conservés dans la tablette et survivent à une fermeture de Chrome,
 > mais l'envoi ne reprend qu'au rechargement du formulaire. En fin de journée,
 > laisser la page ouverte jusqu'à disparition du bandeau.
+>
+> Rechargée pendant que le PC est éteint, la page ne s'affiche pas : le
+> navigateur montre une erreur, sans bandeau. Les bilans en attente ne sont pas
+> perdus ; ils repartent au prochain chargement réussi, PC allumé.
 
 > **Un cadre « abonnement » en haut de la page** (cabinets abonnés seulement). Il
 > n'apparaît que si l'abonnement du cabinet touche à sa fin ou si la licence est à

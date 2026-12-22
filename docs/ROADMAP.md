@@ -2030,11 +2030,22 @@ gratuits.
 
 ### C6-T11 — La file d'attente ne perd ni ne double un bilan, et l'écran dit vrai
 
-> **Ouverte le 22 décembre 2026**, par C7-T3a. Défauts du produit **constatés, non
-> corrigés**. Tâche candidate, à cadrer : `formulaire/script.js`, et `serveur/serveur.py`
-> pour P10. Chaque défaut sauf P7 et P9 est décrit par un cas `CONSTAT` de
-> `tests/test_file_navigateur.js`, à inverser avec la correction. Mesures : Chrome de
-> bureau, panne provoquée ou injectée ; aucune n'a été observée au cabinet.
+> **Ouverte le 22 décembre 2026**, par C7-T3a. Cadrée le même jour : contrat
+> `docs/contrats/C6-T11.md`, deux livraisons.
+>
+> **e1 (navigateur) livrée sur branche le 22 décembre 2026** (`c6-t11-e1-navigateur`,
+> à fusionner après le jour J), à auditer : P7, P5, P11, P14, P3, P4, P8 et P9 corrigés
+> dans `formulaire/script.js`, seul fichier du produit modifié. Mises en échec
+> `docs/audits/C6-T11-mises-en-echec.md`, preuve au pixel
+> `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
+>
+> **e2 (serveur) reste à faire** : P10, P13, P1, P2, P12, et la mesure Windows qui
+> l'ouvre. **P6 écarté** (contrat, D8).
+>
+> Défauts **constatés** à l'ouverture. P1, P2, P6 et P10 sont décrits par un cas
+> `CONSTAT` de `tests/test_file_navigateur.js` ; ceux de P3, P4, P5 et P8 sont
+> inversés. Mesures : Chrome de bureau, panne provoquée ou injectée ; aucune n'a été
+> observée au cabinet.
 
 | N° | Défaut |
 |---|---|
@@ -2048,6 +2059,10 @@ gratuits.
 | P6 | Page rechargée PC éteint : page d'erreur de Chrome, aucun compteur visible ; les bilans restent en file |
 | P8 | Ligne coupée pendant l'envoi alors que `/sante` répond : « le PC refuse le dépôt (serveur injoignable) », deux affirmations contraires |
 | P9 | Un message d'erreur persistant affiché moins de 6 s après un succès est masqué par la minuterie de ce succès (`annoncer` ne l'annule que pour un message non persistant) ; mesuré en isolant la fonction, hors suite |
+| P11 | Un refus définitif pendant une reprise retire le bilan de la file sans un mot ; « Réessayer » annonce « Tout est déposé sur le PC. » (lecture) |
+| P12 | Deux dépôts simultanés de bilans différents au même nom : l'un écrase l'autre, les deux sont annoncés déposés (mesuré sur les deux fonctions, pas à travers HTTP) |
+| P13 | Tablette endormie en plein envoi : le serveur répond 400 « Transfert interrompu », que la page tient pour un refus définitif (lecture) |
+| P14 | Le message de l'export porte sur la tournée et non sur ce bilan ; une copie tablette en échec fait dire « Rien n'a été enregistré » (lecture) |
 
 - **Piste pour P10 (serveur) :** lire et jeter le corps, borné au plafond de 30 Mo,
   avant de fermer sur un refus (401, et par le même chemin 413 et 400 d'en-tête, **non
@@ -2057,6 +2072,14 @@ gratuits.
 - **Ordre proposé :** P10 d'abord s'il est confirmé au cabinet ; puis P7 et P5 (l'écran
   affirme un dépôt qui n'a pas eu lieu), P1 et P2 (doublon chez un patient), enfin les
   libellés.
+
+**Hors périmètre de C6-T11, à cadrer :**
+
+- la copie dans le dossier choisi sur la tablette remplace un fichier du même nom
+  (deux bilans d'un même patient le même jour) ;
+- un bilan qui échoue toujours (Blob illisible, envoi de plus de 20 s) retient ceux
+  qui le suivent dans la file ;
+- `navigator.storage.persist()` contre l'éviction du stockage de la tablette.
 
 ---
 

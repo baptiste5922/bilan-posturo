@@ -78,22 +78,52 @@ Tap the PDF generation button at the bottom of the form. Two things happen:
 1. The PDF is sent to the PC and lands in `C:\Bilan_entrants`
 2. A copy is downloaded onto the tablet
 
-A coloured banner confirms the outcome:
+A coloured banner then says where the assessment is (the messages themselves
+are in French):
 
-- **Green** — the assessment reached the PC. All good.
-- **Orange** — the practice server was not answering. The assessment is held
-  on the tablet and **will be sent on its own** as soon as the server answers.
-  Nothing to redo, and above all do not regenerate the PDF.
-- **Red** — PDF creation failed, or the PC rejected the file. Nothing is lost:
-  try again.
+- **Green** — the assessment reached the PC. Nothing to do.
+- **Orange, "Pas encore sur le PC"** ("Not on the PC yet") — the assessment is
+  held on the tablet and **will be sent on its own**: leave the page open. The
+  message says why (the PC is not answering, the connection was cut, a password
+  is required, the PC cannot save the file…) and, when there is something to do,
+  what. Do not regenerate the PDF. Once it leaves, the message turns green: "Le
+  bilan en attente est maintenant sur le PC".
+- **Orange, "La copie sur la tablette a échoué"** ("The tablet copy failed") —
+  the assessment is on the PC; only the tablet copy is missing.
+- **Red** — read the message, it says what to do:
+  - "le PC l'a refusé" or "Le PC a refusé un bilan" (the PC rejected it): it is
+    not on the PC and will not be sent on its own. Transfer the PDF kept on the
+    tablet by hand. The message names the assessment: note it before closing the
+    page.
+  - "Il n'est pas sur le PC et ne partira pas tout seul" (not on the PC, will
+    not be sent): do not close the page, check that the PDF opens on the tablet,
+    then transfer it by hand.
+  - "Il est gardé dans la tablette : fermez complètement le navigateur": the
+    tablet can no longer read back its queued assessments. Close Chrome
+    completely, then reopen the form.
+  - "La copie sur la tablette a échoué, et le bilan n'est pas encore sur le PC":
+    leave the page open.
+  - "Le bilan n'est enregistré nulle part" (saved nowhere): do not close the
+    page, what you typed is still on screen; tell support.
+  - "La création du PDF a échoué" (PDF creation failed): nothing typed is lost,
+    try again.
 
 While assessments are waiting, a banner stays at the top of the page with the
-count. **Réessayer maintenant** forces an attempt straight away.
+count. **Réessayer maintenant** forces an attempt straight away, and the answer
+says where things stand. If that banner reports a "liste illisible" (unreadable
+list), close Chrome completely and reopen the form; if it comes back, tell
+support.
+
+**Never clear the browser data**: the queued assessments live there.
 
 > **What keeps the queue moving is an open page.** Queued assessments are held
 > in the tablet and survive Chrome closing, but delivery only resumes when the
 > form is loaded again. At the end of the day, leave the page open until the
 > banner disappears.
+>
+> Reloaded while the PC is off, the page does not show at all: the browser
+> displays an error, with no banner. Queued assessments are not lost; they are
+> sent at the next successful load, with the PC on.
 
 > **A "subscription" frame at the top of the page** (subscribed practices only). It
 > only appears when the practice's subscription is ending or the licence needs

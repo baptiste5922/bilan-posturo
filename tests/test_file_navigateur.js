@@ -18,7 +18,7 @@
  * désigne par BILAN_CHROME, sinon il est cherché à ses emplacements usuels.
  *
  *     node tests/test_file_navigateur.js
- *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7)
+ *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9)
  */
 
 const assert = require("assert");
@@ -71,7 +71,27 @@ const MUTATIONS = {
     M7: { attendu: "N1", quoi: "le serveur perd le dernier octet du PDF",
           fichier: "serveur/serveur.py",
           avant: "with open(descripteur, \"wb\") as f:\n            f.write(contenu)\n",
-          apres: "with open(descripteur, \"wb\") as f:\n            f.write(contenu[:-1])\n" }
+          apres: "with open(descripteur, \"wb\") as f:\n            f.write(contenu[:-1])\n" },
+    // C6-T11 : les mêmes numéros que dans tests/test_file_depots.js.
+    J1: { attendu: "N10", quoi: "la file conclut au succès de la requête",
+          fichier: "formulaire/script.js",
+          avant: "transaction.oncomplete = function () { resoudre(requete.result); };",
+          apres: "requete.onsuccess = function () { resoudre(requete.result); };" },
+    J2: { attendu: "P5", quoi: "une file illisible passe pour vide",
+          fichier: "formulaire/script.js",
+          avant: "return magasin.getAll();\n    }) || [];",
+          apres: "return magasin.getAll();\n    }).catch(function () { return []; }) || [];" },
+    J4: { attendu: "N6", quoi: "la file n'est lue qu'une fois par tournée",
+          fichier: "formulaire/script.js",
+          avant: "const entree = entrees.find(function (e) { return !tentes.has(e.id); });",
+          apres: "tentes.premiere = tentes.premiere || entrees;\n"
+               + "        const entree = tentes.premiere.find(function (e) { return !tentes.has(e.id); });" },
+    J8: { attendu: "N3", quoi: "le message orange survit au départ du bilan",
+          fichier: "formulaire/script.js",
+          avant: "else actualiserAttente(tournee, entrees);", apres: "" },
+    J9: { attendu: "N5", quoi: "/sante n'est pas interrogée",
+          fichier: "formulaire/script.js",
+          avant: "const repond = await serveurRepond();", apres: "const repond = false;" }
 };
 
 /** Remplace un motif présent exactement une fois : sinon la mutation ne dirait rien. */

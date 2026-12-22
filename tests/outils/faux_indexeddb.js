@@ -49,16 +49,17 @@ function faireIndexedDB() {
         const courante = { error: null };
         fabrique._transactions.push({ mode: mode, options: options });
 
-        // `ecrire` applique et rend de quoi défaire : une écriture abandonnée ne
-        // laisse rien. `lire` est joué au premier tour de boucle, après les
-        // écritures demandées avant elle.
+        // `ecrire` applique tout de suite et rend de quoi défaire : une écriture
+        // abandonnée ne laisse rien. `lire` est joué tout de suite aussi : une
+        // lecture voit les écritures demandées avant elle, jamais les suivantes,
+        // comme deux transactions qui se suivent sur le même magasin.
         const demander = (operation, lire, ecrire) => {
             const requete = { result: undefined, error: null };
             const panne = fabrique._pannes[operation];
             const retenue = fabrique._retenir && fabrique._retenir(operation);
             const defaire = panne !== "requete" && ecrire ? ecrire() : null;
+            const resultat = lire ? lire() : undefined;
             setTimeout(() => {
-                const resultat = lire ? lire() : undefined;
                 const repondre = () => {
                     if (panne === "requete") {
                         requete.error = courante.error = echec(operation);
