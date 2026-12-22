@@ -48,44 +48,7 @@ const CABINET_BON = {
     courriel: "", telephone: "", convention_nommage: ""
 };
 
-function faireIndexedDB() {
-    const magasins = {};
-    const sequences = {};
-    let versionBase = 0;
-    const ok = (resultat) => {
-        const r = { result: resultat };
-        setTimeout(() => r.onsuccess && r.onsuccess(), 0);
-        return r;
-    };
-    const objectStore = (nom) => ({
-        add(valeur) {
-            sequences[nom] = (sequences[nom] || 0) + 1;
-            const id = sequences[nom];
-            magasins[nom].set(id, Object.assign({ id }, valeur));
-            return ok(id);
-        },
-        put(valeur, cle) { magasins[nom].set(cle, valeur); return ok(undefined); },
-        get(cle) { return ok(magasins[nom].get(cle)); },
-        getAll() { return ok([...magasins[nom].values()]); },
-        delete(cle) { magasins[nom].delete(cle); return ok(undefined); }
-    });
-    return {
-        open(nom, version) {
-            const requete = {
-                result: {
-                    objectStoreNames: { contains: (n) => n in magasins },
-                    createObjectStore(n) { magasins[n] = new Map(); return objectStore(n); },
-                    transaction: () => ({ objectStore })
-                }
-            };
-            setTimeout(() => {
-                if (version > versionBase) { versionBase = version; requete.onupgradeneeded(); }
-                requete.onsuccess();
-            }, 0);
-            return requete;
-        }
-    };
-}
+const { faireIndexedDB } = require("./outils/faux_indexeddb.js");
 
 /** Une boîte : `gauche` et `largeur` suffisent, le reste en découle. */
 function boite(gauche, largeur, haut, hauteur) {
