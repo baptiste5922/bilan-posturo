@@ -12,29 +12,39 @@ Aucun `assert` nu : la suite se joue aussi sous `python -O`.
 
 import ast
 import collections
+import datetime
 import hashlib
+import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import unittest
 import unittest.mock
+import urllib.request
 import zipfile
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 DOSSIER_RECETTE = RACINE / "tests" / "recette"
 sys.path.insert(0, str(DOSSIER_RECETTE))
+sys.path.insert(0, str(RACINE / "serveur"))
 
 import derouler  # noqa: E402
 import fabriquer  # noqa: E402
+import maj  # noqa: E402
+import paquet_signe  # noqa: E402
 
 CI = RACINE / ".github" / "workflows" / "tests.yml"
 OUTILS_DE_PAQUET = all(shutil.which(n) for n in ("sh", "zip", "unzip", "python3", "git"))
+CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
+# Une clé privée réelle : l'en-tête PEM suivi de sa première ligne, et non une simple mention.
+CLE_PRIVEE = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\s*[A-Za-z0-9+/]{40}")
 
 
 def octets_d_un_zip(entrees):
@@ -223,6 +233,10 @@ class Inventaire(unittest.TestCase):
         os.mkdir(self.variante)
         self.poser(self.NOM, octets_d_un_zip({"P/serveur/serveur.py": b"x"}))
         self.poser(fabriquer.NOM_RECETTE, json.dumps({"poste_nu": self.NOM}).encode("ascii"))
+        for nom in fabriquer.PUBLICATIONS:
+            self.poser(nom + ".zip", octets_d_un_zip({"P/serveur/serveur.py": b"x"}))
+            self.poser(nom + ".zip.manifeste.json", b"{}")
+            self.poser(nom + ".zip.manifeste.sig", b"x")
 
     def poser(self, nom, contenu):
         with open(os.path.join(self.variante, nom), "wb") as f:
@@ -256,6 +270,17 @@ class Inventaire(unittest.TestCase):
         self.assertTrue(fabriquer.defauts_d_inventaire(self.variante))
         os.remove(os.path.join(self.variante, self.NOM))
         self.assertTrue(fabriquer.defauts_d_inventaire(self.variante))
+
+    def test_un_paquet_signe_manquant_est_refuse(self):
+        for nom in fabriquer.PUBLICATIONS:
+            for suffixe in fabriquer.SUFFIXES_D_UN_PAQUET_SIGNE:
+                with self.subTest(nom + suffixe):
+                    chemin = os.path.join(self.variante, nom + ".zip" + suffixe)
+                    with open(chemin, "rb") as f:
+                        contenu = f.read()
+                    os.remove(chemin)
+                    self.assertTrue(fabriquer.defauts_d_inventaire(self.variante))
+                    self.poser(nom + ".zip" + suffixe, contenu)
 
     def test_l_artefact_ne_porte_que_des_variantes(self):
         with open(os.path.join(self.racine, "cle.pem"), "wb") as f:
@@ -433,8 +458,61 @@ def poser_de_fausses_fournitures(copie, cache):
         json.dump(epingles, f)
 
 
-@unittest.skipUnless(OUTILS_DE_PAQUET and os.name != "nt",
-                     "sh, zip, unzip, python3 et git requis pour fabriquer les paquets")
+@unittest.skipUnless(CRYPTOGRAPHY, "cryptography requise : certificats de l'hébergement")
+class Hebergement(unittest.TestCase):
+    """L'hébergement d'essai, vu par le client de mise à jour du produit."""
+
+    def setUp(self):
+        self.dossier = os.path.realpath(tempfile.mkdtemp(prefix="bilan-recette-hebergement-"))
+        self.addCleanup(shutil.rmtree, self.dossier, True)
+        derouler.fabriquer_les_certificats_de_l_hebergement(self.dossier)
+        self.hebergement = derouler.ouvrir_l_hebergement(self.dossier)
+        self.addCleanup(self.hebergement.arreter)
+
+    def test_le_trio_se_telecharge_sous_verification_complete(self):
+        from cryptography import x509
+        with open(os.path.join(self.dossier, "autorite.crt"), "rb") as f:
+            autorite = x509.load_pem_x509_certificate(f.read())
+        # Jamais le nom de l'autorité d'un cabinet : le désinstallateur la confondrait.
+        self.assertNotIn("Bilan Posturologique", autorite.subject.rfc4514_string())
+        archive = os.path.join(self.dossier, "paquet.zip")
+        for suffixe, octets in (("", b"archive"), (".manifeste.json", b"manifeste"),
+                                (".manifeste.sig", b"signature")):
+            with open(archive + suffixe, "wb") as f:
+                f.write(octets)
+        self.hebergement.publier(archive, chemin=derouler.CHEMIN_PUBLIE)
+        contexte = ssl.create_default_context(
+            cafile=os.path.join(self.dossier, "autorite.crt"))
+        # Le contrôle strict de Python 3.13, joué aussi sous les versions d'avant.
+        contexte.verify_flags |= getattr(ssl, "VERIFY_X509_STRICT", 0)
+        for chemin, attendu in zip(derouler.CHEMINS_DU_TRIO,
+                                   (b"manifeste", b"signature", b"archive")):
+            adresse = self.hebergement.adresse(chemin)
+            with urllib.request.urlopen(adresse, context=contexte, timeout=20) as reponse:
+                self.assertEqual(reponse.read(), attendu)
+        self.assertEqual([r["chemin"] for r in self.hebergement.requetes],
+                         derouler.CHEMINS_DU_TRIO)
+
+
+class Plages(unittest.TestCase):
+    """Les plages écrites dans config.json, jugées par les fonctions du produit."""
+
+    def test_la_plage_qui_couvre_couvre_et_l_autre_exclut(self):
+        for heure in range(24):
+            for minute in (0, 1, 59):
+                maintenant = datetime.datetime(2026, 12, 30, heure, minute, 30)
+                with self.subTest(maintenant=maintenant.strftime("%H:%M")):
+                    couvre = derouler.plage_qui_couvre(maintenant)
+                    exclut = derouler.plage_qui_exclut(maintenant)
+                    # La marge d'un passage : dix minutes plus tard, rien n'a changé.
+                    for retard in (0, 10, 40):
+                        plus_tard = maintenant + datetime.timedelta(minutes=retard)
+                        self.assertTrue(maj.dans_la_plage(couvre, plus_tard))
+                        self.assertFalse(maj.dans_la_plage(exclut, plus_tard))
+
+
+@unittest.skipUnless(OUTILS_DE_PAQUET and CRYPTOGRAPHY and os.name != "nt",
+                     "sh, zip, unzip, python3, git et cryptography requis pour les paquets")
 class Fabrication(unittest.TestCase):
 
     def setUp(self):
@@ -471,6 +549,64 @@ class Fabrication(unittest.TestCase):
         self.assertEqual([n for n in fichiers if "recette" in n or n.startswith("tests/")], [])
         self.assertEqual(fabriquer.defauts_de_l_artefact(
             os.path.join(self.dossier, "sortie")), [])
+
+    def paquet_signe_juge(self, sortie, nom, cles, installee):
+        """Le verdict du produit sur un paquet de l'artefact : (manifeste, fichiers)."""
+        archive = os.path.join(sortie, nom + ".zip")
+        with open(archive + paquet_signe.SUFFIXE_MANIFESTE, "rb") as f:
+            octets = f.read()
+        with open(archive + paquet_signe.SUFFIXE_SIGNATURE, "rb") as f:
+            signature = f.read()
+        manifeste = paquet_signe.verifier_entete(octets, signature, cles, installee,
+                                                 fabriquer.CLIENT)
+        with zipfile.ZipFile(archive) as zf:
+            return manifeste, {n.split("/", 1)[1]: zf.read(n) for n in zf.namelist()
+                               if not n.endswith("/")}
+
+    def test_les_mises_a_jour_sont_jugees_par_les_cles_du_poste_nu(self):
+        sortie = self.fabriquer(None)
+        recette, installes = self.contenu(sortie)
+        cles = paquet_signe.charger_cles_de_confiance(installes["serveur/cles_publication.json"])
+        version, versions = recette["version"], recette["versions"]
+        self.assertEqual(list(versions), ["bonne", "etrangere", "defectueuse"])
+        self.assertEqual(list(versions.values()),
+                         [fabriquer.version_suivante(version, n) for n in (1, 2, 3)])
+
+        manifeste, bonne = self.paquet_signe_juge(sortie, "bonne", cles, version)
+        self.assertEqual((manifeste["version"], manifeste["version_minimale"]),
+                         (versions["bonne"], version))
+        self.assertNotEqual(bonne["docs/Mode_emploi.md"], installes["docs/Mode_emploi.md"])
+        self.assertEqual(bonne["serveur/serveur.py"], installes["serveur/serveur.py"])
+        self.assertNotIn(fabriquer.FICHIER_TEMOIN, bonne)
+
+        with self.assertRaises(paquet_signe.PaquetRefuse) as refus:
+            self.paquet_signe_juge(sortie, "etrangere", cles, versions["bonne"])
+        self.assertEqual(refus.exception.code, "SIGNATURE_INVALIDE")
+
+        manifeste, fautive = self.paquet_signe_juge(sortie, "defectueuse", cles,
+                                                    versions["bonne"])
+        self.assertEqual(manifeste["version"], versions["defectueuse"])
+        self.assertEqual(fautive["serveur/serveur.py"], fabriquer.SERVEUR_DEFECTUEUX)
+        self.assertIn(fabriquer.FICHIER_TEMOIN, fautive)
+
+        # Aucune clé privée ne part avec l'artefact, archives ouvertes comprises.
+        for contenu in (installes, bonne, fautive):
+            self.assertEqual([n for n, o in contenu.items() if CLE_PRIVEE.search(o)], [])
+        for chemin, _, noms in os.walk(sortie):
+            for nom in noms:
+                with open(os.path.join(chemin, nom), "rb") as f:
+                    self.assertIsNone(CLE_PRIVEE.search(f.read()), nom)
+
+    def test_les_cles_jetables_ne_survivent_pas_a_un_echec(self):
+        def echouer(copie):
+            raise RuntimeError("interrompu")
+
+        travail = os.path.join(self.dossier, "travail")
+        os.mkdir(travail)
+        with unittest.mock.patch.object(tempfile, "tempdir", travail):
+            self.assertRaisesRegex(RuntimeError, "interrompu", fabriquer.fabriquer,
+                                   os.path.join(self.dossier, "sortie"), None, echouer)
+        self.assertEqual(os.listdir(travail), [])
 
     def test_chaque_mutation_est_dans_son_paquet_et_sous_son_nom(self):
         for nom, mutation in fabriquer.MUTATIONS.items():

@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Recette du parc (C7-T4) : un Windows neuf reçoit les archives d'un client, et l'on juge
-les coutures (archive, installateur, tâche SYSTEM, magasin de certificats, désinstallateur).
+les coutures (archive, installateur, tâche SYSTEM, magasin de certificats, `maj.py`,
+désinstallateur).
+
+Dans l'ordre : installation et un dépôt ; une mise à jour signée, appliquée par la tâche ;
+une signature étrangère, refusée avant que l'archive ne soit demandée ; une mise à jour
+défectueuse, défaite par la tâche ; un redémarrage de la tâche ; la désinstallation. La
+publication est un hébergement HTTPS local, dont l'autorité d'essai entre dans le magasin
+de la machine le temps des mises à jour.
 
     python tests/recette/derouler.py --paquets <artefact> [--mutation Xn]
 
@@ -32,6 +39,7 @@ import argparse
 import base64
 import collections
 import contextlib
+import datetime
 import hashlib
 import http.client
 import io
@@ -41,18 +49,21 @@ import os
 import platform
 import re
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
+import unittest.mock
 import zipfile
 
 DOSSIER = os.path.dirname(os.path.abspath(__file__))
 DOSSIER_TESTS = os.path.dirname(DOSSIER)
 RACINE_DEPOT = os.path.dirname(DOSSIER_TESTS)
-for chemin in (DOSSIER, DOSSIER_TESTS):
+for chemin in (DOSSIER, DOSSIER_TESTS, os.path.join(DOSSIER_TESTS, "outils")):
     if chemin not in sys.path:
         sys.path.insert(0, chemin)
 
@@ -69,7 +80,17 @@ FICHIERS_DE_DONNEES = ("config.json", "cle.pem", "certificat.pem", "autorite.crt
                        "autorite-cle.pem")
 DELAI_INSTALLATION = 900
 DELAI_DESINSTALLATION = 600
+DELAI_PASSAGE_DE_MISE_A_JOUR = 600
+# calme_minutes vaut 1 au moins : le calme observé, avec sa marge.
+CALME_MINUTES = 1
+ATTENTE_DU_CALME = 65
 CORPS_DE_SANTE = b'{"etat":"ok"}'
+NOM_DE_L_AUTORITE_D_ESSAI = "Autorite d'essai de la recette"
+CHEMIN_PUBLIE = "/essai/stable.zip"
+CHEMINS_DU_CONTROLE = [CHEMIN_PUBLIE + ".manifeste.json", CHEMIN_PUBLIE + ".manifeste.sig"]
+CHEMINS_DU_TRIO = CHEMINS_DU_CONTROLE + [CHEMIN_PUBLIE]
+# LastTaskResult d'une tâche en cours.
+TACHE_EN_COURS = 267009
 
 CONSTATS = collections.OrderedDict((
     ("I1", "l'installateur rend 0"),
@@ -79,6 +100,18 @@ CONSTATS = collections.OrderedDict((
            "du client"),
     ("I5", "chaque fichier de l'archive est sur le disque, à l'octet"),
     ("D1", "un bilan déposé arrive dans bilans, à l'octet"),
+    ("U1", "la tâche applique la mise à jour signée et finit en 0"),
+    ("U2", "l'hébergement a reçu le manifeste, la signature puis l'archive, et rien d'autre"),
+    ("U3", "la version nouvelle est servie, chaque fichier de son archive à l'octet"),
+    ("U4", "les données sont intactes après la mise à jour"),
+    ("U5", "un second bilan se dépose"),
+    ("S1", "une signature étrangère est refusée"),
+    ("S2", "son archive n'est pas demandée, le serveur n'est pas touché"),
+    ("R1", "hors de la plage, la version défectueuse attend"),
+    ("R2", "la tâche la tente, revient en arrière et l'écarte"),
+    ("R3", "le serveur répond dans la version d'avant"),
+    ("R4", "chaque fichier de la version d'avant est à l'octet, le fichier nouveau absent"),
+    ("R5", "les données sont intactes après le retour"),
     ("B1", "la tâche arrêtée, le serveur se tait ; relancée, il répond dans la même version"),
     ("B2", "les données sont intactes après le redémarrage"),
     ("Z1", "le désinstallateur rend 0"),
@@ -310,6 +343,86 @@ def attendre(condition, delai, pas=0.5):
         time.sleep(pas)
 
 
+def plage(maintenant, debut_heures, fin_heures):
+    """La plage `HH:MM-HH:MM` de `maintenant + debut_heures` à `maintenant + fin_heures`."""
+    bornes = [maintenant + datetime.timedelta(hours=h) for h in (debut_heures, fin_heures)]
+    return "-".join(b.strftime("%H:%M") for b in bornes)
+
+
+def plage_qui_couvre(maintenant):
+    return plage(maintenant, -2, 4)
+
+
+def plage_qui_exclut(maintenant):
+    return plage(maintenant, 3, 5)
+
+
+def fabriquer_les_certificats_de_l_hebergement(dossier):
+    """`autorite.crt`, `certificat.pem` et `cle.pem` d'un hébergement sur 127.0.0.1, sous
+    une autorité qui ne porte PAS le nom de celle d'un cabinet. Conformes au contrôle X.509
+    strict de Python 3.13 et suivants : la vérification n'est jamais désactivée."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    maintenant = datetime.datetime.now(datetime.timezone.utc)
+    debut, fin = maintenant - datetime.timedelta(days=1), maintenant + datetime.timedelta(days=2)
+
+    def nom(texte):
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, texte)])
+
+    def usages(**actifs):
+        noms = ("digital_signature", "content_commitment", "key_encipherment",
+                "data_encipherment", "key_agreement", "key_cert_sign", "crl_sign",
+                "encipher_only", "decipher_only")
+        return x509.KeyUsage(**{n: actifs.get(n, False) for n in noms})
+
+    def batir(sujet, emetteur, cle_publique):
+        return (x509.CertificateBuilder().subject_name(sujet).issuer_name(emetteur)
+                .public_key(cle_publique).serial_number(x509.random_serial_number())
+                .not_valid_before(debut).not_valid_after(fin))
+
+    cle_autorite = ec.generate_private_key(ec.SECP256R1())
+    identifiant = x509.SubjectKeyIdentifier.from_public_key(cle_autorite.public_key())
+    autorite = (batir(nom(NOM_DE_L_AUTORITE_D_ESSAI), nom(NOM_DE_L_AUTORITE_D_ESSAI),
+                      cle_autorite.public_key())
+                .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+                .add_extension(usages(key_cert_sign=True, crl_sign=True), critical=True)
+                .add_extension(identifiant, critical=False)
+                .sign(cle_autorite, hashes.SHA256()))
+    cle = ec.generate_private_key(ec.SECP256R1())
+    certificat = (
+        batir(nom("127.0.0.1"), autorite.subject, cle.public_key())
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(usages(digital_signature=True), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+                       critical=False)
+        .add_extension(x509.SubjectAlternativeName(
+            [x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(cle.public_key()),
+                       critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(
+            cle_autorite.public_key()), critical=False)
+        .sign(cle_autorite, hashes.SHA256()))
+    contenus = {
+        "autorite.crt": autorite.public_bytes(serialization.Encoding.PEM),
+        "certificat.pem": certificat.public_bytes(serialization.Encoding.PEM),
+        "cle.pem": cle.private_bytes(serialization.Encoding.PEM,
+                                     serialization.PrivateFormat.PKCS8,
+                                     serialization.NoEncryption())}
+    for fichier, octets in contenus.items():
+        with open(os.path.join(dossier, fichier), "wb") as f:
+            f.write(octets)
+
+
+def ouvrir_l_hebergement(dossier):
+    """Le faux hébergement de C5-T2, avec les certificats propres à la recette."""
+    import faux_hebergement
+    with unittest.mock.patch.object(faux_hebergement.pe, "certificats", lambda: dossier):
+        return faux_hebergement.FauxHebergement()
+
+
 def _cote_a_cote(texte):
     return "'%s'" % texte.replace("'", "''")
 
@@ -330,6 +443,10 @@ class Recette(object):
             raise RuntimeError("la variante fabriquée n'est pas celle qui est demandée")
         self.poste_nu = os.path.join(self.variante, self.recette["poste_nu"])
         self.version = self.recette["version"]
+        self.versions = self.recette["versions"]
+        self.hebergement = None
+        self.dossier_d_hebergement = None
+        self.autorite_d_essai = None
         self.volume = os.environ["SystemDrive"] + "\\"
         self.dossier = os.path.join(self.volume, racine_de_l_archive(self.poste_nu))
         self.programmes = os.path.join(
@@ -343,6 +460,7 @@ class Recette(object):
         self.derniere_activite = None
         self.sortie_installateur = ""
         self.sortie_desinstallateur = ""
+        self.sortie_verification = ""
 
     # --- Windows --------------------------------------------------------------
 
@@ -596,6 +714,213 @@ class Recette(object):
             "200, un seul fichier dans bilans, à l'octet",
             "%s, %d fichier(s), identique : %s" % (statut, nombre, identiques))
 
+    # --- Les mises à jour ------------------------------------------------------
+
+    def chemin_publie(self, nom):
+        return os.path.join(self.variante, nom + ".zip")
+
+    def publier(self, nom):
+        """Met un paquet en ligne et oublie les requêtes d'avant."""
+        self.hebergement.publier(self.chemin_publie(nom), chemin=CHEMIN_PUBLIE)
+        with self.hebergement.verrou:
+            del self.hebergement.requetes[:]
+
+    def demandes(self):
+        with self.hebergement.verrou:
+            return [r["chemin"] for r in self.hebergement.requetes]
+
+    def ouvrir_la_publication(self):
+        self.dossier_d_hebergement = tempfile.mkdtemp(prefix="bilan-hebergement-")
+        fabriquer_les_certificats_de_l_hebergement(self.dossier_d_hebergement)
+        self.hebergement = ouvrir_l_hebergement(self.dossier_d_hebergement)
+        autorite = os.path.join(self.dossier_d_hebergement, "autorite.crt")
+        with open(autorite, encoding="ascii") as f:
+            empreinte = hashlib.sha1(ssl.PEM_cert_to_DER_cert(f.read())).hexdigest().upper()
+        # Retenue AVANT l'import : une autorité à moitié posée est retirée quand même.
+        self.autorite_d_essai = empreinte
+        self.commande("Import-Certificate -FilePath %s -CertStoreLocation "
+                      "Cert:\\LocalMachine\\Root | Out-Null" % _cote_a_cote(autorite),
+                      "autorite-d-essai")
+        if not self.dans_le_magasin(empreinte):
+            raise RuntimeError("l'autorité d'essai n'est pas entrée dans le magasin")
+
+    def fermer_la_publication(self):
+        """Rejouable : l'autorité d'essai sort du magasin, l'hébergement s'arrête."""
+        if self.autorite_d_essai is not None:
+            self.commande(
+                "$c = 'Cert:\\LocalMachine\\Root\\%s'; "
+                "if (Test-Path -LiteralPath $c) { Remove-Item -LiteralPath $c -Force }"
+                % self.autorite_d_essai, "retrait-de-l-autorite-d-essai")
+            if self.dans_le_magasin(self.autorite_d_essai):
+                raise RuntimeError("l'autorité d'essai reste dans le magasin")
+            self.autorite_d_essai = None
+        if self.hebergement is not None:
+            self.hebergement.arreter()
+            self.hebergement = None
+        if self.dossier_d_hebergement is not None:
+            shutil.rmtree(self.dossier_d_hebergement, ignore_errors=True)
+            self.dossier_d_hebergement = None
+
+    def configurer_la_mise_a_jour(self, heures):
+        """Écrit le bloc `mise_a_jour`, sur place : un fichier remplacé perdrait les droits
+        posés par l'installateur."""
+        chemin = os.path.join(self.dossier, "config.json")
+        with open(chemin, "rb") as f:
+            config = json.loads(f.read().decode("utf-8"))
+        config["mise_a_jour"] = {
+            "client": fabriquer.CLIENT, "adresse": self.hebergement.adresse(CHEMIN_PUBLIE),
+            "plage": heures, "calme_minutes": CALME_MINUTES, "au_demarrage": False}
+        with open(chemin, "wb") as f:
+            f.write(json.dumps(config, indent=2, ensure_ascii=False).encode("utf-8"))
+
+    def etat_de_la_mise_a_jour(self):
+        chemin = os.path.join(self.dossier, "mise-a-jour", "etat.json")
+        try:
+            with open(chemin, "rb") as f:
+                return json.loads(f.read().decode("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def attendre_le_calme(self):
+        """Le serveur refuse l'arrêt tant qu'une requête est trop récente."""
+        if self.derniere_activite is not None:
+            reste = self.derniere_activite + ATTENTE_DU_CALME - time.monotonic()
+            if reste > 0:
+                time.sleep(reste)
+
+    def passage_de_la_tache(self):
+        """Lance la tâche de mise à jour et attend sa fin ; rend son code, ou None si elle
+        ne finit pas. Pendant le passage, seule la tâche est observée : une requête
+        compterait comme une activité."""
+        self.attendre_le_repos_de_la_mise_a_jour()
+        self.attendre_le_calme()
+        depart_avant = self.etat_de_la_tache(TACHE_MAJ)[2]
+        self.schtasks("/Run", "/TN", TACHE_MAJ)
+        resultat = []
+
+        def fini():
+            etat, code, depart = self.etat_de_la_tache(TACHE_MAJ)
+            if depart > depart_avant and etat != "Running" and code != TACHE_EN_COURS:
+                resultat.append(code)
+                return True
+            return False
+
+        attendre(fini, DELAI_PASSAGE_DE_MISE_A_JOUR, 3)
+        return resultat[0] if resultat else None
+
+    def verifier_a_la_main(self):
+        """`maj.py verifier --forcer` par le Python embarqué, depuis le dossier installé :
+        le téléchargement seul, hors de la plage."""
+        resultat = subprocess.run(
+            [self.python_embarque, "-B", os.path.join("serveur", "maj.py"), "verifier",
+             "--forcer"], cwd=self.dossier, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+        self.sortie_verification = resultat.stdout.decode("utf-8", "replace")
+        return resultat.returncode
+
+    def mettre_a_jour(self):
+        attendue = self.versions["bonne"]
+        # Un passage parti avec l'installation peut encore être en cours.
+        self.attendre_le_repos_de_la_mise_a_jour()
+        self.ouvrir_la_publication()
+        self.publier("bonne")
+        self.configurer_la_mise_a_jour(plage_qui_couvre(datetime.datetime.now()))
+        reference = empreintes_de_reference(self.dossier)
+        code = self.passage_de_la_tache()
+        etat = self.etat_de_la_mise_a_jour()
+        self.parcours.constater(
+            "U1", code == 0 and etat.get("etape") == "repos"
+            and etat.get("resultat") == "appliquee" and etat.get("version") == attendue,
+            "code 0, repos, appliquee, version %s" % attendue,
+            "code %s, %s, %s, version %s, motif %s"
+            % (code, etat.get("etape"), etat.get("resultat"), etat.get("version"),
+               etat.get("code")))
+        self.parcours.constater("U2", self.demandes() == CHEMINS_DU_TRIO,
+                                CHEMINS_DU_TRIO, self.demandes())
+
+        attendre(lambda: self.sante()[0] == 200, 60)
+        _, servi = self.etat()
+        servi = servi or {}
+        ecarts, compares = ecarts_a_l_archive(self.chemin_publie("bonne"), self.dossier)
+        self.parcours.constater(
+            "U3", servi.get("version") == attendue and servi.get("maj_resultat") == "appliquee"
+            and compares > 0 and not ecarts,
+            "version %s, appliquee, %d fichiers à l'octet" % (attendue, compares),
+            "version %s, %s, écarts %s"
+            % (servi.get("version"), servi.get("maj_resultat"), ecarts[:10]))
+        changes = differences(reference, empreintes(self.dossier))
+        self.parcours.constater("U4", not changes, "données intactes",
+                                "changés : %s" % changes)
+        statut, nombre, identiques = self.deposer_un_temoin(2)
+        self.parcours.constater(
+            "U5", statut == 200 and nombre == 1 and identiques,
+            "200, un bilan de plus, à l'octet",
+            "%s, %d fichier(s), identique : %s" % (statut, nombre, identiques))
+
+    def version_et_demarrage(self):
+        _, etat = self.etat()
+        etat = etat or {}
+        return etat.get("version"), etat.get("demarre_le")
+
+    def refuser_la_signature_etrangere(self):
+        self.configurer_la_mise_a_jour(plage_qui_exclut(datetime.datetime.now()))
+        self.publier("etrangere")
+        avant = self.version_et_demarrage()
+        code = self.verifier_a_la_main()
+        motif = self.etat_de_la_mise_a_jour().get("code")
+        self.parcours.constater(
+            "S1", code == 1 and motif == "SIGNATURE_INVALIDE",
+            "code 1, SIGNATURE_INVALIDE", "code %s, %s" % (code, motif))
+        apres = self.version_et_demarrage()
+        demandes = self.demandes()
+        self.parcours.constater(
+            "S2", demandes == CHEMINS_DU_CONTROLE and None not in avant and apres == avant,
+            "%s demandés, version et démarrage inchangés (%s)" % (CHEMINS_DU_CONTROLE, avant),
+            "%s demandés, %s" % (demandes, apres))
+
+    def defaire_la_mise_a_jour_defectueuse(self):
+        precedente = self.versions["bonne"]
+        fautive = self.versions["defectueuse"]
+        self.publier("defectueuse")
+        code = self.verifier_a_la_main()
+        etat = self.etat_de_la_mise_a_jour()
+        servie = self.version_servie()
+        self.parcours.constater(
+            "R1", code == 0 and etat.get("code") == "HORS_PLAGE"
+            and etat.get("attente") == fautive and servie == precedente,
+            "code 0, HORS_PLAGE, %s en attente, %s servie" % (fautive, precedente),
+            "code %s, %s, %s en attente, %s servie"
+            % (code, etat.get("code"), etat.get("attente"), servie))
+
+        self.configurer_la_mise_a_jour(plage_qui_couvre(datetime.datetime.now()))
+        reference = empreintes_de_reference(self.dossier)
+        code = self.passage_de_la_tache()
+        etat = self.etat_de_la_mise_a_jour()
+        self.parcours.constater(
+            "R2", code == 1 and etat.get("etape") == "repos"
+            and etat.get("resultat") == "revenue" and etat.get("code") == "SANTE_MUETTE"
+            and fautive in etat.get("ecartees", []),
+            "code 1, repos, revenue, SANTE_MUETTE, %s écartée" % fautive,
+            "code %s, %s, %s, %s, écartées %s"
+            % (code, etat.get("etape"), etat.get("resultat"), etat.get("code"),
+               etat.get("ecartees")))
+        attendre(lambda: self.sante()[0] == 200, 60)
+        statut, _ = self.sante()
+        servie = self.version_servie() if statut == 200 else None
+        self.parcours.constater(
+            "R3", statut == 200 and servie == precedente,
+            "200 et version %s" % precedente, "%s et version %s" % (statut, servie))
+        ecarts, compares = ecarts_a_l_archive(self.chemin_publie("bonne"), self.dossier)
+        temoin = os.path.exists(os.path.join(self.dossier,
+                                             *fabriquer.FICHIER_TEMOIN.split("/")))
+        self.parcours.constater(
+            "R4", compares > 0 and not ecarts and not temoin,
+            "%d fichiers à l'octet, %s absent" % (compares, fabriquer.FICHIER_TEMOIN),
+            "écarts %s, témoin présent : %s" % (ecarts[:10], temoin))
+        changes = differences(reference, empreintes(self.dossier))
+        self.parcours.constater("R5", not changes, "données intactes",
+                                "changés : %s" % changes)
+
     def redemarrer(self):
         version = self.version_servie()
         reference = empreintes_de_reference(self.dossier)
@@ -647,6 +972,11 @@ class Recette(object):
 
     def parcourir(self):
         for nom, etape in (("installation", self.installer),
+                           ("mise à jour", self.mettre_a_jour),
+                           ("signature étrangère", self.refuser_la_signature_etrangere),
+                           ("mise à jour défectueuse", self.defaire_la_mise_a_jour_defectueuse),
+                           # L'autorité d'essai sort du magasin avant la désinstallation.
+                           ("retrait de la publication", self.fermer_la_publication),
                            ("redémarrage", self.redemarrer),
                            ("désinstallation", self.desinstaller)):
             debut = time.monotonic()
@@ -675,7 +1005,8 @@ class Recette(object):
                                  % resultat.stdout.decode("utf-8", "replace"))
             except (OSError, subprocess.TimeoutExpired) as erreur:
                 self.sortie.dire("maj.py etat : %s" % type(erreur).__name__)
-        for titre, texte in (("installateur", self.sortie_installateur),
+        for titre, texte in (("vérification à la main", self.sortie_verification),
+                             ("installateur", self.sortie_installateur),
                              ("désinstallateur", self.sortie_desinstallateur)):
             if texte:
                 self.sortie.dire("----- %s -----\n%s" % (titre, texte))
@@ -696,6 +1027,11 @@ class Recette(object):
             erreur = imprevue
             self.sortie.dire("ERREUR IMPRÉVUE\n%s" % traceback.format_exc())
             self.diagnostiquer()
+        try:
+            self.fermer_la_publication()
+        except Exception as imprevue:
+            erreur = imprevue
+            self.sortie.dire("ERREUR AU RETRAIT DE LA PUBLICATION\n%s" % traceback.format_exc())
         code = verdict(self.mutation, constat_faux, erreur, self.parcours.complet())
         attendu = None if self.mutation is None else fabriquer.MUTATIONS[self.mutation].constat
         self.sortie.dire(
