@@ -476,6 +476,64 @@ def defauts_de_l_annulation(code):
     return defauts
 
 
+FORME_D_UNE_LIGNE_CONSIGNEE = (
+    "if ($ligneConsignee -match '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \\| volume "
+    "([A-Za-z]:|UNC|\\?) \\| (non chiffre|non verifiable) \\| motif : "
+    "(reconduite : )*(?<motif>\\S.*)$') {")
+QUESTION_DE_RECONDUCTION = ('$motTape = "$(Read-Host \'Taper derogation pour la reconduire, ou '
+                            'Entree pour arreter\')".Trim().ToLowerInvariant()')
+
+
+def defauts_de_la_derogation(code):
+    """C9-T4 e2 : la reconduction n'est proposée qu'une fois, sous la condition d'une ligne
+    consignée, sur un mot tapé, et le motif reconduit est transmis. La première dérogation ne se
+    propose toujours pas (A5 de C3-T3e)."""
+    defauts = []
+    plat = a_plat(code)
+    lignes = plat.split("\n")
+    condition = "if ($motifConsigne)"
+    for rang, ligne in enumerate(lignes):
+        if re.search(r"Read-Host|Write-Host|throw", ligne) and "derogation" in ligne.lower():
+            avant = "\n".join(lignes[:rang + 1])
+            ouverts = [avant[avant.rfind("\n", 0, o) + 1:o].strip()
+                       for o in _blocs_englobants(avant, len(avant))]
+            if condition not in ouverts:
+                defauts.append("la dérogation est proposée à l'écran sans ligne consignée")
+    if plat.count(QUESTION_DE_RECONDUCTION) != 1 or \
+            len([l for l in lignes if "Read-Host" in l and "derogation" in l.lower()]) != 1:
+        defauts.append("la reconduction n'est pas demandée une seule fois, par son mot")
+    else:
+        attendus = [condition, "if (-not $disqueProtege)",
+                    "if ([string]::IsNullOrWhiteSpace($DerogationChiffrement))"]
+        ouverts = blocs_de(plat, QUESTION_DE_RECONDUCTION)
+        if not all(a in ouverts for a in attendus):
+            defauts.append("la reconduction est demandée hors de sa condition")
+    if re.findall(r"\$motifConsigne = (.+)", plat) != ['""', '$Matches["motif"]'] \
+            or plat.count(FORME_D_UNE_LIGNE_CONSIGNEE) != 1 \
+            or FORME_D_UNE_LIGNE_CONSIGNEE[:-2] not in blocs_de(plat, '$motifConsigne = $Matches'):
+        defauts.append("le motif consigné n'est pas pris d'une ligne de la seule forme écrite")
+    if re.findall(r"\$ligneConsignee = (.+)", plat) != [
+            '""', '"$(@(Get-Content -LiteralPath $registre -Encoding UTF8)[-1])"']:
+        defauts.append("ce n'est plus la dernière ligne du registre qui est lue")
+    if ('if ($motTape -cne "derogation") {\nthrow "$refusDuDisque Rien n\'a ete touche."\n}\n'
+            '$motifReconduit = "reconduite : $motifConsigne"') not in plat \
+            or re.findall(r"\$motTape = ", plat) != ["$motTape = "]:
+        defauts.append("une réponse autre que le mot n'arrête plus")
+    if code.count("$Confirme") != 2:
+        defauts.append("-Confirme touche à autre chose que la question de la réinstallation")
+    refus = ('} elseif (-not (Test-Path -LiteralPath (Join-Path $racine "config.json"))) {\n'
+             'throw "$refusDuDisque Rien n\'a ete installe."')
+    if refus not in plat:
+        defauts.append("sans ligne consignée, un PC pas encore configuré n'est plus refusé")
+    transmis = ('if ($motifReconduit) {\n$argumentsDuDemarrage.DerogationChiffrement = '
+                '$motifReconduit\n}')
+    if not 0 <= plat.find(transmis) < plat.find('& (Join-Path $racine "installer-demarrage.ps1")') \
+            or re.findall(r"\$motifReconduit = (.+)", plat) != [
+                '""', '"reconduite : $motifConsigne"']:
+        defauts.append("le motif reconduit n'est pas transmis à l'installateur du démarrage")
+    return defauts
+
+
 def defauts_du_geste(brut):
     """Les défauts d'`installer-poste.ps1` (octets), liste vide si tout va bien. Contrôle de forme
     et d'ordre ; l'exécution est jouée par les classes `…SousWindows`."""
@@ -532,10 +590,8 @@ def defauts_du_geste(brut):
     a_plat = "\n".join(ligne.strip() for ligne in code.split("\n"))
     if condition not in a_plat:
         defauts.append("la clé d'autorité est effacée hors de sa condition")
-    # La dérogation n'est jamais proposée à l'écran, et le disque se juge avant tout effet.
-    for ligne in code.split("\n"):
-        if re.search(r"Read-Host|Write-Host|throw", ligne) and "Derogation" in ligne:
-            defauts.append("la dérogation est proposée à l'écran")
+    # La dérogation ne se propose que reconduite, et le disque se juge avant tout effet.
+    defauts += defauts_de_la_derogation(code)
     if re.search(r"\$DerogationChiffrement\s*=", code[parametres.end():]):
         defauts.append("la dérogation est posée par le script")
     disque, temoin = code.find("Get-BitLockerVolume"), code.find("WriteAllText($temoin")
@@ -613,6 +669,25 @@ class GardeDuGeste(unittest.TestCase):
                 "Write-Host \"Ce PC porte deja",
                 "Write-Host \"Derogation ?\"" + crlf + "        Write-Host \"Ce PC porte deja"),
                 "proposée"),
+            "C9 M7, toute réponse reconduit": (self.muter(
+                'if ($motTape -cne "derogation") {', "if ($false) {"), "autre que le mot"),
+            "C9 M8, proposée sans ligne consignée": (self.muter(
+                "if ($motifConsigne) {", "if ($true) {"), "sans ligne consignée"),
+            "C9 M9, le motif reconduit non transmis": (self.muter(
+                "$argumentsDuDemarrage.DerogationChiffrement = $motifReconduit",
+                "$null = $motifReconduit"), "pas transmis"),
+            "C9 une ligne quelconque vaut consignation": (self.muter(
+                "(non chiffre|non verifiable)", "(.*)"), "seule forme"),
+            "C9 le préfixe doublé": (self.muter(
+                "(reconduite : )*(?<motif>", "(?<motif>"), "seule forme"),
+            "C9 une ligne quelconque du registre": (self.muter(
+                "-Encoding UTF8)[-1])", "-Encoding UTF8)[0])"), "dernière ligne"),
+            "C9 D9, -Confirme reconduit": (self.muter(
+                'if ($motTape -cne "derogation") {',
+                'if ($motTape -cne "derogation" -and -not $Confirme) {'), "-Confirme"),
+            "C9 le refus sans ligne disparaît": (self.muter(
+                "} elseif (-not (Test-Path -LiteralPath (Join-Path $racine \"config.json\"))) {",
+                "} elseif ($false) {"), "n'est plus refusé"),
             "le déblocage après la préparation": (self.muter(
                 "$aDebloquer | Unblock-File -ErrorAction SilentlyContinue" + crlf, ""), "ordre"),
             "un mot de passe en paramètre": (self.muter(
@@ -1704,8 +1779,10 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
             os.rename(self.chemin("autorite.deplace"), self.chemin("autorite.crt"))
 
     def test_une_reinstallation_qui_echoue_ne_pose_pas_de_temoin(self):
+        # La dérogation est donnée : sans elle, la reconduction serait demandée avant l'échec visé.
         code, sortie = self.installer(
-            self.bac, "-Confirme", "-Adresse", "192.0.2.1", "-ReservationFaite", "-SansPause")
+            self.bac, "-Confirme", "-Adresse", "192.0.2.1", "-ReservationFaite",
+            "-DerogationChiffrement", "essai CI", "-SansPause")
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("-Adresse", _normaliser(sortie), sortie)
         self.assertFalse(os.path.exists(self.chemin("installation.en-cours")))
@@ -1716,18 +1793,75 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
         self.assertEqual(code, 0, sante)
 
     def test_le_refus_du_disque_ne_propose_jamais_la_derogation(self):
-        # En réinstallation, c'est `installer-demarrage.ps1` qui juge le disque, et son refus
-        # propose sa dérogation : au double-clic, elle ne s'affiche pas (A5).
+        # Sans dérogation consignée (C9-T4, A13), c'est `installer-demarrage.ps1` qui juge le
+        # disque en réinstallation, et son refus propose sa dérogation : au double-clic, elle ne
+        # s'affiche pas (A5).
+        registre = self.chemin("derogation-chiffrement.txt")
+        os.rename(registre, registre + ".de-cote")
+        self.addCleanup(os.replace, registre + ".de-cote", registre)
         code, sortie = self.installer(
             self.bac, "-Confirme", "-Adresse", self.adresse, "-ReservationFaite", "-SansPause")
         self.assertNotEqual(code, 0, sortie)
         plat = _normaliser(sortie)
         self.assertIn("n'estpasprotegeparBitLocker", plat, sortie)
-        self.assertNotIn("Derogation", plat, sortie)
+        self.assertNotIn("derogation", plat.lower(), sortie)
         lignes, defauts = lire_journal(self.journal(self.bac))
         self.assertEqual(defauts, [])
         self.assertEqual([f.get("script") for e, f in lignes if e == "ECHEC"][-1],
                          "installer-demarrage.ps1")
+
+    def registre(self):
+        with open(self.chemin("derogation-chiffrement.txt"), "rb") as f:
+            return f.read()
+
+    def arguments_sans_derogation(self):
+        return ["-Adresse", self.adresse, "-ReservationFaite", "-SansPause"]
+
+    def test_une_derogation_consignee_ne_se_reconduit_pas_sans_le_mot(self):
+        # A11. Entrée vide (stdin fermé) ; `-Confirme` ne vaut pas le mot (D9).
+        avant = self.registre()
+        consignee = _normaliser(avant.decode("utf-8-sig").splitlines()[-1])
+        for confirme in ([], ["-Confirme"]):
+            with self.subTest(confirme=confirme):
+                code, sortie = self.installer(
+                    self.bac, *(confirme + self.arguments_sans_derogation()))
+                self.assertNotEqual(code, 0, sortie)
+                plat = _normaliser(sortie)
+                # La ligne consignée est réaffichée avant la question.
+                self.assertIn(consignee, plat, sortie)
+                self.assertIn("n'estpasprotegeparBitLocker", plat, sortie)
+                self.assertIn("Rienn'aetetouche", plat, sortie)
+                self.assertNotIn("Etape0:", plat, sortie)
+                self.assertNotIn("Reinstallationabandonnee", plat, sortie)
+                self.assertEqual(self.registre(), avant)
+        self.assertFalse(os.path.exists(self.chemin("installation.en-cours")))
+
+    def test_le_mot_tape_reconduit_et_consigne_une_ligne_a_chaque_fois(self):
+        # A12. La seconde reconduction part d'une ligne déjà reconduite : préfixe jamais doublé.
+        marque = self.chemin("marque-reconduction.txt")
+        faux = ("function global:Read-Host { param($Prompt) "
+                "if ($Prompt -like '*derogation*') { "
+                "[System.IO.File]::AppendAllText('%s', 'x'); return 'Derogation' } "
+                "return '' }\n" % marque.replace("'", "''"))
+        avant = self.registre().decode("utf-8-sig").splitlines()
+        motif_d_origine = avant[-1].split("| motif : ", 1)[1].replace("reconduite : ", "")
+        precedentes = avant
+        for rang in (1, 2):
+            with self.subTest(reconduction=rang):
+                code, sortie = self.lancer_sous_faux(
+                    self.bac, faux, "installer-poste.ps1",
+                    ["-Confirme"] + self.arguments_sans_derogation())
+                self.assertEqual(code, 0, sortie)
+                with open(marque, "r", encoding="utf-8-sig") as f:
+                    self.assertEqual(f.read(), "x" * rang, "la question n'a pas été posée")
+                lignes = self.registre().decode("utf-8-sig").splitlines()
+                self.assertEqual(lignes[:-1], precedentes)
+                self.assertTrue(lignes[-1].endswith("| motif : reconduite : " + motif_d_origine),
+                                lignes[-1])
+                self.assertEqual(lignes[-1].count("reconduite : "), 1)
+                precedentes = lignes
+                code, sante = self.sante(self.bac, self.port)
+                self.assertEqual(code, 0, sante)
 
     def test_un_planificateur_muet_arrete_avant_tout_effet(self):
         # Lu « aucune tâche », un cabinet en service passerait pour neuf.
@@ -1847,9 +1981,20 @@ class RefusDuGesteUniqueSousWindows(Poste, unittest.TestCase):
         plat = self.exiger_un_refus(bac, "-Adresse", self.adresse, "-ReservationFaite",
                                     "-SansPause")
         self.assertIn("n'estpasprotegeparBitLocker", plat)
-        self.assertNotIn("Derogation", plat)
+        self.assertNotIn("derogation", plat.lower())
         self.assertFalse(os.path.exists(os.path.join(bac, "config.json")))
         self.exiger_un_echec_au_journal(bac)
+
+    def test_une_ligne_qui_n_a_pas_la_forme_ne_se_reconduit_pas(self):
+        # A13 : un registre quelconque ne vaut pas une dérogation consignée.
+        bac = self.paquet(avec_config=False)
+        with open(os.path.join(bac, "derogation-chiffrement.txt"), "wb") as f:
+            f.write(b"2026-01-01 10:00 | volume C: | non chiffre | motif : essai\r\n"
+                    b"note ajoutee a la main\r\n")
+        plat = self.exiger_un_refus(bac, "-Adresse", self.adresse, "-ReservationFaite",
+                                    "-SansPause")
+        self.assertIn("Rienn'aeteinstalle", plat)
+        self.assertNotIn("derogation", plat.lower())
 
     def test_une_piece_absente(self):
         # Sans les pièces du retour, une installation qui échoue ne pourrait pas être annulée.
@@ -2447,9 +2592,10 @@ class PrudenceDuRetourSousWindows(Poste, unittest.TestCase):
         self.exiger_le_service_intact(sortie)
 
     def test_une_reinstallation_qui_echoue_a_l_etape_3_ne_defait_rien(self):
-        # 8.e2.6.
+        # 8.e2.6. La dérogation est donnée : sans elle, sa reconduction serait demandée d'abord.
         code, sortie = self.installer(
-            self.bac, "-Confirme", "-Adresse", "192.0.2.1", "-ReservationFaite", "-SansPause")
+            self.bac, "-Confirme", "-Adresse", "192.0.2.1", "-ReservationFaite",
+            "-DerogationChiffrement", "essai CI", "-SansPause")
         self.assertNotEqual(code, 0, sortie)
         self.assertIn("-Adresse", _normaliser(sortie), sortie)
         self.assertNotIn("Annulation:", _normaliser(sortie), sortie)

@@ -418,8 +418,8 @@ disque est en clair, c'est tous les bilans du cabinet lisibles. Deux contrôles 
 Si le chiffrement est réellement impossible (poste de démonstration, édition de
 Windows sans chiffrement, accord écrit du praticien) :
 
-**« Installer » au double-clic ne propose jamais la dérogation.** Elle se donne à la main, en
-console Windows PowerShell administrateur :
+**La première dérogation se donne en console**, jamais au double-clic : « Installer » ne la
+propose pas. En console Windows PowerShell administrateur :
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
@@ -429,9 +429,20 @@ cd C:\BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ
 
 Avec le paquet ordinaire : `.\installer-demarrage.ps1 -DerogationChiffrement "motif précis"`.
 
-La dérogation n'est **pas retenue** d'une fois sur l'autre. Sur un PC en dérogation, un
-double-clic sur « Installer » s'arrête à la fin sur le refus de chiffrement : réinstaller par la
-même commande.
+**Les suivantes se reconduisent au double-clic.** Sur un PC dont la dérogation est consignée,
+« Installer » réaffiche la dernière ligne de `derogation-chiffrement.txt` et demande
+`Taper derogation pour la reconduire, ou Entree pour arreter`.
+
+- Voir : la ligne est bien celle de ce cabinet, et le motif tient toujours.
+- Taper `derogation` (majuscules admises). Toute autre réponse, dont Entrée, arrête :
+  `Rien n'a ete touche.`
+- Le mot est demandé **à chaque fois**, et chaque reconduction ajoute une ligne, au motif
+  `reconduite : <motif d'origine>`.
+
+Sans ligne consignée de cette forme, rien ne change : un PC pas encore configuré est refusé dès
+le départ, un PC déjà installé à la fin. Si le volume des bilans n'est pas celui de
+l'application et que celui de l'application est protégé, rien n'est demandé au départ et le
+refus reste à la fin : réinstaller par la commande en console.
 
 Le motif ne peut pas être vide. La dérogation est consignée, une ligne par
 installation, dans `derogation-chiffrement.txt` à la racine de l'application :
@@ -495,7 +506,7 @@ I  Retour arrière expliqué ......................
 J  Bilans d'essai effacés .......................
 K  Remise au client .............................
 
-DÉROGATIONS (chiffrement : motif, accord écrit du praticien, date)
+DÉROGATIONS (chiffrement : motif, accord écrit du praticien, date, reconductions)
 
 
 RÉSERVES (étape, ce qu'on a vu, qui fait quoi, pour quand)
