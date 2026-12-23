@@ -2048,11 +2048,23 @@ gratuits.
 > `docs/audits/C6-T11-mises-en-echec.md`, preuve au pixel
 > `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
 >
-> **e2 (serveur) reste à faire** : P10, P13, P1, P2, P12, et la mesure Windows qui
-> l'ouvre. **P6 écarté** (contrat, D8). **Versé à e2** : le constat 5 de l'audit d'e1,
-> E2 garde la cause de l'export quand un essai suivant échoue pour une autre raison (mot
-> de passe refusé après un PC éteint). Ne pas laisser e1 seule longtemps : P13 reste
-> ouvert.
+> **e2 (serveur) livrée sur branche le 23 décembre 2026** (`c6-t11-e2-serveur`, partie
+> d'e1, à fusionner avec elle après le jour J ; **à auditer**) : P10, P13, P1, P2 et P12
+> corrigés dans `serveur/serveur.py`. Le PC répond à un refus puis lit et jette le corps
+> (60 Mo et 20 s au total), répond 408 à un transfert interrompu, reconnaît un bilan
+> renvoyé à ses octets et écrit sous un verrou. **Mesure sous Windows** (Chrome de la CI,
+> en direct, bilan de 1,5 Mo) : avant, 19 refus perdus sur 20, les bons identifiants perdus
+> 3 fois sur 3, la 413 de 31 Mo 5 fois sur 5 ; après, 60 « code 401 » sur 60 en trois
+> séries. La 413 s'est encore perdue **une fois** sur les cinq premiers essais, puis
+> jamais sur 260 (31 Mo) et 10 (45 Mo) ; cause non trouvée : un échec de P10 sur la seule
+> 413 se capture, il ne se relance pas. Le constat 5 de l'audit d'e1 est corrigé
+> (`script.js` : E2, E5 et E7 redisent la cause du dernier essai). **P6 écarté** (D8).
+> Mises en échec : `docs/audits/C6-T11-mises-en-echec.md`.
+>
+> **Reste, relevé en écrivant e2** : « Les bilans sont toujours en attente : … » (R2) garde
+> la cause du dernier geste si une reprise automatique échoue ensuite pour une autre ;
+> au-delà de 60 Mo, une 413 peut encore se perdre (D5) ; l'essai sur la tablette (contrat
+> §12, veille, Wi-Fi coupé en plein envoi) reste dû.
 >
 > **Après le jour J** : `docs/production/mise-a-niveau-cabinet-01.md` (l. 1022) cite encore
 > « Envoi au PC différé » ; le remplacer par les messages d'e1 quand la version sera livrée.
