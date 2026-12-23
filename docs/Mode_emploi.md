@@ -80,23 +80,68 @@ produisent :
 1. Le PDF part vers le PC et arrive dans `C:\Bilan_entrants`
 2. Une copie est téléchargée sur la tablette
 
-Un bandeau de couleur confirme le résultat :
+Un bandeau de couleur dit ensuite où est le bilan :
 
-- **Vert** — le bilan est arrivé sur le PC. Tout va bien.
-- **Orange** — le serveur du cabinet ne répondait pas. Le bilan est conservé
-  sur la tablette et **partira tout seul** dès que le serveur répondra. Il n'y
-  a rien à refaire, et surtout pas à regénérer le PDF.
-- **Rouge** — la création du PDF a échoué, ou le PC a refusé le fichier. La
-  saisie n'est pas perdue : réessayer.
+- **Vert** — le bilan est arrivé sur le PC. « Plus aucun bilan en attente
+  d'envoi » dit seulement que rien n'attend : si le bandeau des bilans (plus
+  bas) est affiché, il reste un geste à faire.
+- **Orange, « Pas encore sur le PC »** — le bilan est gardé dans la tablette et
+  **partira tout seul** : laisser la page ouverte. Le message dit pourquoi (le PC
+  ne répond pas, la connexion a été coupée, le mot de passe est demandé, le PC
+  n'arrive pas à enregistrer…) et, s'il y a quelque chose à faire, quoi. Ne pas
+  regénérer le PDF. Quand le bilan part, le message devient vert : « Le bilan en
+  attente est maintenant sur le PC ».
+- **Orange, « La copie sur la tablette a échoué »** — le bilan est bien sur le
+  PC ; seule la copie de la tablette manque.
+- **Rouge** — lire le message, il dit quoi faire :
+  - « le PC l'a refusé » ou « Le PC a refusé un bilan » : ce bilan n'est pas sur
+    le PC et ne partira pas tout seul. Transférer à la main le PDF gardé sur la
+    tablette ; s'il n'y est pas, refaire le bilan.
+  - « Il n'est pas sur le PC et ne partira pas tout seul » : ne pas fermer la
+    page, vérifier que le PDF s'ouvre sur la tablette, puis le transférer à la
+    main ; s'il n'y est pas, refaire le bilan.
+  - « Il est gardé dans la tablette : fermez complètement le navigateur » : la
+    tablette n'arrive plus à relire ses bilans en attente. Fermer Chrome
+    entièrement, puis rouvrir le formulaire.
+  - « La copie sur la tablette a échoué, et le bilan n'est pas encore sur le
+    PC » : laisser la page ouverte.
+  - « Le bilan n'est enregistré nulle part » : ne pas fermer la page, la saisie
+    est toujours à l'écran ; prévenir le support.
+  - « La création du PDF a échoué » : la saisie n'est pas perdue, réessayer.
 
-Tant qu'un bilan attend, un bandeau reste affiché en haut de la page et
-indique combien il en reste. Le bouton **Réessayer maintenant** force une
-tentative sans attendre.
+**Le bandeau des bilans**, en haut de la page, reste affiché tant qu'un bilan
+demande quelque chose. Il ne nomme personne.
+
+- « … en attente d'envoi vers le PC » : ils partiront tout seuls. Le bouton
+  **Réessayer maintenant** force une tentative sans attendre.
+- « … ne partira pas tout seul : transférez le PDF de la tablette à la main » :
+  un geste est nécessaire. **Voir lesquels** affiche les noms (après un
+  rechargement, seulement la date et l'heure) ; la liste se referme seule au bout
+  de 30 secondes, sans rien retirer. Une fois les PDF copiés sur le PC, toucher
+  **C'est fait** et confirmer : seuls les bilans affichés sont retirés. Exporter
+  de nouveau le même patient ne les retire pas. **Si un PDF n'est pas sur la
+  tablette, refaire le bilan.**
+- « … n'est enregistré nulle part » : ni le PC ni la tablette n'ont le PDF.
+  Prévenir le support.
+- « Ne fermez pas cette page : la saisie y est encore » : ce qui est à l'écran
+  est la seule trace sûre d'un bilan. Ne pas fermer ni recharger la page.
+  « Nouveau bilan » et « Restaurer » préviennent avant d'effacer cette saisie.
+- Pour envoyer une capture d'écran au support, **capturer le bandeau des bilans,
+  pas la liste** : la liste porte des noms de patients.
+- « liste illisible » : fermer entièrement Chrome puis rouvrir le formulaire ;
+  si cela revient, prévenir le support.
+
+**Ne jamais effacer les données du navigateur** : les bilans en attente et le
+bandeau des bilans à transférer y sont.
 
 > **Ce qui garde les bilans en attente, c'est la page ouverte.** Les bilans
 > sont conservés dans la tablette et survivent à une fermeture de Chrome,
 > mais l'envoi ne reprend qu'au rechargement du formulaire. En fin de journée,
 > laisser la page ouverte jusqu'à disparition du bandeau.
+>
+> Rechargée pendant que le PC est éteint, la page ne s'affiche pas : le
+> navigateur montre une erreur, sans bandeau. Les bilans en attente ne sont pas
+> perdus ; ils repartent au prochain chargement réussi, PC allumé.
 
 > **Un cadre « abonnement » en haut de la page** (cabinets abonnés seulement). Il
 > n'apparaît que si l'abonnement du cabinet touche à sa fin ou si la licence est à
@@ -158,9 +203,10 @@ commençant par `Bilan_`, et les supprimer.
 Le vendredi, contrôler que le nombre de bilans classés correspond au nombre de
 consultations de la semaine.
 
-Un écart ne peut plus venir d'un envoi manqué : un bilan que le serveur n'a pas
-reçu reste en file sur la tablette, visible dans le bandeau d'attente. Ouvrir
-le formulaire suffit à relancer l'envoi.
+Ouvrir d'abord le formulaire : cela relance l'envoi des bilans en attente et
+montre le bandeau des bilans. Un bilan que le PC n'a pas reçu y est soit « en
+attente », soit « à transférer à la main » (refusé par le PC, ou impossible à
+garder dans la tablette).
 
 Si un bilan manque malgré tout, la copie locale se trouve dans les
 Téléchargements de la tablette et peut être transférée à la main.
@@ -526,7 +572,9 @@ les deux fichiers.
 Un envoi de bilan qui s'arrête en pleine émission (tablette mise en veille,
 Wi-Fi perdu) et reste silencieux plus de deux minutes est abandonné par le
 serveur : `technique.log` porte alors la ligne `DEPOT refus
-motif=transfert-interrompu`, sans adresse, et la tablette renvoie le bilan. Un
+motif=transfert-interrompu`, sans adresse. La tablette renvoie le bilan si elle
+n'a pas eu de réponse ; si elle a reçu le refus du serveur, elle ne le renvoie
+pas et l'annonce « à transférer à la main ». Un
 envoi lent mais qui avance n'est jamais coupé, quelle que soit sa durée. Une
 connexion que le navigateur ouvre par anticipation et n'utilise pas ne laisse
 aucune ligne.

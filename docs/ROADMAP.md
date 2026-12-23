@@ -2040,11 +2040,38 @@ gratuits.
 
 ### C6-T11 — La file d'attente ne perd ni ne double un bilan, et l'écran dit vrai
 
-> **Ouverte le 22 décembre 2026**, par C7-T3a. Défauts du produit **constatés, non
-> corrigés**. Tâche candidate, à cadrer : `formulaire/script.js`, et `serveur/serveur.py`
-> pour P10. Chaque défaut sauf P7 et P9 est décrit par un cas `CONSTAT` de
-> `tests/test_file_navigateur.js`, à inverser avec la correction. Mesures : Chrome de
-> bureau, panne provoquée ou injectée ; aucune n'a été observée au cabinet.
+> **Ouverte le 22 décembre 2026**, par C7-T3a. Cadrée le même jour : contrat
+> `docs/contrats/C6-T11.md`, deux livraisons.
+>
+> **e1 (navigateur) livrée sur branche le 22 décembre 2026** (`c6-t11-e1-navigateur`,
+> à fusionner après le jour J) : P7, P5, P11, P14, P3, P4, P8 et P9 corrigés
+> dans `formulaire/script.js`, seul fichier du produit modifié. Auditée non conforme et
+> revue « à corriger » le 23 décembre, puis reprise le même jour (contrat §7.5 : un bilan
+> que seul un geste peut sauver entre dans une liste « à transférer », montrée par la
+> barre). Réauditée non conforme le même jour (constats R1 à R8) et reprise (§7.5, Q1 à
+> Q6) : « C'est fait » demande confirmation, un refusé reste en file tant que son
+> inscription n'est pas écrite, la barre dit quand la saisie à l'écran est la seule
+> trace. **Vérification finale : conforme sous réserve, rien ne bloque la livraison** ;
+> CI `51231238414` verte sur 9 jobs. Restes d'e1 : liste plus bas.
+> **Avant tout retour à une version antérieure à la liste « à transférer » :** transférer
+> les bilans signalés, puis vider la liste ; l'ancienne page ne la montre pas (§11).
+> Mises en échec
+> `docs/audits/C6-T11-mises-en-echec.md`, preuve au pixel
+> `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
+>
+> **e2 (serveur) reste à faire** : P10, P13, P1, P2, P12, et la mesure Windows qui
+> l'ouvre. **P6 écarté** (contrat, D8). **Versé à e2** : le constat 5 de l'audit d'e1,
+> E2 garde la cause de l'export quand un essai suivant échoue pour une autre raison (mot
+> de passe refusé après un PC éteint). Ne pas laisser e1 seule longtemps : P13 reste
+> ouvert.
+>
+> **Après le jour J** : `docs/production/mise-a-niveau-cabinet-01.md` (l. 1022) cite encore
+> « Envoi au PC différé » ; le remplacer par les messages d'e1 quand la version sera livrée.
+>
+> Défauts **constatés** à l'ouverture. P1, P2, P6 et P10 sont décrits par un cas
+> `CONSTAT` de `tests/test_file_navigateur.js` ; ceux de P3, P4, P5 et P8 sont
+> inversés. Mesures : Chrome de bureau, panne provoquée ou injectée ; aucune n'a été
+> observée au cabinet.
 
 | N° | Défaut |
 |---|---|
@@ -2058,6 +2085,10 @@ gratuits.
 | P6 | Page rechargée PC éteint : page d'erreur de Chrome, aucun compteur visible ; les bilans restent en file |
 | P8 | Ligne coupée pendant l'envoi alors que `/sante` répond : « le PC refuse le dépôt (serveur injoignable) », deux affirmations contraires |
 | P9 | Un message d'erreur persistant affiché moins de 6 s après un succès est masqué par la minuterie de ce succès (`annoncer` ne l'annule que pour un message non persistant) ; mesuré en isolant la fonction, hors suite |
+| P11 | Un refus définitif pendant une reprise retire le bilan de la file sans un mot ; « Réessayer » annonce « Tout est déposé sur le PC. » (lecture) |
+| P12 | Deux dépôts simultanés de bilans différents au même nom : l'un écrase l'autre, les deux sont annoncés déposés (mesuré sur les deux fonctions, pas à travers HTTP) |
+| P13 | Tablette endormie en plein envoi : le serveur répond 400 « Transfert interrompu », que la page tient pour un refus définitif (lecture) |
+| P14 | Le message de l'export porte sur la tournée et non sur ce bilan ; une copie tablette en échec fait dire « Rien n'a été enregistré » (lecture) |
 
 - **Piste pour P10 (serveur) :** lire et jeter le corps, borné au plafond de 30 Mo,
   avant de fermer sur un refus (401, et par le même chemin 413 et 400 d'en-tête, **non
@@ -2067,6 +2098,25 @@ gratuits.
 - **Ordre proposé :** P10 d'abord s'il est confirmé au cabinet ; puis P7 et P5 (l'écran
   affirme un dépôt qui n'a pas eu lieu), P1 et P2 (doublon chez un patient), enfin les
   libellés.
+
+**Restes d'e1**, versés par la vérification finale (`docs/audits/C6-T11-e1.md`) :
+
+- *moyen* — un refusé retiré de la file moins de cinq secondes après le refus, Chrome tué
+  aussitôt : l'écran est muet à la réouverture. Ne le retirer que 10 s après le refus ;
+- *faible* — « C'est fait » confirmé pendant que la copie sur la tablette traîne : le bilan
+  n'est plus dans la liste. Le réinscrire à la fin de la copie ;
+- *faible* — deux onglets et `localStorage` plein puis libéré : une liste écrase l'autre.
+  Fusionner par identifiant après un échec d'écriture ;
+- *faible* — bilan hors file et stockage plein : plus rien après un rechargement. Le dire
+  dans le mode d'emploi.
+
+**Hors périmètre de C6-T11, à cadrer :**
+
+- la copie dans le dossier choisi sur la tablette remplace un fichier du même nom
+  (deux bilans d'un même patient le même jour) ;
+- un bilan qui échoue toujours (Blob illisible, envoi de plus de 20 s) retient ceux
+  qui le suivent dans la file ;
+- `navigator.storage.persist()` contre l'éviction du stockage de la tablette.
 
 ---
 

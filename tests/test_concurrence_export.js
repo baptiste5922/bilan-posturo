@@ -25,47 +25,7 @@ const SCRIPT = process.env.SCRIPT_A_TESTER
     ? path.resolve(process.env.SCRIPT_A_TESTER)
     : path.join(__dirname, "..", "formulaire", "script.js");
 
-// Reprise exacte de tests/test_file_depots.js : même simulation d'IndexedDB,
-// pas une seconde version qui diverge.
-function faireIndexedDB() {
-    const magasins = {};
-    const sequences = {};
-    let versionBase = 0;
-    const ok = (resultat) => {
-        const r = { result: resultat };
-        setTimeout(() => r.onsuccess && r.onsuccess(), 0);
-        return r;
-    };
-    const objectStore = (nom) => ({
-        add(valeur) {
-            sequences[nom] = (sequences[nom] || 0) + 1;
-            const id = sequences[nom];
-            magasins[nom].set(id, Object.assign({ id }, valeur));
-            return ok(id);
-        },
-        put(valeur, cle) { magasins[nom].set(cle, valeur); return ok(undefined); },
-        get(cle) { return ok(magasins[nom].get(cle)); },
-        getAll() { return ok([...magasins[nom].values()]); },
-        delete(cle) { magasins[nom].delete(cle); return ok(undefined); }
-    });
-    return {
-        _magasins: magasins,
-        open(nom, version) {
-            const requete = {
-                result: {
-                    objectStoreNames: { contains: (n) => n in magasins },
-                    createObjectStore(n) { magasins[n] = new Map(); return objectStore(n); },
-                    transaction: (n) => ({ objectStore })
-                }
-            };
-            setTimeout(() => {
-                if (version > versionBase) { versionBase = version; requete.onupgradeneeded(); }
-                requete.onsuccess();
-            }, 0);
-            return requete;
-        }
-    };
-}
+const { faireIndexedDB } = require("./outils/faux_indexeddb.js");
 
 /** Un élément DOM minimal, mais suffisant pour tout le chemin d'export :
  *  valeur de champ, visibilité, texte, et un appendChild qui agrège le
