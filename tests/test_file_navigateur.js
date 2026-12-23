@@ -1088,8 +1088,18 @@ async function p10(s) {
     // Les bons identifiants saisis à l'invite : le bilan de 1,5 Mo part.
     page.identifiants = nouveau;
     assert.strictEqual(await deposer(1500000), "déposé Essai-P10.pdf");
-    // Et un fichier trop gros reçoit la raison de son refus.
-    assert.strictEqual(await deposer(31 * 1024 * 1024), "Fichier trop volumineux");
+    // Et un fichier trop gros reçoit la raison de son refus. Cette réponse s'est
+    // perdue une fois sous Windows : un échec dit ce qu'il faut pour l'analyser,
+    // il ne se relance pas.
+    const depots = () => lignesTechniques(s, "DEPOT");
+    const recus = () => depots().filter((l) => l.includes("motif=trop-volumineux")).length;
+    const avant = recus();
+    const debut = Date.now();
+    const motif = await deposer(31 * 1024 * 1024);
+    const duree = Date.now() - debut;
+    assert.strictEqual(motif, "Fichier trop volumineux", "413 de 31 Mo : « " + motif
+        + " » après " + duree + " ms ; le PC " + (recus() > avant ? "a" : "n'a pas")
+        + " reçu la requête ; dernières lignes DEPOT :\n" + depots().slice(-5).join("\n"));
     assert.deepStrictEqual(noms(s.bilans()), ["Essai-P10.pdf"]);
 }
 
