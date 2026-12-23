@@ -303,7 +303,7 @@ async function exporterBilanPDF() {
 
     try {
         // Rien ne change la fiche pendant qu'on la capture, la découpe et l'envoie.
-        majBoutons();
+        majBoutonsBrouillon();
         // Un bilan de santé sans en-tête n'est pas versable au dossier patient
         // (décision D7) : l'export est refusé plutôt que dégradé. La garde vit
         // ici, dans la fonction, parce que la fiche de secours l'appelle par
@@ -490,7 +490,7 @@ async function exporterBilanPDF() {
     } finally {
         exportEnCours = false;
         if (bouton) bouton.style.display = "block";
-        majBoutons();
+        majBoutonsBrouillon();
     }
 }
 
@@ -2185,13 +2185,17 @@ function sauvegarder() {
     return true;
 }
 
-/** Ce contenu est-il encore dans la clé ou de côté, quelle que soit sa date ? */
+/**
+ * La photo de cet écran, telle quelle, ou son contenu à toute date, sont-ils encore
+ * dans la clé ou de côté ? Relu dans un formulaire qui a changé, l'écran ne vaut
+ * plus aucune photo : sans le « telle quelle », deux onglets se renverraient la clé.
+ */
 function estGarde(contenu) {
     return [localStorage.getItem(CLE_BROUILLON)]
         .concat(lireDeCote().bilans.map(function (e) { return e.brut; }))
         .some(function (brut) {
             const relu = brut === null ? null : relireBrouillon(brut);
-            return relu !== null && relu.ok && contenuDe(relu.bilan) === contenu;
+            return brut === ecrit || (relu !== null && relu.ok && contenuDe(relu.bilan) === contenu);
         });
 }
 
@@ -2496,7 +2500,7 @@ function activerBouton(id, actif) {
 }
 
 /** Inertes le temps d'un export ; et une seconde quand le bilan montré change. */
-function majBoutons() {
+function majBoutonsBrouillon() {
     activerBouton("btn-restaurer", !exportEnCours && minuterieBoutons === null);
     activerBouton("btn-abandonner", minuterieBoutons === null);
     activerBouton("btn-nouveau", !exportEnCours);
@@ -2507,9 +2511,9 @@ function suspendreBoutons() {
     clearTimeout(minuterieBoutons);
     minuterieBoutons = setTimeout(function () {
         minuterieBoutons = null;
-        majBoutons();
+        majBoutonsBrouillon();
     }, DELAI_BOUTONS);
-    majBoutons();
+    majBoutonsBrouillon();
 }
 
 function majBarreBrouillon() {

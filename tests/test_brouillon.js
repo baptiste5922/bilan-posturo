@@ -99,7 +99,13 @@ const MUTATIONS = {
     R12: { attendu: "B24b", quoi: "deux écrans égaux se renvoient la clé",
           avant: "|| estGarde(ecritContenu)", apres: "" },
     R13: { attendu: "B25", quoi: "le départ par la file n'est pas noté",
-          avant: "if (photo) photosExportees.set(cle, photo);", apres: "" }
+          avant: "if (photo) photosExportees.set(cle, photo);", apres: "" },
+    // Après le second audit.
+    R16: { attendu: "B26", quoi: "la photo restaurée ne compte que par son contenu relu",
+          avant: "return brut === ecrit || (", apres: "return (" },
+    R17: { attendu: "B27, B28", quoi: "la fonction des boutons du stylet est redéclarée",
+          avant: "function activerBouton(id, actif) {",
+          apres: "function majBoutons() {}\nfunction activerBouton(id, actif) {" }
 };
 
 /** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
@@ -2018,6 +2024,54 @@ casAsync("B25 parti par la file après l'export, ou pendant qu'un autre onglet �
     await fini;
     assert.strictEqual(coteEntier(a.stockage).bilans[0].surLePC, true);
     assert.deepStrictEqual(cote(ouvrir(a.stockage)), []);
+});
+
+/* ----------------------------------- second audit ------------------------------------ */
+
+cas("B26 un champ ajouté depuis les brouillons : deux onglets ne se renvoient pas la clé", () => {
+    const tablette = faireStockage();
+    const anciens = () => [champ("text", "nom"), champ("text", "prenom")];
+    const neufs = () => anciens().concat(champ("text", "ajout"));
+    saisir(ouvrir(tablette, anciens()), "nom", "X");
+    saisir(ouvrir(tablette, anciens()), "nom", "Y");
+
+    // La version neuve, deux onglets : l'un restaure X, l'autre Y. Plus aucun geste ensuite.
+    const a = ouvrir(tablette, neufs()), b = ouvrir(tablette, neufs());
+    const restaurerJusqua = (env, nom) => {
+        for (let i = 0; i < 4 && champDe(env, "nom").value !== nom; i += 1) {
+            env.avancer(1000);
+            restaurer(env);
+        }
+        assert.strictEqual(champDe(env, "nom").value, nom);
+    };
+    restaurerJusqua(a, "X");
+    restaurerJusqua(b, "Y");
+
+    const ecritures = tablette.ecritures;
+    for (let i = 0; i < 50; i += 1) { a.recevoir(); b.recevoir(); }
+    assert.ok(tablette.ecritures - ecritures <= 2, tablette.ecritures - ecritures + " écritures");
+});
+
+cas("B27 « Annuler » et « Effacer » se grisent sur une planche vide, et se dégrisent", () => {
+    const a = ouvrir(faireStockage());
+    const zone = a.zones[0];
+    zone.boutons = [{ disabled: false, style: {} }, { disabled: false, style: {} }];
+    const etats = () => zone.boutons.map((bouton) => bouton.disabled);
+    a.c.redessiner(zone);
+    assert.deepStrictEqual(etats(), [true, true]);
+    zone.traits = [{ points: [{ x: 0.5, y: 0.5 }], couleur: "#B03A2E", epaisseur: 2 }];
+    a.c.redessiner(zone);
+    assert.deepStrictEqual(etats(), [false, false]);
+    nouveauBilan(a);
+    assert.deepStrictEqual(etats(), [true, true]);
+});
+
+cas("B28 aucune fonction de premier niveau de script.js n'est déclarée deux fois", () => {
+    // La seconde remplace la première, sans un mot.
+    const noms = (SOURCE_EPROUVEE.match(/^(?:async )?function\b[\s*]*[^\s(]+/gm) || [])
+        .map((declaration) => declaration.replace(/^.*function[\s*]*/, ""));
+    assert.ok(noms.length > 50, "déclarations lues : " + noms.length);
+    assert.deepStrictEqual(noms.filter((nom, i) => noms.indexOf(nom) !== i), []);
 });
 
 /* ------------------------------- B12 : le tirage au hasard --------------------------- */

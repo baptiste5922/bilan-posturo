@@ -142,6 +142,16 @@ dans `test_brouillon.js`, e2-L8 dans `test_file_depots.js`.
 | R14 | le fichier vide reste sous le nom du bilan | e2-L8 | e2-L8 |
 | R15 | le fichier d'un autre est retiré avec | e2-L8 | e2-L8 |
 
+## Après le second audit
+
+Cas vus rouges sur `d0c555a` : B26 (101 écritures sans un geste), B27, B28 (`majBoutons` deux fois).
+
+| Id | Mutation | Attendu | Rougit |
+|---|---|---|---|
+| témoin | aucune | vert | aucun (69 cas) |
+| R16 | la photo restaurée ne compte que par son contenu relu | B26 | B26 |
+| R17 | la fonction des boutons du stylet est redéclarée | B27, B28 | B27, B28 |
+
 G1 à G9 et les 46 mutations de `test_file_depots.js` rougissent toutes. Le motif de K11 exige
 un seul écouteur écrit de cette façon : celui du brouillon nomme son paramètre `ecriture`.
 

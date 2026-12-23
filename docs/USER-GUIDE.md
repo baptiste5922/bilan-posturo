@@ -244,6 +244,10 @@ hour at most). The second **does nothing until an update address is written** in
 the firewall rule. `.\desinstaller-demarrage.ps1` removes the update task first, **refuses**
 while it is running (retry in a few minutes), and reverts to manual start.
 
+**After an update, close every tab of the form on the tablet before opening the new
+version.** A tab left on the old one keeps rewriting its draft: typing in it piles
+assessments up at the top of the page.
+
 **Permissions (C3-T3b).** The task runs `pythonw.exe` and `serveur\serveur.py` as SYSTEM, so
 the installer refuses to register it while an ordinary account can modify the Python it
 launches, that Python's parent folders, the application folder, `serveur\` or `formulaire\`.

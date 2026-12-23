@@ -2021,6 +2021,13 @@ gratuits.
 > à la même photo. Après fusion avec C9-T4, compléter la phrase « L'adresse du PC a changé » du
 > mode d'emploi : les bilans gardés en haut de la page restent aussi à l'ancienne adresse.
 >
+> **Second audit, 23 décembre** : M3 (deux onglets sans fin) et F7 (boutons du stylet) corrigés ;
+> M4 couverte par une consigne (fermer les onglets avant la version neuve). Restent, sans code :
+> M4 dans le code (la saisie dans un onglet d'avant empile des copies partielles) ; F8 (boutons
+> gris pendant l'envoi sans un mot : annoncer « Export en cours… ») ; F9 (effacement pas encore
+> écrit quand un autre onglet reprend la photo : sauvegarder au passage en arrière-plan) ; F10
+> (`retirerVide` mesure puis retire : intervalle entre les deux).
+>
 > **Cadrage du 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons.
 > Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
 > autres pertes trouvées en décrivant les états. **e1** : le brouillon proposé et la saisie ne
