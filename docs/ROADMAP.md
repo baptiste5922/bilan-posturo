@@ -2073,27 +2073,12 @@ gratuits.
 >   si une reprise automatique échoue ensuite pour une autre ;
 > - *faible* (constat 3 de l'audit) — aucun plafond des lectures jetées simultanées : 300
 >   connexions sans mot de passe envoyant 60 Mo ont porté un dépôt de 0,08 à 5,8 s (boucle
->   locale). Au-delà d'un nombre fixé, fermer comme avant ;
+>   locale). **Écarté sur mesures** par C6-T12 (D7) : un plafond priverait la tablette de son 401 ;
 > - au-delà de 60 Mo, une 413 peut encore se perdre (D5) ; l'essai sur la tablette (contrat
 >   §12, veille, Wi-Fi coupé en plein envoi) reste dû.
 >
-> **Tâche candidate, distincte de C6-T11 : un bilan écrasé quand `os.path.exists` répond faux
-> à tort** (micro-coupure d'un `dossier_pdf` en partage réseau). `os.replace` écrase alors le
-> bilan existant ; joué par injection par l'audit d'e2, identique avant e2 : la seule voie
-> d'écrasement qu'il ait trouvée. Rien n'est codé. Pistes, à mesurer sous Windows et sur un
-> vrai partage :
->
-> - `os.rename` au lieu de `os.replace` : sous Windows il refuse une destination existante
->   (`FileExistsError`, passer au nom suivant) ; sous Linux et macOS il écrase sans rien
->   dire, donc un test ne vaut que sous Windows, et le POSIX resterait découvert. Sur un
->   partage, un renommage dont la réponse se perd peut paraître échoué alors qu'il a eu lieu
->   (le renvoi serait alors reconnu à ses octets) ;
-> - `os.link` du fichier temporaire vers le nom, puis retrait du temporaire : refus atomique
->   d'une destination existante, sous les trois systèmes ; mais les liens physiques manquent
->   sur FAT, exFAT et bien des partages, qui demanderaient un repli ;
-> - réserver le nom par `open(..., "xb")` avant le renommage : création exclusive tenue par
->   NTFS et SMB2, moins sûre sur d'anciens partages NFS ; mais un arrêt entre les deux laisse
->   un PDF vide, et « un bilan n'apparaît qu'entier » cesse d'être vrai.
+> **Un bilan écrasé quand `os.path.exists` répond faux à tort**, relevé par l'audit d'e2 : devenu
+> **C6-T12**, qui tranche les trois pistes sur mesures.
 >
 > **Après le jour J** : `docs/production/mise-a-niveau-cabinet-01.md` (l. 1022) cite encore
 > « Envoi au PC différé » ; le remplacer par les messages d'e1 quand la version sera livrée.
@@ -2146,6 +2131,29 @@ gratuits.
 - un bilan qui échoue toujours (Blob illisible, envoi de plus de 20 s) retient ceux
   qui le suivent dans la file ;
 - `navigator.storage.persist()` contre l'éviction du stockage de la tablette.
+
+### C6-T12 — L'écriture d'un bilan ne remplace jamais un fichier
+
+> **Ouverte et cadrée le 23 décembre 2026** : contrat `docs/contrats/C6-T12.md`. Rien n'est codé.
+> À fusionner après `c6-t11-e2-serveur`, après le jour J.
+
+- **Effort :** S
+- **Process :** Allégé + audit — touche à l'écriture des bilans.
+- **Dépendances :** C6-T11 e2 (livrée sur branche)
+- **Périmètre :** `serveur/serveur.py` (`ecrire_atomiquement`, `traiter_post`), tests
+- **Pourquoi :** le dépôt finit par `os.replace`, qui écrase. Si `os.path.exists` répond « absent » à
+  tort, ou si un fichier du même nom apparaît entre-temps, l'ancien bilan disparaît et le nouveau est
+  annoncé « déposé ». Rare, jamais observé, mais irrécupérable.
+- **Tranché sur mesures** (Windows Server 2025, NTFS, SMB local, exFAT, FAT32 ; macOS) : `os.rename` sous
+  Windows, seule voie qui refuse partout ; `os.link` puis retrait ailleurs ; pas de création exclusive,
+  qui montrerait un PDF vide. Un second passage après une erreur reconnaît une pose réussie dont la
+  réponse s'est perdue (30 fois sur 220 erreurs, sessions SMB coupées de force).
+- **Écarté :** le plafond des lectures jetées après un refus (constat 3 de l'audit d'e2).
+- **Critères d'acceptation :** un « absent » faux n'écrase rien ; une réponse perdue ne donne ni erreur ni
+  doublon ; les autres écritures remplacent toujours ; mutations U1 à U8 ; CI verte sur les trois systèmes.
+- **Constaté au passage, hors tâche :** sous Windows, Python 3.9 tourne sans fin dans `mkstemp` si le
+  dossier des bilans n'est pas inscriptible ; corrigé en 3.14, la version du cabinet. Non mesuré : un vrai
+  NAS.
 
 ---
 
