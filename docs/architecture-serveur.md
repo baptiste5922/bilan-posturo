@@ -47,7 +47,7 @@ l'effort de lecture, pas des mesures à maintenir.
 | En-tête et constantes | **Son propre dossier en tête de `sys.path`** (C3-T3d1 : le `._pth` du Python embarqué n'y met plus le dossier du script), chemins (`RACINE`, `FORMULAIRE`), **vocabulaires fermés** des journaux, bornes, `CONFIG_DEFAUT` | C3-T3d1 | ~390 l. |
 | Configuration et mots de passe | `charger_config`, PBKDF2, comparaison à temps constant | — | ~80 l. |
 | Logo du cabinet (C2-T2) | Le logo, **le confinement des chemins**, **le refus de racine web**, et la saisie `--config` | C2-T2, C6-T6, C6-T7 | ~330 l. |
-| Nom de fichier | `assainir_nom`, `chemin_libre`, écriture atomique | — | ~80 l. |
+| Nom de fichier | `assainir_nom`, `chemin_libre`, `bilan_deja_recu` (C6-T11), écriture atomique | C6-T11 | ~120 l. |
 | Journal | `journal.log` nominatif : rotation, purge, fil périodique | C4-T2 | ~390 l. |
 | Journal technique | `technique.log`, conçu pour circuler | C4-T1 | ~160 l. |
 | Page d'état | `GET /etat`, et l'analyseur DER du certificat | C4-T3 | ~470 l. |
@@ -212,6 +212,18 @@ connexion acceptée est enveloppée avec `contexte_tls`, relu après `accept()`,
 négociation TLS a lieu **dans le fil de la connexion**, bornée par
 `DELAI_NEGOCIATION_TLS_SECONDES` (C6-T8). `Gestionnaire` porte l'authentification, les cinq routes et le dépôt.
 
+**Le dépôt (C6-T11).** Deux règles, faciles à défaire sans le voir.
+La recherche d'un bilan déjà reçu (`bilan_deja_recu` : mêmes noms que `chemin_libre`, rendus par
+`noms_candidats`), le choix du nom libre et l'écriture se font **sous `_verrou_depot`**, et rien
+d'autre : ni journal, ni sommeil, ni réponse. Un bilan reconnu à sa taille **et** à ses octets répond
+200 avec `deja_recu`, n'écrit rien et ne bouge pas `DERNIER_DEPOT` ; au moindre doute, un fichier de
+plus est écrit. Et un refus qui n'a pas lu le corps (401, 404, 413) laisse `corps_a_jeter` levé :
+`do_POST` appelle alors `jeter_corps` **après** `sortir_depot` et après la réponse, pour que
+celle-ci arrive (sous Windows, fermer sur des octets non lus la détruit). Cette lecture précède toute
+authentification : bornée à `TAILLE_MAX_CORPS_JETE` octets et `DELAI_CORPS_JETE_SECONDES` au
+**total**, elle ne garde, n'écrit et ne journalise rien. Un transfert interrompu répond **408**, et
+non 400, que la tablette tient pour un refus définitif.
+
 **Démarrage.** À lire **comme une séquence**, pas comme une fonction : l'ordre
 des contrôles est lui-même une règle. Les interrupteurs de journal sont posés
 *avant* tout refus possible (pour que la ligne de refus les respecte), le
@@ -263,6 +275,9 @@ Les deux dernières lignes vivent sous leur **propre verrou**, `_verrou_auth`,
 distinct de `_verrou_journal` et de `_verrou_compteurs` : aucun sommeil ni
 aucune écriture de journal ne s'y fait (gardes G1 et G2 de
 `tests/test_limitation_auth.py`).
+
+Un verrou ne garde aucune de ces globales : `_verrou_depot` (C6-T11) protège le
+dossier des bilans, entre le choix d'un nom et le renommage.
 
 Conséquence pratique, pour toute modification : **changer une de ces valeurs
 ailleurs qu'au démarrage touche la page d'état sans qu'aucun appel ne le
@@ -379,7 +394,7 @@ l'on touche à une section.
 | Page d'état | `test_serveur.py::PageEtat`, `LecteurCertificat`, `VerdictAdresse`, `EtatDeLaMiseAJour` ; `test_integration.py::InterrupteurPageEtat` |
 | Licence d'abonnement | `test_licence_abonnement.py` (lecture et refus, états, fichiers et cache, veille, gardes `Gardes`, intégration en bac : `IntegrationInactive`, `IntegrationExiger`, `IntegrationRemplacement`, `IntegrationEtats`) ; `test_licence_navigateur.js` (côté tablette) |
 | Arrêt concerté | `test_serveur.py::DeciderArret`, `SurveillanceDeLArret`, `CompteursDeDepots`, `ObeissanceALaDemandeDArret` ; `test_maj_bout_en_bout.py::ArretConcerte`, `DepotEnCours`, `DepotFige` |
-| Serveur | `test_integration.py::ServeurEnMarche` (bout en bout, vrai TLS) ; `test_requetes_malformees.py` (requêtes malformées, version neutre, forme invalide, filet et index, journalisation) ; `test_negociation_tls.py::FinishRequest`, `NegociationEnBac` ; `test_serveur.py::ExpirationDuDelaiDInactivite` |
+| Serveur | `test_integration.py::ServeurEnMarche` (bout en bout, vrai TLS) ; `test_requetes_malformees.py` (requêtes malformées, version neutre, forme invalide, filet et index, journalisation) ; `test_negociation_tls.py::FinishRequest`, `NegociationEnBac` ; `test_serveur.py::ExpirationDuDelaiDInactivite` ; `test_depot_fiable.py` (bilan renvoyé, deux dépôts à la fois, corps d'un refus, 408) |
 | Démarrage | `test_integration.py::RefusDeDemarrer`, `PurgeAuDemarrage`, `AvertissementIdentiteCabinet` ; `test_racine_web.py::RefusDeDemarrer`, `SignalementDuRefus`, `RefusSousJonction` |
 
 ### 5.2 `maj.py`
@@ -418,6 +433,8 @@ du fichier et exigent une propriété de sa forme.
 | `GetRequest::test_aucune_negociation_dans_get_request`, `…::test_demarrer_n_enveloppe_plus_la_socket_d_ecoute` | `test_negociation_tls.py` | Aucune négociation sur le fil de `serve_forever()` ; la socket d'écoute reste TCP |
 | `TestFil::test_quatre_try_independants_dans_le_source` | `test_reemission.py` | Entretien, réémission, veille du certificat et veille de la licence ne se fusionnent pas |
 | `Gardes::test_g3_le_depot_ne_connait_pas_la_licence` | `test_licence_abonnement.py` | Ni `traiter_post` ni `do_POST` ne nomment la licence : le serveur ne refuse jamais un dépôt pour elle (D-L8) |
+| `GardeDuVerrou` | `test_depot_fiable.py` | Sous `_verrou_depot` : la recherche, le nom libre et l'écriture, et aucun autre appel |
+| `GardesStructurelles::test_g2_rien_ne_dort_sous_le_verrou` | `test_limitation_auth.py` | Aucun sommeil sous les quatre verrous, chacun devant être pris |
 | `Gardes::test_g4_licence_py_ne_parle_pas_au_reseau_et_n_ecrit_pas` | `test_licence_abonnement.py` | `licence.py` n'importe aucun client réseau et n'ouvre rien en écriture |
 | `Gardes::test_g5_script_ne_connait_pas_la_duree_de_la_grace` | `test_licence_abonnement.py` | La durée de la grâce n'existe que côté Python |
 

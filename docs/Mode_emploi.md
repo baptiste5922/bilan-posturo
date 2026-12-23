@@ -572,9 +572,9 @@ les deux fichiers.
 Un envoi de bilan qui s'arrête en pleine émission (tablette mise en veille,
 Wi-Fi perdu) et reste silencieux plus de deux minutes est abandonné par le
 serveur : `technique.log` porte alors la ligne `DEPOT refus
-motif=transfert-interrompu`, sans adresse. La tablette renvoie le bilan si elle
-n'a pas eu de réponse ; si elle a reçu le refus du serveur, elle ne le renvoie
-pas et l'annonce « à transférer à la main ». Un
+motif=transfert-interrompu`, sans adresse. La tablette garde le bilan et le
+renvoie, qu'elle ait reçu ou non la réponse du serveur. Un bilan que le PC a
+déjà n'est pas écrit une seconde fois : la ligne est alors `DEPOT deja-recu`. Un
 envoi lent mais qui avance n'est jamais coupé, quelle que soit sa durée. Une
 connexion que le navigateur ouvre par anticipation et n'utilise pas ne laisse
 aucune ligne.

@@ -555,9 +555,9 @@ above). A single duration applies to both files.
 An assessment upload that stops mid-way (tablet asleep, Wi-Fi lost) and stays
 silent for more than two minutes is dropped by the server: `technique.log` then
 carries the line `DEPOT refus motif=transfert-interrompu`, with no address, and
-the tablet sends the assessment again if it got no answer; if it received the
-server's refusal, it does not send it again and shows it as "to transfer by
-hand". A slow upload that keeps moving is never
+the tablet keeps the assessment and sends it again, whether or not it got the
+server's answer. An assessment the PC already holds is not written a second
+time: the line then reads `DEPOT deja-recu`. A slow upload that keeps moving is never
 cut, whatever its total duration. A connection the browser opens in advance and
 never uses leaves no line at all.
 

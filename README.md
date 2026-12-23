@@ -237,7 +237,8 @@ connection (C6-T5).
 Unicode normalisation, truncation), `%PDF-` signature verified, 30 MB ceiling,
 write to a temporary file followed by an atomic rename. An interrupted transfer
 never leaves a partial PDF behind. Existing names are suffixed rather than
-overwritten.
+overwritten, and the very same file sent again is recognised instead of being
+written twice.
 
 **Health probe** — `GET /sante` answers `{"etat":"ok"}` without
 authentication. It is the one unauthenticated route, and deliberately so: the

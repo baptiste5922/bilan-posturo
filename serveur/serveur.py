@@ -32,7 +32,8 @@ faux coûte plus cher qu'un index absent.
                               motif_refus_racine_web), ET la saisie --config.
                               La bannière dit moins que le contenu : voir
                               docs/architecture-serveur.md.
-  Nom de fichier              assainir_nom, chemin_libre, écriture atomique.
+  Nom de fichier              assainir_nom, chemin_libre, bilan_deja_recu (C6-T11),
+                              écriture atomique.
   Journal                     journal.log, nominatif : rotation, purge, le fil
                               de purge périodique (C4-T2).
   Journal technique (C4-T1)   technique.log, conçu pour circuler : vocabulaire
