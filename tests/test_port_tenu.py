@@ -276,7 +276,8 @@ class RefusJournalise(unittest.TestCase):
             # qui démarrerait ici expire au lieu de refuser.
             processus = subprocess.run(
                 [sys.executable, "-u", os.path.join("serveur", "serveur.py")],
-                cwd=dossier, capture_output=True, text=True, timeout=30)
+                cwd=dossier, capture_output=True, encoding="utf-8", timeout=30,
+                env=dict(os.environ, PYTHONIOENCODING="utf-8"))
         sortie = processus.stdout + processus.stderr
         self.assertEqual(processus.returncode, 1, sortie)
         self.assertIn("Port {} indisponible".format(port), processus.stdout)
