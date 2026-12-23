@@ -340,11 +340,11 @@ def installer_aout(paquet, version_python, racine=RACINE):
     # Élevé : l'installeur lancé avec le jeton restreint de l'exécuteur s'arrête aussitôt. La
     # portée « utilisateur seul » est la même (même compte, même profil).
     code = subprocess.run([installe, "/quiet", "InstallAllUsers=0", "PrependPath=1",
-                           "Include_test=0", "InstallLauncherAllUsers=0"],
+                           "Include_test=0", "InstallLauncherAllUsers=1"],
                           capture_output=True, stdin=subprocess.DEVNULL, timeout=600).returncode
     dire("installeur d'août, code", code)
     R.adapter("Annexe B.1 : Python d'août installé par « /quiet InstallAllUsers=0 » lancé élevé "
-              "(mêmes options que « Install Now » avec « Add python.exe to PATH »).")
+              "(mêmes options que « Install Now » avec « Add python.exe to PATH », lanceur pour tous comme coché par défaut).")
     mineur = "".join(version_python.split(".")[:2])
     ancien = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python", "Python" + mineur)
     R.juger("B.1", "Python {} pour l'utilisateur seul".format(version_python), "sous AppData",
@@ -726,9 +726,12 @@ class Seance(object):
         profil = os.path.join(os.path.dirname(self.ancien_python), "pythonw.exe")
         b = fiche.adapter(self.bloc("B.3"), "<pythonw.exe de profil relevé au 1.6>", profil)
         e, code, _, d = self.jouer("B.3", a, b, delai=240)
-        R.juger("B.3", "-Verifier avec le Python de profil", "refus « Un compte ordinaire pourrait "
-                "modifier »", "refus attendu" if "Un compte ordinaire pourrait modifier" in e else
-                "code {}".format(code), "Un compte ordinaire pourrait modifier" in e, d)
+        if os.path.exists(profil):
+            attendu = "Un compte ordinaire pourrait modifier"
+        else:       # désinstallé au §3 : il n'y a plus de Python de profil à refuser
+            attendu = "pythonw.exe est introuvable"
+        R.juger("B.3", "-Verifier avec le Python de profil", "refus « {} »".format(attendu),
+                "refus attendu" if attendu in e else "code {}".format(code), attendu in e, d)
 
     def installation(self):
         a = self.admin

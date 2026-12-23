@@ -128,7 +128,10 @@ def suivre_la_fiche(executable, dire, mineur="3.14"):
         dire("Premier écran de l'installeur :\n" + resultat["premier"])
         if _trouver(fenetre, "Upgrade Now"):
             ecarts.append("§3.3 : l'installeur propose « Upgrade Now » : il voit un Python " + mineur + " déjà là")
-        if not _cocher(fenetre, "Use admin privileges when installing py", dire):
+        # Lanceur déjà là (celui d'août, « pour tous ») : la case est remplacée par une ligne grisée,
+        # ce que la fiche annonce.
+        if not _trouver(fenetre, "Python Launcher is already installed") \
+                and not _cocher(fenetre, "Use admin privileges when installing py", dire):
             ecarts.append("§3.3 : « Use admin privileges when installing py.exe » absente ou "
                           "non cochable")
         if not _cocher(fenetre, "Add python.exe to PATH", dire):

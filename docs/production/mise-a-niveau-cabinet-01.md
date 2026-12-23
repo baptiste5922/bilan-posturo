@@ -1,9 +1,11 @@
 # Mise à niveau à distance du cabinet pilote — de `d43350a` à `candidat-cabinet-01`
 
-> **Version du 18 décembre 2026 — à revérifier.** Corrige le brouillon du 17 décembre
+> **Version du 23 décembre 2026.** Déroulée et corrigée sur un Windows d'intégration continue
+> (`docs/essais/C1-T4b-repetition-ci.md`) ; **jamais** par Assistance rapide, sur une tablette, ni
+> à travers un redémarrage : la VM de l'annexe B reste due.
+> Version du 18 décembre : corrige le brouillon du 17 décembre
 > d'après sa revue (`docs/revues/C1-T4b-fiche.md` : M1 à M7, m1 à m9) et la livraison d1
 > de C3-T3d, fusionnée le 18 décembre (`docs/revues/C3-T3d1.md`, dernière section).
-> Jamais encore déroulée : la répétition sur VM (annexe B) la juge avant le jour J.
 > Seconde revue (`docs/revues/C1-T4b-fiche-2.md`) : M1 et m1 à m9 repris.
 
 **SHA joué (`candidat-cabinet-01`) :** `25364a6a0c5ef764b765e89654df090cb20822b4` — le même à la
@@ -778,7 +780,7 @@ le noter. Les accents peuvent sortir déformés : sans conséquence. Dans Edge I
 | « Refus de démarrer : le dossier des bilans (dossier_pdf) se trouve dans le dossier formulaire » | P12 | arrêter ; décision |
 | « Refus de démarrer : certificat.pem et cle.pem introuvable. » (ou un seul des deux noms) | données absentes de `$racine` (variante B incomplète) | reprendre le §6.2 |
 | « Certificat inutilisable : … » | certificat ou clé abîmés | §12 |
-| « Port 8000 indisponible : … » | l'ancien serveur tourne encore | §5.1 |
+| « Port 8000 indisponible : … » | un autre programme tient le port (l'ancien serveur, lui, ne provoque **pas** ce message : voir la première commande) | §5.1 |
 | « Aucun mot de passe défini. » | `config.json` absent | mauvaise `$racine` |
 | une trace Python | défaut | relever la dernière ligne ; §12 |
 
@@ -905,8 +907,8 @@ ordinaires ; `config.json` : SYSTEM et Administrateurs seulement
 
 **L'ancien démarrage** (§1.4, P5) : tout raccourci qui lançait `demarrer-serveur.bat` à
 l'ouverture de session ou depuis le Bureau est **déplacé** dans la sauvegarde, pas
-supprimé ; laissé en place, il relancerait chaque matin un second serveur, arrêté sur
-« Port 8000 indisponible » :
+supprimé ; laissé en place, il ouvrirait chaque matin une fenêtre arrêtée sur une erreur
+(« Permission denied … config.json » en variante A), qu'elle prendrait pour une panne :
 
 ```powershell
 Move-Item "<chemin du raccourci relevé au 1.4>" $sauvegarde -Force
@@ -1349,11 +1351,11 @@ Python peut alors être désinstallé (facultatif). Reste au chantier C1-T4 : re
 | P12 | `dossier_pdf` : relatif, absolu, lecteur réseau (refusé), sous `formulaire\` (refusé). | séance | §1.8 |
 | P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre au SHA candidat, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) |
 | P14 | Le réseau du PC classé « Privé ». | séance | §1.10 |
-| P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | **oui** | page de la version, avant la répétition ; B-9 |
+| P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | levé | **oui** aux deux (SHA-256), 23 décembre, `docs/essais/C1-T4b-repetition-ci.md` |
 | P16 | Espace disque : « deux fois le dossier, plus 1 Go » est une estimation. | non | B-29 |
 | P17 | Contrat de sous-traitance : la séance est un accès de prestataire ; outil à nommer à l'annexe 2 du contrat de C0-T2, en attente de relecture. | **oui** | décision de Baptiste |
 | P18 | `maintenance-cabinet-01` suit-elle l'étiquette après la semaine (§13.2) ? | non | décision de Baptiste |
-| P19 | `d43350a` tourne-t-il sous Python 3.14.11 (le `python` du `PATH` après le §3) ? Seul le retour arrière en dépend, avec `$ancienPython` en repli. | non | B-25 |
+| P19 | `d43350a` tourne-t-il sous Python 3.14.11 (le `python` du `PATH` après le §3) ? Seul le retour arrière en dépend, avec `$ancienPython` en repli. | levé | **oui**, relancé par son double-clic après le §12.3, le 23 décembre (intégration continue) |
 
 ---
 

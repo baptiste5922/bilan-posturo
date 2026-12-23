@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   nominal:
-    if: ${{ !contains(github.event.head_commit.message, '[pannes]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[pannes]') && !contains(github.event.head_commit.message, '[droits]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +45,7 @@ jobs:
         run: C:\rep\py\pilote.exe -u tests\repetition\jour_j.py --python-aout ${{ matrix.python_aout }}
 
   pannes:
+    if: ${{ !contains(github.event.head_commit.message, '[droits]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +69,7 @@ jobs:
         run: C:\rep\py\pilote.exe -u tests\repetition\pannes.py --scenario ${{ matrix.scenario }}
 
   python:
-    if: ${{ !contains(github.event.head_commit.message, '[pannes]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[pannes]') && !contains(github.event.head_commit.message, '[droits]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,3 +95,28 @@ jobs:
       - name: Les trois voies du §3
         shell: pwsh
         run: C:\rep\py\pilote.exe -u tests\repetition\experience_python.py
+
+  droits:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            embarque: amd64
+          - os: windows-11-arm
+            embarque: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Python embarqué du pilote
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          New-Item -ItemType Directory C:\rep\py | Out-Null
+          Invoke-WebRequest https://www.python.org/ftp/python/3.13.9/python-3.13.9-embed-${{ matrix.embarque }}.zip -OutFile C:\rep\embarque.zip
+          Expand-Archive C:\rep\embarque.zip C:\rep\py
+          Rename-Item C:\rep\py\python.exe pilote.exe
+      - uses: actions/checkout@v4
+      - name: Droits de la sauvegarde
+        shell: pwsh
+        run: C:\rep\py\pilote.exe -u tests\repetition\experience_droits.py

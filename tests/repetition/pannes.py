@@ -234,6 +234,7 @@ def scenario_variante_b(blocs, paquets):
                               dossier=ancienne)
     time.sleep(8)
     vus = (j.qui_repond("localhost"), j.qui_repond(seance.adresse), j.ecouteurs())
+    dire("--- double-clic oublié\n" + "\n".join(oublie.lignes())[-900:])
     R.juger("8.4", "variante B : ancien raccourci oublié et double-cliqué", "aucun second serveur",
             "localhost, adresse, écoutes : {}".format(vus), vus[:2] == ("candidat", "candidat")
             and "Ctrl+C pour arr" not in "\n".join(oublie.lignes()))
