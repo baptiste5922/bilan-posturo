@@ -482,6 +482,9 @@ Le constat qui fait foi est la ligne `Chiffrement :` de `-Verifier` (§8.2).
 3. **Relever** (P8) : modèle, navigateur et version, l'adresse qu'elle ouvre, et ce
    qu'affiche « Choisir le dossier… » : un nom de dossier, ou « Ce navigateur ne permet
    pas de choisir le dossier » (`d43350a:formulaire/script.js:814`).
+4. **Fermer tous les onglets du formulaire**, une fois les points 1 à 3 faits, et ne le
+   rouvrir qu'au §9 : une page restée ouverte garde l'ancien code et réécrit son brouillon
+   par-dessus celui de la nouvelle.
 
 ---
 
@@ -1088,6 +1091,8 @@ D'après `docs/references-visuelles/CONSTAT-2026-11-06-C1-T4a.md` (E1 à E7, N1)
   saisie n'est pas perdue ;
 - si le formulaire ne se charge pas, un message renvoie au favori « Formulaire — secours V1 » ;
 - un second appui sur « Générer le PDF » pendant un export est ignoré ;
+- **Dire :** « Après « Générer le PDF », ne touchez plus l'écran jusqu'au message de
+  fin. » « Restaurer » et « Nouveau bilan » restent actifs pendant l'export ;
 - **inchangés** : le nom du fichier PDF, et le PDF lui-même.
 
 **Défauts connus de cet affichage**, corrigés dans une version suivante (C6-T11). Chaque
