@@ -175,6 +175,9 @@ class Documentation(unittest.TestCase):
         # doivent plus annoncer trois générations d'archives.
         self.assertIn("six mois", self.lire("docs", "LISEZMOI.txt"))
         self.assertIn("six months", self.lire("docs", "READ-ME-FIRST.txt"))
+        # Le mode d'emploi aussi (C9-T4) : le praticien n'y lit plus « N par défaut ».
+        self.assertEqual(serveur.CONSERVATION_MOIS_DEFAUT, 6)
+        self.assertIn("six mois", self.lire("docs", "Mode_emploi.md"))
         for nom in ("LISEZMOI.txt", "READ-ME-FIRST.txt"):
             with self.subTest(document=nom):
                 self.assertNotIn("journal.log.3", self.lire("docs", nom))
