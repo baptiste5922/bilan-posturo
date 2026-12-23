@@ -82,6 +82,9 @@ Tap the PDF generation button at the bottom of the form. Two things happen:
 1. The PDF is sent to the PC and lands in `C:\Bilan_entrants`
 2. A copy is downloaded onto the tablet
 
+With a chosen folder, a second assessment of the same patient on the same day is
+named "…-2.pdf": the first one stays.
+
 A coloured banner then says where the assessment is (the messages themselves
 are in French):
 
@@ -130,7 +133,9 @@ assessment needs something. It names nobody.
 - "Ne fermez pas cette page : la saisie y est encore" (do not close this page,
   what you typed is still in it): what is on screen is the only reliable trace of
   an assessment. Do not close or reload the page. "Nouveau bilan" (new
-  assessment) warns before erasing it.
+  assessment) warns before erasing it. If the tablet is out of space, this
+  reminder disappears when the page closes: write down the patient's name and
+  tell support before closing it.
 - To send support a screenshot, **capture the assessment banner, not the list**:
   the list shows patient names.
 - "liste illisible" (unreadable list): close Chrome completely and reopen the

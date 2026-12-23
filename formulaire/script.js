@@ -460,7 +460,15 @@ async function exporterBilanPDF() {
         }
 
         if (copie) sansCopie.delete(cle);
-        if (estInscrit(cle)) inscrireATransferer(cle, nomFichier, !!copie, date);
+        // Le fichier de la tablette peut porter un autre nom : c'est celui-là
+        // qu'il faudra transférer.
+        const nomLocal = (copie && copie.nom) || nomFichier;
+        nomsConnus.set(cle, nomLocal);
+        // « C'est fait » a pu passer pendant la copie : ce qu'un geste doit
+        // encore sauver revient dans la liste.
+        if (sort.etat === "refuse" || sort.etat === "hors-file" || estRefusee(cle)) {
+            inscrireATransferer(cle, nomLocal, !!copie, date);
+        }
 
         // La saisie reste la seule version sûre tant que le PC n'a pas le bilan
         // et que la file ne le garde pas avec sa copie (§7.5, Q3).
@@ -758,7 +766,11 @@ async function ecoulerVraiment() {
         // redite. Elle ne quitte la file qu'une fois son inscription écrite (Q2).
         if (estRefusee(cle)) {
             dejaRefusees.add(entree.id);
-            if (!listeNonEcrite) await retirerDeLaFile(entree.id);
+            // Appris d'un autre onglet, ou d'une page d'avant : le délai court d'ici.
+            if (!refusConnus.has(cle)) refusConnus.set(cle, Date.now());
+            if (!listeNonEcrite && Date.now() - refusConnus.get(cle) >= DELAI_RETRAIT_REFUS) {
+                await retirerDeLaFile(entree.id);
+            }
             continue;
         }
 
@@ -780,10 +792,11 @@ async function ecoulerVraiment() {
             // indéfiniment ne ferait qu'encombrer la file.
             console.error("Dépôt refusé définitivement :", entree.nom, depot.motif);
             const copie = !sansCopie.has(cle);
-            refusConnus.add(cle);
-            inscrireATransferer(cle, entree.nom, copie, entree.date);
-            nouveaux.push({ nom: entree.nom, motif: depot.motif, copie: copie });
-            resultats[entree.id] = { etat: "refuse", nom: entree.nom, motif: depot.motif };
+            const nom = nomsConnus.get(cle) || entree.nom;
+            refusConnus.set(cle, Date.now());
+            inscrireATransferer(cle, nom, copie, entree.date);
+            nouveaux.push({ nom: nom, motif: depot.motif, copie: copie });
+            resultats[entree.id] = { etat: "refuse", nom: nom, motif: depot.motif };
             continue;
         }
 
@@ -889,11 +902,13 @@ function majBarreAttente() {
  * survivre au rechargement : un identifiant, la date, la copie. Ni nom ni motif.
  */
 const CLE_A_TRANSFERER = "bilan-posturo-a-transferer";
+// ms : un refusé reste en file au moins ce temps, que sa mention atteigne le disque.
+const DELAI_RETRAIT_REFUS = 10000;
 let restantsEnFile = 0;               // null : file illisible
 let aTransferer = [];                 // [{ id, date, copie }]
 let listeNonEcrite = false;           // stockage refusé : la mémoire fait foi
 const nomsConnus = new Map();         // clé -> nom, pour cette page seulement
-const refusConnus = new Set();        // clés des bilans que le PC a refusés
+const refusConnus = new Map();        // clé d'un refusé -> instant où cette page l'a su
 const sansCopie = new Set();          // clés des bilans sans PDF sur la tablette
 let saisieSeule = null;               // clé du bilan que seul l'écran garde sûrement
 let saisieDeCote = null;              // { cle, brut } : la même, mise de côté par « Restaurer »
@@ -920,12 +935,16 @@ function estRefusee(cle) {
 
 /** La liste telle qu'un autre onglet, ou la page d'avant, l'a laissée. */
 function relireListe() {
-    if (listeNonEcrite) return;
     try {
-        aTransferer = JSON.parse(localStorage.getItem(CLE_A_TRANSFERER) || "[]")
+        const ecrite = JSON.parse(localStorage.getItem(CLE_A_TRANSFERER) || "[]")
             .filter(function (e) {
                 return e && typeof e.id === "string" && typeof e.date === "string";
             });
+        // Dernière écriture échouée : la mémoire n'est pas sur le disque, on
+        // réunit, et à identifiant égal elle prime. Un bilan acquitté ailleurs
+        // peut revenir : signaler deux fois plutôt que taire.
+        aTransferer = !listeNonEcrite ? ecrite
+            : ecrite.filter(function (e) { return !estInscrit(e.id); }).concat(aTransferer);
     } catch (erreur) {
         console.error("Liste à transférer illisible :", erreur && erreur.name);
     }
@@ -1068,7 +1087,8 @@ function bandeauTenu() {
 /** Le message de fin d'export : il porte sur ce bilan-là. */
 function annoncerExport(sort, copie, id) {
     const surTablette = copie && "Bilan " + (copie.dossier
-        ? "enregistré dans le dossier « " + copie.dossier + " »"
+        ? "enregistré dans le dossier « " + copie.dossier + " » sous le nom « "
+          + copie.nom + " »"
         : "téléchargé sur la tablette");
     const echouee = "La copie sur la tablette a échoué";
     const cause = CAUSES_ENVOI[sort.cause];   // absente quand le PC a tranché
@@ -1131,6 +1151,15 @@ function annoncerExport(sort, copie, id) {
     annoncer.tenu = tenu;
 }
 
+/** R2 : ce qui attend encore, et pourquoi. `ids` : les bilans que ce message suit. */
+function direEnAttente(tournee, ids) {
+    const cause = CAUSES_ENVOI[tournee.cause];
+    annoncer((tournee.restants === 1
+        ? "Le bilan est toujours en attente : "
+        : "Les bilans sont toujours en attente : ") + cause.phrase + "." + cause.geste,
+        "avertissement", true, { ids: ids, cause: tournee.cause });
+}
+
 /** La réponse à « Réessayer maintenant » : où en sont les bilans qui attendaient. */
 function annoncerReprise(tournee) {
     if (tournee.illisible) {
@@ -1141,11 +1170,7 @@ function annoncerReprise(tournee) {
     } else if (tournee.refuses) {
         return;                        // la tournée vient de le dire (R3)
     } else if (tournee.restants) {
-        const cause = CAUSES_ENVOI[tournee.cause];
-        annoncer((tournee.restants === 1
-            ? "Le bilan est toujours en attente : "
-            : "Les bilans sont toujours en attente : ") + cause.phrase + "." + cause.geste,
-            "avertissement", true, { ids: tournee.attendent });
+        direEnAttente(tournee, tournee.attendent);
     } else {
         annoncer("Plus aucun bilan en attente d'envoi.", "succes");
     }
@@ -1165,6 +1190,11 @@ function actualiserAttente(tournee, entrees) {
 
     if (attente.ids) {
         attente.ids = attente.ids.filter(function (id) { return !depose(id); });
+        if (tournee.restants && tournee.cause && tournee.cause !== attente.cause) {
+            // Ceux qui sont partis sans avoir été vus déposés restent suivis :
+            // sinon on les dirait « sur le PC » à tort.
+            direEnAttente(tournee, Array.from(new Set(attente.ids.concat(tournee.attendent))));
+        }
         if (tournee.restants !== 0) return;
         // « Maintenant sur le PC » seulement si chacun y a été vu partir.
         annoncer(attente.ids.length ? "Plus aucun bilan en attente d'envoi."
@@ -2787,6 +2817,23 @@ async function dossierMemorise() {
 }
 
 /**
+ * Le premier nom que rien ne porte dans le dossier : aucun bilan n'y en écrase
+ * un autre. Une réponse douteuse lève, et l'on télécharge : Chrome numérote.
+ */
+async function nomLibre(dossier, nomFichier) {
+    for (let rang = 1; rang <= 99; rang += 1) {
+        const nom = rang === 1 ? nomFichier : nomFichier.replace(/\.pdf$/, "-" + rang + ".pdf");
+        try {
+            await dossier.getFileHandle(nom);
+        } catch (erreur) {
+            if (erreur.name === "NotFoundError") return nom;
+            if (erreur.name !== "TypeMismatchError") throw erreur;
+        }
+    }
+    throw new Error("aucun nom libre dans le dossier");
+}
+
+/**
  * Écrit le PDF sur la tablette : dans le dossier choisi si possible, sinon
  * par un téléchargement classique.
  */
@@ -2795,11 +2842,12 @@ async function enregistrerSurTablette(pdf, nomFichier) {
 
     if (dossier) {
         try {
-            const fichier = await dossier.getFileHandle(nomFichier, { create: true });
+            const nom = await nomLibre(dossier, nomFichier);
+            const fichier = await dossier.getFileHandle(nom, { create: true });
             const flux = await fichier.createWritable();
             await flux.write(pdf.output("blob"));
             await flux.close();
-            return { ok: true, dossier: dossier.name };
+            return { ok: true, dossier: dossier.name, nom: nom };
         } catch (erreur) {
             // Dossier supprimé, déplacé, ou support plein : on ne perd pas
             // le bilan pour autant

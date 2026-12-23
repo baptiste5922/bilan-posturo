@@ -83,6 +83,9 @@ produisent :
 1. Le PDF part vers le PC et arrive dans `C:\Bilan_entrants`
 2. Une copie est téléchargée sur la tablette
 
+Avec un dossier choisi, un second bilan du même patient le même jour s'appelle
+« …-2.pdf » : le premier reste.
+
 Un bandeau de couleur dit ensuite où est le bilan :
 
 - **Vert** — le bilan est arrivé sur le PC. « Plus aucun bilan en attente
@@ -128,7 +131,9 @@ demande quelque chose. Il ne nomme personne.
   Prévenir le support.
 - « Ne fermez pas cette page : la saisie y est encore » : ce qui est à l'écran
   est la seule trace sûre d'un bilan. Ne pas fermer ni recharger la page.
-  « Nouveau bilan » prévient avant d'effacer cette saisie.
+  « Nouveau bilan » prévient avant d'effacer cette saisie. Si la tablette n'a
+  plus de place, ce rappel disparaît quand la page se ferme : noter le nom du
+  patient et prévenir le support avant de la fermer.
 - Pour envoyer une capture d'écran au support, **capturer le bandeau des bilans,
   pas la liste** : la liste porte des noms de patients.
 - « liste illisible » : fermer entièrement Chrome puis rouvrir le formulaire ;

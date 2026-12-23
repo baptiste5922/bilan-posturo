@@ -110,19 +110,21 @@ const MUTATIONS = {
           avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
     Q2: { attendu: "N15", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
           fichier: "formulaire/script.js",
-          avant: "inscrireATransferer(cle, entree.nom, copie, entree.date);",
-          apres: "inscrireATransferer(cle, entree.nom, copie, entree.date);\n"
+          avant: "inscrireATransferer(cle, nom, copie, entree.date);",
+          apres: "inscrireATransferer(cle, nom, copie, entree.date);\n"
                + "            await retirerDeLaFile(entree.id);" },
     Q2s: { attendu: "N16", quoi: "le refusé quitte la file sans inscription écrite",
            fichier: "formulaire/script.js",
-           avant: "if (!listeNonEcrite) await retirerDeLaFile(entree.id);",
-           apres: "await retirerDeLaFile(entree.id);" },
+           avant: "!listeNonEcrite && Date.now()", apres: "Date.now()" },
     Q3: { attendu: "N11, N13, N17", quoi: "la barre tait que la saisie est la seule trace",
           fichier: "formulaire/script.js",
           avant: "if (saisieSeule || saisieDeCote) phrases.push(", apres: "if (false) phrases.push(" },
     Q3c: { attendu: "N17", quoi: "les confirmations n'avertissent plus",
            fichier: "formulaire/script.js",
            avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " },
+    H1: { attendu: "N19", quoi: "le refusé quitte la file sans délai",
+          fichier: "formulaire/script.js",
+          avant: "Date.now() - refusConnus.get(cle) >= DELAI_RETRAIT_REFUS", apres: "true" },
     // Le serveur (C6-T11 e2). La perte du refus n'est à coup sûr que sous Windows.
     S1: { attendu: "P10 (sous Windows)", quoi: "le corps d'un refus n'est plus lu",
           fichier: "serveur/serveur.py",
@@ -1511,6 +1513,8 @@ async function n16(s) {
     await mettre(page, JSON.stringify(NON_PDF), "Essai-refuse");
     await page.retrouverLeReseau();
     await page.attendreMessage(R3_UN(nomBilan("Essai-refuse")));
+    // Le délai d'un refusé passé, seule l'écriture manquante le retient.
+    await page.evaluer("Date.now = ((avant) => () => avant() + 11000)(Date.now), true");
     for (let i = 0; i < 3; i += 1) await page.evaluer("ecoulerFile().then(() => true)");
     assert.strictEqual(await laListe(page), null, "le stockage n'était pas plein");
     assert.strictEqual(page.depots, 1, "le refusé a été renvoyé");
@@ -1575,6 +1579,46 @@ async function n17(s) {
         "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette.");
 }
 
+// Ce que Chrome rend d'un nom pris, par un fichier ou par un dossier.
+const DOSSIER_OPFS = "(await navigator.storage.getDirectory())"
+    + ".getDirectoryHandle('Bilans', { create: true })";
+
+/** Un nom libre dans un vrai dossier de Chrome ; puis un refus, et l'arrêt. */
+async function n19(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    const nom = nomBilan("Essai-dossier");
+    const suivi = (rang) => nom.replace(".pdf", "-" + rang + ".pdf");
+    // Le dossier privé du navigateur tient lieu de celui que la personne choisit.
+    await page.evaluer("(async () => { const d = await " + DOSSIER_OPFS + ";"
+        + " const f = await (await d.getFileHandle(" + JSON.stringify(nom)
+        + ", { create: true })).createWritable();"
+        + " await f.write('ancien'); await f.close();"
+        + " await d.getDirectoryHandle(" + JSON.stringify(suivi(2)) + ", { create: true });"
+        + " await ecrireReglage('dossier-bilans', d); return true; })()");
+    assert.strictEqual((await page.exporter("Essai-dossier")).message,
+        "Bilan enregistré dans le dossier « Bilans » sous le nom « " + suivi(3)
+        + " » et déposé sur le PC : " + nom);
+    const [ancien, nouveau] = await page.evaluer("(async () => { const d = await "
+        + DOSSIER_OPFS + "; const lire = async (n) =>"
+        + " (await (await d.getFileHandle(n)).getFile()).text(); return [await lire("
+        + JSON.stringify(nom) + "), (await lire(" + JSON.stringify(suivi(3))
+        + ")).slice(0, 5)]; })()");
+    assert.deepStrictEqual([ancien, nouveau], ["ancien", "%PDF-"]);
+
+    // Refus, tournée, Chrome tué avant que la liste soit sur le disque.
+    await mettre(page, JSON.stringify(NON_PDF), "Essai-perdu");
+    await page.retrouverLeReseau();
+    await page.attendreMessage(R3_UN(nomBilan("Essai-perdu")));
+    await page.evaluer("ecoulerFile().then(() => true)");
+    tablette.processus.kill("SIGKILL");
+    await attendreSortie(tablette.processus, 10000);
+    const reprise = (await s.ouvrir({ reprendre: tablette })).page;
+    await reprise.charger(s.base);
+    await barreDe(reprise, A_TRANSFERER(1));
+}
+
 const CAS = [
     ["N0 témoins", n0],
     ["N1 dépôt nominal", n1],
@@ -1595,6 +1639,7 @@ const CAS = [
     ["N16 stockage plein puis rechargement", n16],
     ["N17 la saisie qui n'existe qu'à l'écran", n17],
     ["N18 Chrome tué devant un proposé", n18],
+    ["N19 nom libre dans le dossier, refus gardé", n19],
     ["P5 file illisible", p5],
     ["P10 refus reçu", p10]
 ];

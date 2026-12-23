@@ -9,7 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
- *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c, E2d)
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c, E2d, H1 à H7)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -81,12 +81,11 @@ const MUTATIONS = {
     Q1: { attendu: "Q1", quoi: "« C'est fait » acquitte sans demander",
           avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
     Q2: { attendu: "Q2a", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
-          avant: "inscrireATransferer(cle, entree.nom, copie, entree.date);",
-          apres: "inscrireATransferer(cle, entree.nom, copie, entree.date);\n"
+          avant: "inscrireATransferer(cle, nom, copie, entree.date);",
+          apres: "inscrireATransferer(cle, nom, copie, entree.date);\n"
                + "            await retirerDeLaFile(entree.id);" },
     Q2s: { attendu: "Q2b", quoi: "le refusé quitte la file sans inscription écrite",
-           avant: "if (!listeNonEcrite) await retirerDeLaFile(entree.id);",
-           apres: "await retirerDeLaFile(entree.id);" },
+           avant: "!listeNonEcrite && Date.now()", apres: "Date.now()" },
     Q2r: { attendu: "Q0, Q2c", quoi: "une inscription n'est pas reconnue après rechargement",
            avant: "return refusConnus.has(cle) || estInscrit(cle);",
            apres: "return refusConnus.has(cle);" },
@@ -111,7 +110,24 @@ const MUTATIONS = {
           avant: "boutonListe.textContent = \"C'est fait\";\n    masquerListeBientot();",
           apres: "boutonListe.textContent = \"C'est fait\";" },
     Q7: { attendu: "Q7", quoi: "l'identifiant ne porte pas la date",
-          avant: "+ \" \" + date;", apres: ";" }
+          avant: "+ \" \" + date;", apres: ";" },
+    // C6-T10, e2 : les restes de la file.
+    H1: { attendu: "e2-L1", quoi: "le refusé quitte la file sans délai",
+          avant: "Date.now() - refusConnus.get(cle) >= DELAI_RETRAIT_REFUS", apres: "true" },
+    H2: { attendu: "e2-L2", quoi: "après la copie, seul un bilan encore inscrit est réinscrit",
+          avant: "if (sort.etat === \"refuse\" || sort.etat === \"hors-file\" || estRefusee(cle)) {",
+          apres: "if (estInscrit(cle)) {" },
+    H3: { attendu: "e2-L3", quoi: "la liste n'est pas relue après une écriture échouée",
+          avant: "function relireListe() {\n    try {",
+          apres: "function relireListe() {\n    if (listeNonEcrite) return;\n    try {" },
+    H4: { attendu: "e2-L4", quoi: "la cause d'un « toujours en attente » n'est pas comparée",
+          avant: "tournee.cause && tournee.cause !== attente.cause) {", apres: "false) {" },
+    H5: { attendu: "e2-L5", quoi: "le nom n'est pas cherché dans le dossier",
+          avant: "await dossier.getFileHandle(nom);", apres: "return nom;" },
+    H6: { attendu: "e2-L6", quoi: "toute réponse du dossier vaut « libre »",
+          avant: "if (erreur.name === \"NotFoundError\") return nom;", apres: "return nom;" },
+    H7: { attendu: "e2-L7", quoi: "c'est le nom de la file qui est cité",
+          avant: "const nom = nomsConnus.get(cle) || entree.nom;", apres: "const nom = entree.nom;" }
 };
 
 /** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
@@ -152,6 +168,7 @@ function faireHorloge() {
         clearTimeout(prevue) {
             if (!prevues.delete(prevue)) clearTimeout(prevue);
         },
+        ecoule: () => maintenant,
         avancer(ms) {
             const fin = maintenant + ms;
             for (;;) {
@@ -210,7 +227,12 @@ function charger(reponsesFetch, commun = {}) {
         querySelectorAll() { return [this]; }
     });
     const horloge = faireHorloge();
-    const tablette = { echec: false, sorties: 0, questions: [], confirmer: true };
+    const tablette = { echec: false, sorties: 0, questions: [], confirmer: true,
+                       telecharges: [] };
+    // `Date.now()` avance avec les minuteries : le délai d'un refusé se mesure.
+    class DateSimulee extends Date {
+        static now() { return Date.now() + horloge.ecoule(); }
+    }
     const canvas = () => ({
         width: 100, height: 100,
         getContext: () => ({ fillStyle: "", fillRect() {}, drawImage() {} }),
@@ -220,7 +242,7 @@ function charger(reponsesFetch, commun = {}) {
         confirm(question) { tablette.questions.push(question); return tablette.confirmer; },
         console: { log() {}, warn() {}, error() {} },
         setTimeout: horloge.setTimeout, clearTimeout: horloge.clearTimeout,
-        setInterval: () => 0, Promise, Date, JSON, Math, AbortController,
+        setInterval: () => 0, Promise, Date: DateSimulee, JSON, Math, AbortController,
         fetch: reponsesFetch,
         indexedDB: commun.base || faireIndexedDB(),
         getComputedStyle: () => ({ getPropertyValue: () => "#FFFFFF", backgroundColor: "#FFFFFF" }),
@@ -239,7 +261,10 @@ function charger(reponsesFetch, commun = {}) {
                     addPage() {}, setFillColor() {}, rect() {}, addImage() {},
                     setFontSize() {}, setTextColor() {}, text() {},
                     output: () => octets,
-                    save() { if (tablette.echec) throw new Error("copie refusée"); }
+                    save(nom) {
+                        if (tablette.echec) throw new Error("copie refusée");
+                        tablette.telecharges.push(nom);
+                    }
                 };
             } }
         },
@@ -331,6 +356,7 @@ const reponse = (statut, corps) => Promise.resolve({
     console.log("7. file multiple : une seule tentative, accord du pluriel");
 
     await casC6T11();
+    await casC6T10();
 
     if (echecs.length) throw new Error(echecs.length + " cas en échec : " + echecs.join(" ; "));
     console.log("\nTout est vert.");
@@ -520,6 +546,42 @@ function retenue() {
     return { promesse, lacher };
 }
 
+/**
+ * Le dossier choisi sur la tablette, tel que Chrome 159 répond : sans `create`,
+ * NotFoundError pour un nom libre, TypeMismatchError pour un nom de dossier.
+ */
+function faireDossier(contenu = {}) {
+    const fichiers = new Map(Object.entries(contenu));     // null : un sous-dossier
+    const erreur = (nom) => Object.assign(new Error(nom), { name: nom });
+    const dossier = {
+        name: "Bilans", fichiers, attente: null, refus: null,
+        queryPermission: () => Promise.resolve("granted"),
+        async getFileHandle(nom, options) {
+            // Le test d'existence échoue, la création passerait : rien à écraser.
+            if (dossier.refus && !(options && options.create)) throw erreur(dossier.refus);
+            if (fichiers.get(nom) === null) throw erreur("TypeMismatchError");
+            if (!fichiers.has(nom)) {
+                if (!(options && options.create)) throw erreur("NotFoundError");
+                fichiers.set(nom, "");
+            }
+            return { createWritable: async () => {
+                if (dossier.attente) await dossier.attente;
+                return { write: async (blob) => { fichiers.set(nom, String(blob)); },
+                         close: async () => {} };
+            } };
+        }
+    };
+    return dossier;
+}
+
+async function choisirDossier(c, dossier) {
+    c.window.showDirectoryPicker = () => {};
+    await c.ecrireReglage("dossier-bilans", dossier);
+}
+
+const DANS_LE_DOSSIER = (nom) => "Bilan enregistré dans le dossier « Bilans » sous le nom « "
+    + nom + " »";
+
 const echecs = [];
 async function cas(nom, essai) {
     let garde;
@@ -592,7 +654,11 @@ async function casC6T11() {
         pc.depots.length = 0;
         await c.ecoulerFile();
         assert.deepStrictEqual(pc.depots, [nomDe("Ancien"), nomDe("Garde")]);
+        assert.deepStrictEqual(nomsEnFile(base), [nomDe("Refuse")], "10 s encore en file");
+        c._horloge.avancer(10000);
+        await c.ecoulerFile();
         assert.deepStrictEqual(fileDe(base), []);
+        assert.strictEqual(pc.depots.length, 2);
     });
 
     await cas("T3 refus définitif à la reprise : le bilan est nommé, sans geste comme avec", async () => {
@@ -773,13 +839,9 @@ async function casC6T11() {
         // T, quand un dossier a été choisi.
         ({ c, pc, base } = await poste());
         c.window.showDirectoryPicker = () => {};
-        await c.ecrireReglage("dossier-bilans", {
-            name: "Bilans", queryPermission: () => Promise.resolve("granted"),
-            getFileHandle: () => Promise.resolve({ createWritable: () => Promise.resolve(
-                { write: () => Promise.resolve(), close: () => Promise.resolve() }) })
-        });
+        await choisirDossier(c, faireDossier());
         await exporter(c, "Dossier");
-        attendu(c, "Bilan enregistré dans le dossier « Bilans » et déposé sur le PC : "
+        attendu(c, DANS_LE_DOSSIER(nomDe("Dossier")) + " et déposé sur le PC : "
                  + nomDe("Dossier"), "succes");
     });
 
@@ -1313,6 +1375,8 @@ async function casApresReaudit() {
         // L'arrêt : la page disparaît avant toute autre tournée.
         const { c, pc, base, stockage } = await recharger(avant);
         assert.strictEqual(pc.depots.length, 1, "reconnu au rechargement, pas renvoyé");
+        c._horloge.avancer(10000);
+        await c.ecoulerFile();
         assert.deepStrictEqual(fileDe(base), []);
         assert.strictEqual(barre(c), A_TRANSFERER(1));
 
@@ -1365,6 +1429,7 @@ async function casApresReaudit() {
         assert.strictEqual(listeEcrite(stockage).length, 1);
         assert.strictEqual(barre(c), A_TRANSFERER(1), "ni « en attente », ni « automatiquement »");
         assert.strictEqual(reessayerVisible(c), false);
+        c._horloge.avancer(10000);
         await c.ecoulerFile();
         assert.deepStrictEqual(fileDe(base), []);
         assert.strictEqual(pc.depots.length, 1);
@@ -1386,12 +1451,18 @@ async function casApresReaudit() {
         avant.stockage.panne = true;
         await avant.c.mettreEnFile("x", nomDe("Un"));
         avant.pc.depot = refuse;
-        for (let i = 0; i < 3; i += 1) await avant.c.ecoulerFile();
+        // Le délai passé : seule l'écriture manquante retient encore le refusé.
+        for (let i = 0; i < 3; i += 1) {
+            await avant.c.ecoulerFile();
+            avant.c._horloge.avancer(10000);
+        }
         assert.deepStrictEqual(nomsEnFile(avant.base), [nomDe("Un")]);
         assert.strictEqual(avant.pc.depots.length, 1, "le refusé a été renvoyé");
         assert.strictEqual(barre(avant.c), A_TRANSFERER(1));
 
         const { c, pc, base } = await recharger(avant);
+        c._horloge.avancer(10000);
+        await c.ecoulerFile();
         assert.strictEqual(pc.depots.length, 2);
         assert.deepStrictEqual(nomsEnFile(base), [nomDe("Un")]);
         assert.strictEqual(barre(c), A_TRANSFERER(1));
@@ -1704,5 +1775,187 @@ async function casApresReaudit() {
         nouveauBilan(c);
         assert.strictEqual(vu(c), "Nouvelle fiche vierge.");
         assert.strictEqual(barre(c), A_TRANSFERER(1));
+    });
+}
+
+/* ============= C6-T10, e2 : les restes de la file, dans la page ============= */
+
+async function casC6T10() {
+    await cas("e2-L1 le refusé reste 10 s en file, quel que soit l'onglet qui l'apprend", async () => {
+        const a = await demarrer(await poste());
+        await a.c.mettreEnFile("x", nomDe("Un"));
+        a.pc.depot = refuse;
+        await a.c.ecoulerFile();
+        a.c._horloge.avancer(9000);
+        await a.c.ecoulerFile();
+        assert.deepStrictEqual(nomsEnFile(a.base), [nomDe("Un")], "à 9 s, encore en file");
+
+        // Un autre onglet l'apprend maintenant : ses 10 s commencent maintenant.
+        const b = await demarrer(await poste(a));
+        assert.strictEqual(barre(b.c), A_TRANSFERER(1));
+        b.c._horloge.avancer(9000);
+        await b.c.ecoulerFile();
+        assert.deepStrictEqual(nomsEnFile(a.base), [nomDe("Un")], "l'autre onglet attend aussi");
+        a.c._horloge.avancer(1000);
+        await a.c.ecoulerFile();
+        assert.deepStrictEqual(fileDe(a.base), [], "à 10 s, retiré");
+        assert.strictEqual(a.pc.depots.length, 1, "le refusé a été renvoyé");
+
+        const d = await demarrer(await poste());
+        await d.c.mettreEnFile("x", nomDe("Deux"));
+        d.pc.depot = refuse;
+        await d.c.ecoulerFile();
+        const e = await demarrer(await poste(d));
+        e.c._horloge.avancer(10000);
+        await e.c.ecoulerFile();
+        assert.deepStrictEqual(fileDe(d.base), []);
+    });
+
+    await cas("e2-L2 « C'est fait » pendant la copie : le bilan est réinscrit, avec son sort", async () => {
+        const sorts = [
+            ["refusé", async (t) => { t.pc.depot = refuse; }],
+            ["hors file", async (t) => { t.base._pannes.add = "commit"; t.pc.eteindre(); }],
+            ["refusé par une tournée", async (t) => { t.pc.eteindre(); }]
+        ];
+        for (const [sort, regler] of sorts) {
+            for (const reussie of [true, false]) {
+                const t = await demarrer(await poste());
+                await regler(t);
+                const dossier = faireDossier();
+                const copie = retenue();
+                dossier.attente = copie.promesse;
+                await choisirDossier(t.c, dossier);
+                const fini = exporter(t.c, "Jour");
+                await jusqua(() => dossier.fichiers.size === 1);
+                if (sort === "refusé par une tournée") {
+                    t.pc.depot = refuse;
+                    await t.c.ecoulerFile();
+                }
+                toucherListe(t.c);
+                toucherListe(t.c);
+                assert.deepStrictEqual(listeEcrite(t.stockage), [], sort + " : acquitté");
+                if (!reussie) {
+                    t.c._tablette.echec = true;
+                    dossier.fichiers.get = () => { throw new Error("disque"); };
+                    copie.lacher(Promise.reject(new Error("copie refusée")));
+                } else {
+                    copie.lacher();
+                }
+                await fini;
+                assert.deepStrictEqual(listeEcrite(t.stockage).map((e) => e.copie), [reussie],
+                                       sort + ", copie " + (reussie ? "réussie" : "échouée"));
+                // Refusé par une tournée, l'export le dit « en file » : avec sa
+                // copie, il ne retient pas l'écran (C6-T11, inchangé).
+                const retient = !(reussie && sort === "refusé par une tournée");
+                assert.strictEqual(barre(t.c), (reussie ? A_TRANSFERER(1) : NULLE_PART(1))
+                                   + (retient ? " " + SAISIE : ""));
+            }
+        }
+    });
+
+    await cas("e2-L3 deux onglets, stockage plein puis libéré : trois bilans, aucun doublon", async () => {
+        const a = await demarrer(await poste());
+        const b = await demarrer(await poste(a));
+        a.base._pannes.add = "commit";
+        a.pc.eteindre();
+        const dossier = faireDossier();
+        const copie = retenue();
+        dossier.attente = copie.promesse;
+        await choisirDossier(a.c, dossier);
+        const fini = exporter(a.c, "Un");
+        await jusqua(() => dossier.fichiers.size === 1);
+        // Le stockage se remplit pendant la copie : « la copie est là » reste en mémoire.
+        a.stockage.panne = true;
+        copie.lacher();
+        await fini;
+        assert.deepStrictEqual(listeEcrite(a.stockage).map((e) => e.copie), [false]);
+
+        a.stockage.panne = false;
+        await choisirDossier(a.c, null);           // l'autre onglet télécharge
+        const connus = () => JSON.parse(vm.runInContext("JSON.stringify(aTransferer)", a.c));
+        await exporter(b.c, "Deux");
+        assert.strictEqual(connus().length, 2);
+        await exporter(b.c, "Trois");
+        assert.strictEqual(connus().length, 3);
+        assert.strictEqual(new Set(connus().map((e) => e.id)).size, 3);
+        // À identifiant égal, la mémoire : « Un » garde sa copie.
+        assert.strictEqual(connus().filter((e) => e.id === listeEcrite(a.stockage)[0].id
+                                           && e.copie).length, 1);
+    });
+
+    await cas("e2-L4 « toujours en attente » redit la cause quand elle change", async () => {
+        const a = await avecUnAncien();
+        await reessayer(a.c);
+        assert.strictEqual(vu(a.c), R2_UN(MUET));
+        a.pc.depot = () => reponse(401, {});
+        await a.c.ecoulerFile();
+        attendu(a.c, R2_UN(IDENTIFIANTS), "avertissement");
+        a.pc.allumer();
+        await a.c.ecoulerFile();
+        attendu(a.c, F2, "succes");
+
+        // Un bilan parti par un autre onglet n'a pas été vu déposé : pas de « sur le PC ».
+        const b = await avecUnAncien();
+        await b.c.mettreEnFile("y", nomDe("Autre"));
+        await reessayer(b.c);
+        assert.strictEqual(vu(b.c), R2_PLUSIEURS(MUET));
+        await b.c.retirerDeLaFile(fileDe(b.base)[0].id);
+        b.pc.depot = () => reponse(401, {});
+        await b.c.ecoulerFile();
+        assert.strictEqual(vu(b.c), R2_UN(IDENTIFIANTS));
+        b.pc.allumer();
+        await b.c.ecoulerFile();
+        attendu(b.c, R1, "succes");
+    });
+
+    await cas("e2-L5 un nom pris dans le dossier n'est pas écrasé, et l'écran cite le nom écrit", async () => {
+        const { c, pc } = await demarrer(await poste());
+        const nom = nomDe("Jour");
+        const suivi = (rang) => nom.replace(".pdf", "-" + rang + ".pdf");
+        const dossier = faireDossier({ [nom]: "ancien", [suivi(2)]: null });
+        await choisirDossier(c, dossier);
+        await exporter(c, "Jour");
+        attendu(c, DANS_LE_DOSSIER(suivi(3)) + " et déposé sur le PC : " + nom, "succes");
+        assert.strictEqual(dossier.fichiers.get(nom), "ancien");
+        assert.strictEqual(dossier.fichiers.get(suivi(2)), null);
+        assert.strictEqual(dossier.fichiers.get(suivi(3)), "%PDF-1");
+        assert.strictEqual(pc.depots[0], nom, "le nom envoyé au PC ne change pas");
+
+        pc.eteindre();
+        await exporter(c, "Jour");
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        attendu(c, R3_UN(suivi(4), MOTIF), "erreur");
+    });
+
+    await cas("e2-L6 dossier qui ne répond pas, ou plus de nom libre : rien n'y est écrit", async () => {
+        const nom = nomDe("Jour");
+        const pleins = { [nom]: "ancien" };
+        for (let i = 2; i <= 99; i += 1) pleins[nom.replace(".pdf", "-" + i + ".pdf")] = "ancien";
+        const inconnu = faireDossier({ [nom]: "ancien" });
+        inconnu.refus = "SecurityError";
+        for (const dossier of [inconnu, faireDossier(pleins)]) {
+            const { c } = await demarrer(await poste());
+            const avant = JSON.stringify([...dossier.fichiers]);
+            await choisirDossier(c, dossier);
+            await exporter(c, "Jour");
+            attendu(c, E1(nom), "succes");
+            assert.strictEqual(JSON.stringify([...dossier.fichiers]), avant);
+            assert.deepStrictEqual(c._tablette.telecharges, [nom]);
+        }
+    });
+
+    await cas("e2-L7 la liste cite le fichier de la tablette, pas le nom envoyé au PC", async () => {
+        const { c, pc } = await demarrer(await poste());
+        const nom = nomDe("Jour");
+        const second = nom.replace(".pdf", "-2.pdf");
+        await choisirDossier(c, faireDossier({ [nom]: "ancien" }));
+        pc.eteindre();
+        await exporter(c, "Jour");
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        toucherListe(c);
+        attendu(c, LISTE(second), "erreur");
     });
 }

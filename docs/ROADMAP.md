@@ -2007,6 +2007,10 @@ gratuits.
 > le jour J), à auditer : mises en échec `docs/audits/C6-T10-mises-en-echec.md`, preuve au pixel
 > `docs/references-visuelles/CONSTAT-2026-12-23-C6-T10.md`. Essai sur la tablette dû.
 >
+> **e2 (restes de la file, dans la page) codée le 23 décembre 2026** sur la même branche, à
+> auditer : refusé gardé 10 s en file, « C'est fait » pendant la copie, deux onglets à stockage
+> plein, cause redite, nom libre dans le dossier choisi. Dossier Android réel non essayé.
+>
 > **Cadrage du 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons.
 > Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
 > autres pertes trouvées en décrivant les états. **e1** : le brouillon proposé et la saisie ne

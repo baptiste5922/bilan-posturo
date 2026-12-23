@@ -54,3 +54,55 @@ demande deux onglets, le stockage plein et deux gestes en 1,2 s. Il n'est pas co
 Toutes celles de `test_file_depots.js` (J1 à J9, K1 à K11, E2c, E2d, Q1 à Q7 et variantes)
 rougissent encore sur le script d'e1. Deux motifs ont changé avec le code : Q3 cite la
 nouvelle condition de la phrase « la saisie y est encore », dans les deux suites de la file.
+
+## e2 (restes de la file, dans la page)
+
+### 1. Les tests d'abord
+
+Sur le script d'e1, `test_file_depots.js` rend 8 cas rouges : e2-L1 à e2-L7, et T9 dont le
+texte change.
+
+### 2. Mutations (contrat §9)
+
+| Id | Mutation | Attendu | Rougit |
+|---|---|---|---|
+| témoin avant | aucune | vert | aucun |
+| H1 | le refusé quitte la file sans délai | e2-L1 | T2, e2-L1 |
+| H2 | après la copie, seul un bilan encore inscrit est réinscrit | e2-L2 | e2-L2 |
+| H3 | la liste n'est pas relue après une écriture échouée | e2-L3 | e2-L3 |
+| H4 | la cause d'un « toujours en attente » n'est pas comparée | e2-L4 | e2-L4 |
+| H5 | le nom n'est pas cherché dans le dossier | e2-L5 | e2-L5, e2-L6, e2-L7 |
+| H6 | toute réponse du dossier vaut « libre » | e2-L6 | e2-L5, e2-L6 |
+| H7 | c'est le nom de la file qui est cité | e2-L7 | e2-L5, e2-L7 |
+| témoin après | aucune | vert | aucun |
+
+### 3. Deux cas devenus aveugles avec le délai
+
+Le délai de 10 s suffit à retenir un refusé dans un cas qui ne fait pas passer le temps. La
+mutation Q2s de C6-T11 (le refusé quitte la file sans inscription écrite) restait alors verte
+sur Q2b, et aurait laissé N16 aveugle de même. Q2b et N16 font désormais passer le délai :
+Q2s les rougit de nouveau.
+
+Cas existants adaptés au délai : T2, Q0, Q2a, Q2b, N16. T9 attend le nouveau texte et son faux
+dossier répond comme Chrome.
+
+### 4. Les mutations de C6-T11
+
+Toutes rougissent sur le script d'e2 dans `test_file_depots.js`. Trois motifs ont changé avec
+le code : Q2, Q2s (les deux suites) et la condition de Q3.
+
+Dans le vrai Chrome (`test_file_navigateur.js`, 22 cas), témoin vert avant et après :
+
+| Mutation (copie du bac) | Rougit |
+|---|---|
+| H1 le refusé quitte la file sans délai | N19 |
+| Q2 le refusé quitte la file dans la tournée qui l'inscrit | N15, N16, N19 |
+| Q2s le refusé quitte la file sans inscription écrite | N16 |
+| Q3 la barre tait que la saisie est la seule trace | N10, N11, N13, N17 |
+
+### 5. Un cas étroit, non corrigé
+
+« À identifiant égal, la mémoire » (contrat §6) vaut aussi pour une entrée que la page n'a
+fait que relire. Deux onglets, le premier sur un stockage resté plein : si le second inscrit un
+bilan sans copie puis le corrige (copie faite), le premier garde « sans copie » et dit « nulle
+part » d'un bilan dont la tablette a le PDF. L'erreur va dans le sens de l'alerte.
