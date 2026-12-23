@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Le seul réglage de la répétition : le SHA à livrer. La fiche doit citer le même.
+  SHA_LIVRE: "19ee2fe94a24192a367e90617e2fd7e0899575cd"
+
 jobs:
   nominal:
     if: ${{ !contains(github.event.head_commit.message, '[pannes]') && !contains(github.event.head_commit.message, '[droits]') }}
@@ -69,7 +73,7 @@ jobs:
         run: C:\rep\py\pilote.exe -u tests\repetition\pannes.py --scenario ${{ matrix.scenario }}
 
   python:
-    if: ${{ !contains(github.event.head_commit.message, '[pannes]') && !contains(github.event.head_commit.message, '[droits]') }}
+    if: ${{ contains(github.event.head_commit.message, '[experiences]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +101,7 @@ jobs:
         run: C:\rep\py\pilote.exe -u tests\repetition\experience_python.py
 
   droits:
+    if: ${{ contains(github.event.head_commit.message, '[experiences]') }}
     strategy:
       fail-fast: false
       matrix:

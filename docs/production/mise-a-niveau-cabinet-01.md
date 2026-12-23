@@ -1,4 +1,4 @@
-# Mise à niveau à distance du cabinet pilote — de `d43350a` à `candidat-cabinet-01`
+# Mise à niveau à distance du cabinet pilote — de `d43350a` à `candidat-cabinet-01-b`
 
 > **Version du 23 décembre 2026.** Déroulée et corrigée sur un Windows d'intégration continue
 > (`docs/essais/C1-T4b-repetition-ci.md`) ; **jamais** par Assistance rapide, sur une tablette, ni
@@ -8,12 +8,17 @@
 > de C3-T3d, fusionnée le 18 décembre (`docs/revues/C3-T3d1.md`, dernière section).
 > Seconde revue (`docs/revues/C1-T4b-fiche-2.md`) : M1 et m1 à m9 repris.
 
-**SHA joué (`candidat-cabinet-01`) :** `25364a6a0c5ef764b765e89654df090cb20822b4` — le même à la
-répétition et au jour J (§0.1).
+| Ce qu'on livre | Valeur |
+|---|---|
+| SHA livré | `19ee2fe94a24192a367e90617e2fd7e0899575cd` |
+| Étiquette | `candidat-cabinet-01-b` |
+| SHA-256 de l'archive | à reporter **à un seul endroit** : `$empreinteZip`, §1.2 |
+
+Le même SHA à la répétition et au jour J (§0.1). Les blocs `sh` le lisent dans ce tableau.
 
 Fiche d'exécution de **C1-T4b** : faire passer le PC et la tablette du cabinet pilote de
 la version installée fin août (`d43350a`, étiquette `production-cabinet-01`, fiche
-`docs/production/cabinet-01.md`) au commit étiqueté **`candidat-cabinet-01`** (§0.1), à
+`docs/production/cabinet-01.md`) au commit étiqueté **`candidat-cabinet-01-b`** (§0.1), à
 distance, selon les décisions D-P1 à D-P7 (`docs/ROADMAP.md`, bloc C1-T4b, décisions du
 15 décembre et précisions du 17 décembre).
 
@@ -100,7 +105,7 @@ seule fenêtre sans serveur, réduite en jouant §3 et §4 avant l'arrêt.
    le serveur de cette même installation (`controler_port`, preuve par le certificat).
    `--config` interrompu n'écrit rien (l'écriture est sa dernière action) ; un
    `config.json` illisible après coupure se restaure depuis la sauvegarde (§7).
-7. **Le code joué est celui de l'étiquette** `candidat-cabinet-01`, le même qu'à la
+7. **Le code joué est celui de l'étiquette** `candidat-cabinet-01-b`, le même qu'à la
    répétition (§0.1).
 
 ---
@@ -110,35 +115,38 @@ seule fenêtre sans serveur, réduite en jouant §3 et §4 avant l'arrêt.
 ### 0.1 Le gel : ce qu'on déploie
 
 **Règle.** La répétition sur VM et le jour J se jouent sur **le même SHA**, celui de
-l'étiquette légère `candidat-cabinet-01`, posée sur le commit de `main` qui porte cette
-fiche corrigée. C3-T3d d1 y est déjà (fusionnée le 18 décembre). **Rien ne se fusionne
+l'étiquette légère `candidat-cabinet-01-b`, posée sur le SHA livré du tableau de tête.
+C'est une étiquette **neuve** : `candidat-cabinet-01` (`25364a6`) ne bouge pas, et ne se
+livre plus. Dans le paquet, le SHA livré n'en diffère que par `formulaire/script.js` : le
+nom du PDF est lu avant la capture, et non après. C3-T3d d1 y est déjà (fusionnée le 18 décembre). **Rien ne se fusionne
 entre la répétition et le jour J** ; d2 et d3 se fusionnent après le jour J. Entre les
 deux, `main` n'admet que des commits de documentation (cette fiche, le SHA reporté, ce
 que la répétition corrige dans le texte). Une correction de **code** imposée par la
 répétition déplace l'étiquette et oblige à **répéter de nouveau**.
 
-**Étiquetage**, une fois, quand cette fiche corrigée est commitée et poussée sur `main` :
+**Étiquetage**, une fois, quand le SHA livré est sur `main`, CI verte (commandes lancées à
+la racine du dépôt) :
 
 ```sh
 git switch main && git fetch origin --tags && git pull --ff-only
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" && echo "main local = origin/main"
-git tag candidat-cabinet-01 HEAD
-git push origin candidat-cabinet-01
-git rev-parse candidat-cabinet-01
+SHA=$(sed -n 's/^| SHA livré | `\([0-9a-f]\{40\}\)`.*/\1/p' docs/production/mise-a-niveau-cabinet-01.md)
+git merge-base --is-ancestor "$SHA" origin/main && echo "le SHA livré est sur main"
+git tag candidat-cabinet-01-b "$SHA"
+git push origin candidat-cabinet-01-b
+git rev-parse candidat-cabinet-01-b
 ```
 
 Étiquette **légère**, sans message : `git rev-parse` rend directement le SHA du commit, et
 aucun message d'étiquette n'échappe à la garde de confidentialité (CLAUDE.md).
 
-**SHA candidat :** `25364a6a0c5ef764b765e89654df090cb20822b4` (répété en tête de la fiche).
-
-**Contrôle, avant la répétition et de nouveau le matin du jour J** (`SHA=` le SHA noté
-ci-dessus, écrit à la main) :
+**Contrôle, avant la répétition et de nouveau le matin du jour J** (`SHA` lu dans le
+tableau de tête) :
 
 ```sh
-SHA=25364a6a0c5ef764b765e89654df090cb20822b4
+SHA=$(sed -n 's/^| SHA livré | `\([0-9a-f]\{40\}\)`.*/\1/p' docs/production/mise-a-niveau-cabinet-01.md)
 git fetch origin --tags
-test "$(git rev-parse candidat-cabinet-01)" = "$SHA" && echo "étiquette conforme"
+test "$(git rev-parse candidat-cabinet-01-b)" = "$SHA" && echo "étiquette conforme"
 git diff --stat "$SHA" origin/main -- . ':(exclude)docs' ':(exclude)CLAUDE.md' ':(exclude)README.md'   # doit être vide
 git show "$SHA":formulaire/version.json                             # la version livrée
 env -u GITHUB_TOKEN gh run list --workflow tests.yml --branch main --limit 10 --json headSha,status,conclusion
@@ -159,8 +167,8 @@ l'archive porte des dates de fichiers, deux fabrications n'ont pas la même empr
 même archive sert à la répétition et au jour J ; la garder hors du dépôt.
 
 ```sh
-SHA=25364a6a0c5ef764b765e89654df090cb20822b4
-test "$(git rev-parse candidat-cabinet-01)" = "$SHA" || echo "ÉTIQUETTE DÉPLACÉE : ARRÊTER"
+SHA=$(sed -n 's/^| SHA livré | `\([0-9a-f]\{40\}\)`.*/\1/p' docs/production/mise-a-niveau-cabinet-01.md)
+test "$(git rev-parse candidat-cabinet-01-b)" = "$SHA" || echo "ÉTIQUETTE DÉPLACÉE : ARRÊTER"
 BAC=$(mktemp -d)
 git archive --format=tar "$SHA" | tar -x -C "$BAC"
 sh "$BAC/outils/faire-paquet.sh" cabinet-01
@@ -216,7 +224,7 @@ de la refaire à cette livraison. Le logo restant le défaut, elle ne dépend de
 cabinet : elle se fait **sur le Mac, avant la répétition**.
 
 Méthode du constat C2-T2 (§1 et §2), au SHA candidat, avec `ESSAI_LARGEUR=760` :
-- bac à sable tiré de l'étiquette (`git archive candidat-cabinet-01`), identité fictive,
+- bac à sable tiré de l'étiquette (`git archive candidat-cabinet-01-b`), identité fictive,
   `generer_autorite.py 127.0.0.1` et `serveur.py` lancés **dans le bac**, jamais depuis le
   dépôt ;
 - « avant » = `git show 715c0b1:formulaire/script.js` (la référence de C2-T2), « après » =
@@ -301,7 +309,7 @@ $ancienPython = "<ExecutablePath relevé au 1.4>"     # le Python du serveur d'a
 $port         = 8000                                 # 1.8
 $dossierPdf   = "bilans"                             # dossier_pdf, relevé au 1.8
 $paquet       = "BilanPosturo-AAAA-MM-JJ"            # nom de l'archive, sans .zip (0.2)
-$empreinteZip = "<SHA-256 de l'archive (0.2)>"
+$empreinteZip = "<SHA-256 de l'archive (0.2)>"   # À REPORTER ICI, et nulle part ailleurs
 $jour         = "AAAAMMJJ"
 $telech       = "<dossier relevé ci-dessus>"
 $extrait      = "$telech\$paquet-extrait"
@@ -1289,7 +1297,7 @@ Critère de C1-T4b : une semaine de bilans sans régression signalée. Pendant c
   licence ; d2 et d3 de C3-T3d peuvent se fusionner dans `main`, rien n'en part au cabinet ;
 - `maintenance-cabinet-01` et `production-cabinet-01` restent sur `d43350a` : la cible du
   retour arrière ; la sauvegarde du §5 reste sur le PC ;
-- **un correctif d'urgence part de `candidat-cabinet-01`**, sur une branche jetable,
+- **un correctif d'urgence part de `candidat-cabinet-01-b`**, sur une branche jetable,
   jamais de `maintenance-cabinet-01` (quatre mois en arrière) ni de `main` (d2 et d3) ;
   nouvelle étiquette, nouvelle répétition, nouveau SHA joué ;
 - à demander : le favori a-t-il servi ? un bandeau « en attente » ? un brouillon proposé
@@ -1356,7 +1364,7 @@ Python peut alors être désinstallé (facultatif). Reste au chantier C1-T4 : re
 | P10 | Voie du paquet : lien court lu au téléphone, tapé par elle (§0.2) ; à défaut, clé USB postée. | **oui** | choix de Baptiste |
 | P11 | Le mot de passe actuel du formulaire, qu'elle doit retaper au §7. | **oui** | demander avant J |
 | P12 | `dossier_pdf` : relatif, absolu, lecteur réseau (refusé), sous `formulaire\` (refusé). | séance | §1.8 |
-| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre au SHA candidat, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) |
+| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre à `25364a6`, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) ; `script.js` a changé depuis (nom du PDF lu avant la capture, aucun rendu touché) : mesure non rejouée |
 | P14 | Le réseau du PC classé « Privé ». | séance | §1.10 |
 | P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | levé | **oui** aux deux (SHA-256), 23 décembre, `docs/essais/C1-T4b-repetition-ci.md` |
 | P16 | Espace disque : « deux fois le dossier, plus 1 Go » est une estimation. | non | B-29 |
@@ -1430,7 +1438,7 @@ l'autre refus se joue alors avec un Python de profil 3.13.
 
 Aucune adresse du cabinet, aucun nom de patient, aucune donnée de `journal.log`.
 
-| Date | SHA joué (`git rev-parse candidat-cabinet-01`) | Archive (nom, SHA-256) | Windows (`winver`, édition) | Python d'août / nouveau | Opérateur |
+| Date | SHA joué (`git rev-parse candidat-cabinet-01-b`) | Archive (nom, SHA-256) | Windows (`winver`, édition) | Python d'août / nouveau | Opérateur |
 |---|---|---|---|---|---|
 | | | | | | |
 

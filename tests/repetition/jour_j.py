@@ -38,7 +38,7 @@ import fiche  # noqa: E402
 import installeur  # noqa: E402
 
 AOUT = "d43350a"
-CANDIDAT = "25364a6a0c5ef764b765e89654df090cb20822b4"
+CANDIDAT = os.environ["SHA_LIVRE"]       # posé par le workflow, seul réglage
 REP = r"C:\rep"
 RACINE = r"C:\BilanPosturo"
 GIT = r"C:\Program Files\Git\bin\git.exe"
@@ -291,6 +291,21 @@ else:                                     # unzip -l|-p archive [membre]
             for n in membres or z.namelist():
                 print(n)
 """
+
+
+def controler_le_sha_de_la_fiche():
+    """La commande `SHA=$(sed …)` de la fiche, jouée telle quelle : elle doit rendre le SHA joué."""
+    texte = io.open(fiche.CHEMIN, encoding="utf-8").read()
+    commandes = set(re.findall(r"^SHA=\$\(sed .*\)$", texte, re.M))
+    lus = []
+    for commande in commandes:
+        r = subprocess.run([SH, "-c", commande + '; printf %s "$SHA"'], capture_output=True,
+                           stdin=subprocess.DEVNULL,
+                           cwd=os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+                           env=dict(os.environ, PATH=r"C:\Program Files\Git\usr\bin"))
+        lus.append(r.stdout.decode("utf-8", "replace"))
+    R.juger("0.1", "le SHA que la fiche donne à ses commandes sh", CANDIDAT[:7],
+            ", ".join(l[:7] or "rien" for l in lus) or "aucune commande", lus == [CANDIDAT])
 
 
 def construire_les_paquets():
@@ -1027,6 +1042,7 @@ def principal():
     blocs = fiche.lire()
     fiche.controler(blocs)
     preparer_le_poste()
+    controler_le_sha_de_la_fiche()
     paquets = construire_les_paquets()
     serveur, ancien, adresse = installer_aout(paquets["aout"], options.python_aout)
     bilans = os.path.join(RACINE, "bilans")
