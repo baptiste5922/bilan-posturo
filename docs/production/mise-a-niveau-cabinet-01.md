@@ -1,17 +1,24 @@
-# Mise à niveau à distance du cabinet pilote — de `d43350a` à `candidat-cabinet-01`
+# Mise à niveau à distance du cabinet pilote — de `d43350a` à `candidat-cabinet-01-b`
 
-> **Version du 18 décembre 2026 — à revérifier.** Corrige le brouillon du 17 décembre
+> **Version du 23 décembre 2026.** Déroulée et corrigée sur un Windows d'intégration continue
+> (`docs/essais/C1-T4b-repetition-ci.md`) ; **jamais** par Assistance rapide, sur une tablette, ni
+> à travers un redémarrage : la VM de l'annexe B reste due.
+> Version du 18 décembre : corrige le brouillon du 17 décembre
 > d'après sa revue (`docs/revues/C1-T4b-fiche.md` : M1 à M7, m1 à m9) et la livraison d1
 > de C3-T3d, fusionnée le 18 décembre (`docs/revues/C3-T3d1.md`, dernière section).
-> Jamais encore déroulée : la répétition sur VM (annexe B) la juge avant le jour J.
 > Seconde revue (`docs/revues/C1-T4b-fiche-2.md`) : M1 et m1 à m9 repris.
 
-**SHA joué (`candidat-cabinet-01`) :** `25364a6a0c5ef764b765e89654df090cb20822b4` — le même à la
-répétition et au jour J (§0.1).
+| Ce qu'on livre | Valeur |
+|---|---|
+| SHA livré | `19ee2fe94a24192a367e90617e2fd7e0899575cd` |
+| Étiquette | `candidat-cabinet-01-b` |
+| SHA-256 de l'archive | à reporter **à un seul endroit** : `$empreinteZip`, §1.2 |
+
+Le même SHA à la répétition et au jour J (§0.1). Les blocs `sh` le lisent dans ce tableau.
 
 Fiche d'exécution de **C1-T4b** : faire passer le PC et la tablette du cabinet pilote de
 la version installée fin août (`d43350a`, étiquette `production-cabinet-01`, fiche
-`docs/production/cabinet-01.md`) au commit étiqueté **`candidat-cabinet-01`** (§0.1), à
+`docs/production/cabinet-01.md`) au commit étiqueté **`candidat-cabinet-01-b`** (§0.1), à
 distance, selon les décisions D-P1 à D-P7 (`docs/ROADMAP.md`, bloc C1-T4b, décisions du
 15 décembre et précisions du 17 décembre).
 
@@ -46,7 +53,7 @@ modifié, on revient en arrière (§12).
 | 1 | Logiciels fermés, notifications coupées, séance ouverte, variables | §1.1-1.2 | praticienne, puis Baptiste | autre console que PowerShell 5.1 |
 | 2 | Constats, lecture seule | §1.3-1.11 | Baptiste | empreintes ≠ `d43350a` ; `dossier_pdf` sur lecteur réseau ou sous `formulaire\` |
 | 3 | La tablette avant : rien en cours, rien d'égaré | §2 | praticienne, au téléphone | un bilan non reporté au PC |
-| 4 | Python 3.14.11 pour tous (serveur d'août encore en marche) | §3 | Baptiste ; « Oui » | signature ≠ Python Software Foundation ; chemin hors `C:\Program Files` |
+| 4 | Python 3.14.11 pour tous (serveur d'août encore en marche, sauf 3.14 de profil, §3) | §3 | Baptiste ; « Oui » | signature ≠ Python Software Foundation ; chemin hors `C:\Program Files` |
 | 5 | Archive : téléchargement, empreinte, extraction | §4 | praticienne, puis Baptiste | empreinte ≠ §0.2 ; une donnée dans le paquet |
 | 6 | **Arrêt** de l'ancien serveur, sauvegarde | §5 | praticienne, puis Baptiste | code `robocopy` ≥ 8 ; comptes ou empreintes différents |
 | 7 | Pose du nouveau code (variante A ou B) | §6 | Baptiste | code ≥ 8 ; `Compare-Object` non muet |
@@ -98,7 +105,7 @@ seule fenêtre sans serveur, réduite en jouant §3 et §4 avant l'arrêt.
    le serveur de cette même installation (`controler_port`, preuve par le certificat).
    `--config` interrompu n'écrit rien (l'écriture est sa dernière action) ; un
    `config.json` illisible après coupure se restaure depuis la sauvegarde (§7).
-7. **Le code joué est celui de l'étiquette** `candidat-cabinet-01`, le même qu'à la
+7. **Le code joué est celui de l'étiquette** `candidat-cabinet-01-b`, le même qu'à la
    répétition (§0.1).
 
 ---
@@ -108,35 +115,39 @@ seule fenêtre sans serveur, réduite en jouant §3 et §4 avant l'arrêt.
 ### 0.1 Le gel : ce qu'on déploie
 
 **Règle.** La répétition sur VM et le jour J se jouent sur **le même SHA**, celui de
-l'étiquette légère `candidat-cabinet-01`, posée sur le commit de `main` qui porte cette
-fiche corrigée. C3-T3d d1 y est déjà (fusionnée le 18 décembre). **Rien ne se fusionne
-entre la répétition et le jour J** ; d2 et d3 se fusionnent après le jour J. Entre les
-deux, `main` n'admet que des commits de documentation (cette fiche, le SHA reporté, ce
-que la répétition corrige dans le texte). Une correction de **code** imposée par la
-répétition déplace l'étiquette et oblige à **répéter de nouveau**.
+l'étiquette légère `candidat-cabinet-01-b`, posée sur le SHA livré du tableau de tête.
+C'est une étiquette **neuve** : `candidat-cabinet-01` (`25364a6`) ne bouge pas, et ne se
+livre plus. Dans le paquet, le SHA livré n'en diffère que par `formulaire/script.js` : le
+nom du PDF est lu avant la capture, et non après. C3-T3d d1 y est déjà (fusionnée le 18
+décembre). **Rien ne se fusionne entre la répétition et le jour J** ; d2 et d3 se
+fusionnent après le jour J. Entre les deux, `main` n'admet que des commits de documentation
+(cette fiche, le SHA reporté, ce que la répétition corrige dans le texte). Une correction
+de **code** imposée par la répétition appelle une étiquette neuve (aucune ne se déplace) et
+oblige à **répéter de nouveau**.
 
-**Étiquetage**, une fois, quand cette fiche corrigée est commitée et poussée sur `main` :
+**Étiquetage**, une fois, quand le SHA livré est sur `main`, CI verte (commandes lancées à
+la racine du dépôt) :
 
 ```sh
 git switch main && git fetch origin --tags && git pull --ff-only
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" && echo "main local = origin/main"
-git tag candidat-cabinet-01 HEAD
-git push origin candidat-cabinet-01
-git rev-parse candidat-cabinet-01
+SHA=$(sed -n 's/^| SHA livré | `\([0-9a-f]\{40\}\)`.*/\1/p' docs/production/mise-a-niveau-cabinet-01.md)
+git merge-base --is-ancestor "$SHA" origin/main && echo "le SHA livré est sur main"
+git tag candidat-cabinet-01-b "$SHA"
+git push origin candidat-cabinet-01-b
+git rev-parse candidat-cabinet-01-b
 ```
 
 Étiquette **légère**, sans message : `git rev-parse` rend directement le SHA du commit, et
 aucun message d'étiquette n'échappe à la garde de confidentialité (CLAUDE.md).
 
-**SHA candidat :** `25364a6a0c5ef764b765e89654df090cb20822b4` (répété en tête de la fiche).
-
-**Contrôle, avant la répétition et de nouveau le matin du jour J** (`SHA=` le SHA noté
-ci-dessus, écrit à la main) :
+**Contrôle, avant la répétition et de nouveau le matin du jour J** (`SHA` lu dans le
+tableau de tête) :
 
 ```sh
-SHA=25364a6a0c5ef764b765e89654df090cb20822b4
+SHA=$(sed -n 's/^| SHA livré | `\([0-9a-f]\{40\}\)`.*/\1/p' docs/production/mise-a-niveau-cabinet-01.md)
 git fetch origin --tags
-test "$(git rev-parse candidat-cabinet-01)" = "$SHA" && echo "étiquette conforme"
+test "$(git rev-parse candidat-cabinet-01-b)" = "$SHA" && echo "étiquette conforme"
 git diff --stat "$SHA" origin/main -- . ':(exclude)docs' ':(exclude)CLAUDE.md' ':(exclude)README.md'   # doit être vide
 git show "$SHA":formulaire/version.json                             # la version livrée
 env -u GITHUB_TOKEN gh run list --workflow tests.yml --branch main --limit 10 --json headSha,status,conclusion
@@ -157,8 +168,8 @@ l'archive porte des dates de fichiers, deux fabrications n'ont pas la même empr
 même archive sert à la répétition et au jour J ; la garder hors du dépôt.
 
 ```sh
-SHA=25364a6a0c5ef764b765e89654df090cb20822b4
-test "$(git rev-parse candidat-cabinet-01)" = "$SHA" || echo "ÉTIQUETTE DÉPLACÉE : ARRÊTER"
+SHA=$(sed -n 's/^| SHA livré | `\([0-9a-f]\{40\}\)`.*/\1/p' docs/production/mise-a-niveau-cabinet-01.md)
+test "$(git rev-parse candidat-cabinet-01-b)" = "$SHA" || echo "ÉTIQUETTE DÉPLACÉE : ARRÊTER"
 BAC=$(mktemp -d)
 git archive --format=tar "$SHA" | tar -x -C "$BAC"
 sh "$BAC/outils/faire-paquet.sh" cabinet-01
@@ -214,7 +225,7 @@ de la refaire à cette livraison. Le logo restant le défaut, elle ne dépend de
 cabinet : elle se fait **sur le Mac, avant la répétition**.
 
 Méthode du constat C2-T2 (§1 et §2), au SHA candidat, avec `ESSAI_LARGEUR=760` :
-- bac à sable tiré de l'étiquette (`git archive candidat-cabinet-01`), identité fictive,
+- bac à sable tiré de l'étiquette (`git archive candidat-cabinet-01-b`), identité fictive,
   `generer_autorite.py 127.0.0.1` et `serveur.py` lancés **dans le bac**, jamais depuis le
   dépôt ;
 - « avant » = `git show 715c0b1:formulaire/script.js` (la référence de C2-T2), « après » =
@@ -299,12 +310,12 @@ $ancienPython = "<ExecutablePath relevé au 1.4>"     # le Python du serveur d'a
 $port         = 8000                                 # 1.8
 $dossierPdf   = "bilans"                             # dossier_pdf, relevé au 1.8
 $paquet       = "BilanPosturo-AAAA-MM-JJ"            # nom de l'archive, sans .zip (0.2)
-$empreinteZip = "<SHA-256 de l'archive (0.2)>"
+$empreinteZip = "<SHA-256 de l'archive (0.2)>"   # À REPORTER ICI, et nulle part ailleurs
 $jour         = "AAAAMMJJ"
 $telech       = "<dossier relevé ci-dessus>"
 $extrait      = "$telech\$paquet-extrait"
 $sauvegarde   = "C:\BilanPosturo-sauvegarde-d43350a-$jour"
-$journalCopie = "C:\BilanPosturo-copie-$jour.log"    # sorties de robocopy : jamais affichées
+$journalCopie = "$telech\BilanPosturo-copie-$jour.log" # sorties de robocopy : jamais affichées
 $python       = "C:\Program Files\Python314\python.exe"
 $pythonw      = "C:\Program Files\Python314\pythonw.exe"
 $noms         = "config.json","cle.pem","certificat.pem","autorite.crt","autorite-cle.pem"   # 1.9
@@ -314,6 +325,8 @@ $bilans       = if ([IO.Path]::IsPathRooted($dossierPdf)) { $dossierPdf } else {
 ```
 
 Attendu : aucun avertissement. Sinon, fermer la console et ouvrir « Windows PowerShell ».
+`$journalCopie` reste dans `$telech` : une console ordinaire **ne peut pas** créer un fichier à la
+racine de `C:\`, et `robocopy` s'arrête alors sur le code 16 sans rien copier.
 
 ### 1.3 Windows, l'architecture, le compte
 
@@ -388,6 +401,8 @@ Get-ChildItem "C:\Program Files\Python3*" -Directory -ErrorAction SilentlyContin
 
 - `…\AppData\Local\Programs\Python\Python3xx\` : pour l'utilisateur seul, **refusé** par
   l'installateur (`controler_python`, D-P2) ;
+- **un 3.14 pour l'utilisateur seul** (`…\Python\Python314\`) : l'installeur du §3 ne saurait que
+  le mettre à niveau sur place ; le §3 le désinstalle d'abord (étape 3) ;
 - `…\Microsoft\WindowsApps\…` : alias ou Python du Microsoft Store, **refusé** (P6) ;
 - `C:\Program Files\Python314\` : déjà installé pour tous ; le §3 se saute, le §8.2
   jugera, et un refus y ramène au §3. Une autre version sous `C:\Program Files` : le §3
@@ -490,13 +505,31 @@ version que la CI juge sous Windows depuis le 18 décembre (3.9 et 3.14).
    ```
    Attendu : `Valid`, un signataire « Python Software Foundation » ; l'empreinte égale à
    celle de la page de la version, lue par Baptiste. Sinon : supprimer le fichier, arrêter.
-3. Lancer l'installeur. Premier écran : cocher « Use admin privileges when installing
+3. **Seulement si le §1.6 a montré un Python 3.14 pour l'utilisateur seul** (dossier
+   `…\AppData\Local\Programs\Python\Python314\`) ; sinon, passer à l'étape 4. Devant lui,
+   l'installeur n'offre que « Upgrade to Python 3.14.11 », « Install Python 3.14 for all
+   users » y est **grisée**, et `/passive InstallAllUsers=1` met lui aussi à niveau le seul
+   profil (répétition du 23 décembre). On le désinstalle donc, l'installeur de l'étape 2 déjà
+   sur le PC :
+   - **Dire :** « Fermez la fenêtre noire du serveur. Pas de bilan sur la tablette jusqu'à ce
+     que je vous le dise. » (C'est le §5.1, avancé ; il se rejoue ensuite et reste muet.)
+   - Paramètres, Applications, Applications installées : « Python 3.14.x (64-bit) », les trois
+     points, **Désinstaller**. Rien d'autre ne se désinstalle.
+   - Vérifier, en console :
+     ```powershell
+     Test-Path $ancienPython
+     ```
+     Attendu : `False`. Au retour arrière, le geste d'août trouvera le 3.14.11 « pour tous »
+     (§12.3), éprouvé avec `d43350a` à la répétition.
+4. Lancer l'installeur. Premier écran : cocher « Use admin privileges when installing
    py.exe » et « Add python.exe to PATH », puis **« Customize installation »** (pas
-   « Install Now »). *Optional Features* : laisser `pip` et `py launcher` ; *Next*.
-4. *Advanced Options* : cocher **« Install Python 3.14 for all users »** ; le chemin
+   « Install Now »). Si un lanceur est déjà là, la première case est remplacée par « Python
+   Launcher is already installed », grisée : ce n'est pas un écart. *Optional Features* :
+   laisser `pip` et `py launcher` ; *Next*.
+5. *Advanced Options* : cocher **« Install Python 3.14 for all users »** ; le chemin
    devient `C:\Program Files\Python314`. Le vérifier. *Install*. Demande d'autorisation :
    **Dire :** « Une fenêtre va vous demander l'autorisation : cliquez Oui. »
-5. « Setup was successful » ; *Close*. Puis :
+6. « Setup was successful » ; *Close*. Puis :
    ```powershell
    & $python --version
    Test-Path $pythonw
@@ -505,7 +538,8 @@ version que la CI juge sous Windows depuis le 18 décembre (3.9 et 3.14).
    console n'y joue pas). Sinon : `Get-ChildItem "C:\Program Files\Python3*"` ; si Python
    n'est pas sous `C:\Program Files`, arrêter.
 
-**Ne pas désinstaller l'ancien Python** : le retour arrière peut en dépendre (§12.3).
+Hors le cas de l'étape 3, **ne pas désinstaller l'ancien Python** : le retour arrière peut en
+dépendre (§12.3).
 **Pas de `pip install cryptography`** : le certificat existant est conservé, et sa
 réémission est en Python pur (`serveur/certificat.py`).
 
@@ -517,18 +551,23 @@ Baptiste lit le lien du §0.2 au téléphone ; la praticienne le tape dans la fe
 InPrivate et enregistre l'archive dans `$telech`. Puis, en console :
 
 ```powershell
-(Get-FileHash "$telech\$paquet.zip").Hash -eq $empreinteZip
-Unblock-File "$telech\$paquet.zip"
-Expand-Archive "$telech\$paquet.zip" -DestinationPath $extrait
-Get-ChildItem "$extrait\$paquet" | Select-Object Name
-Get-ChildItem "$extrait\$paquet" -Recurse -Force -Include config.json, *.pem, autorite.crt, "journal.log*", "technique.log*" | Select-Object FullName
+if ((Get-FileHash "$telech\$paquet.zip").Hash -eq $empreinteZip) {
+    $true
+    if (Test-Path $extrait) { Remove-Item $extrait -Recurse -Force }
+    Unblock-File "$telech\$paquet.zip"
+    Expand-Archive "$telech\$paquet.zip" -DestinationPath $extrait
+    Get-ChildItem "$extrait\$paquet" | Select-Object -ExpandProperty Name
+    Get-ChildItem "$extrait\$paquet" -Recurse -Force -Include config.json, *.pem, autorite.crt, "journal.log*", "technique.log*" | Select-Object FullName
+} else { $false }
 ```
 
-Attendu : `True` (`False` : retélécharger ; ne **jamais** installer une archive dont
-l'empreinte diffère) ; `docs`, `formulaire`, `serveur`, `demarrer-serveur.bat`,
+Attendu : `True`, puis `docs`, `formulaire`, `serveur`, `demarrer-serveur.bat`,
 `desinstaller-demarrage.ps1`, `installer-demarrage.ps1`, `LICENSE`, `LISEZMOI.txt`,
-`READ-ME-FIRST.txt`, `TIERS.md` ; la dernière commande **muette**. `Unblock-File` retire
-la marque « provenant d'Internet » avant l'extraction, qui sinon la propagerait.
+`READ-ME-FIRST.txt`, `TIERS.md`, et aucune ligne `FullName`. `False` : rien n'a été extrait ;
+**supprimer** l'archive de `$telech` (sinon le navigateur enregistre la suivante sous « (1) »),
+la retélécharger, recoller le bloc. Ne **jamais** installer une archive dont l'empreinte diffère.
+`Unblock-File` retire la marque « provenant d'Internet » avant l'extraction, qui sinon la
+propagerait.
 
 ---
 
@@ -567,9 +606,11 @@ PC**. On ne l'ouvre pas.
 (Get-ChildItem $racine -Recurse -File -Force).Count
 (Get-ChildItem $sauvegarde -Recurse -File -Force).Count
 Compare-Object (Get-FileHash $copies).Hash (Get-FileHash $donnees).Hash
+@(Get-ChildItem $racine -Recurse -File -Force | Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath ($sauvegarde + $_.FullName.Substring($racine.Length)) -ErrorAction SilentlyContinue).Hash }).Count
 ```
 
-Attendu : deux nombres égaux, `Compare-Object` **muet**. La copie vérifiée devient la
+Attendu : deux nombres égaux, `Compare-Object` **muet**, puis **0** : chaque fichier, bilans
+compris, a son jumeau à l'octet dans la copie. La copie vérifiée devient la
 référence des données : le §6 compare à elle, dans n'importe quelle console.
 
 ---
@@ -597,10 +638,16 @@ Test-Path "$racine\formulaire\index-v1.html", "$racine\formulaire\moteur\rendu.j
 Get-FileHash "$racine\serveur\serveur.py", "$racine\formulaire\index.html",
              "$racine\formulaire\script.js", "$racine\formulaire\schema.json" | Format-Table Hash, Path -AutoSize
 Compare-Object (Get-FileHash $copies).Hash (Get-FileHash $donnees).Hash
+$base = (Get-Item "$extrait\$paquet").FullName.Length + 1
+Get-ChildItem "$extrait\$paquet" -Recurse -File -Force | Where-Object {
+    (Get-FileHash $_.FullName).Hash -ne (Get-FileHash (Join-Path $racine $_.FullName.Substring($base)) -ErrorAction SilentlyContinue).Hash
+} | ForEach-Object { "MANQUE ou DIFFERE : " + $_.FullName.Substring($base) }
 ```
 
 Attendu : la version du §0.1 ; six `True` ; les empreintes du §0.2 ; `Compare-Object`
-**muet** (aucune donnée touchée). Sinon : arrêter, §12.
+**muet** (aucune donnée touchée) ; **aucune** ligne « MANQUE ou DIFFERE » (la dernière
+commande compare chaque fichier du paquet : une pose coupée en route passait les contrôles
+précédents). Une telle ligne : rejouer le `robocopy`, puis ce contrôle. Sinon : arrêter, §12.
 
 L'identité écrite dans l'ancien `index.html` disparaît avec lui : le nouveau est une
 coquille, l'identité viendra de `config.json` (§7).
@@ -613,6 +660,7 @@ au §1.4 et `$racine = "C:\BilanPosturo"`, puis **recoller le bloc** (il recalcu
 `$donnees` et `$bilans`) :
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 if (Test-Path $racine) { throw "$racine existe déjà : arrêter, rien n'a été copié." }
 if (-not $ancienne -or -not (Test-Path (Join-Path $ancienne "serveur\serveur.py"))) { throw "`$ancienne n'est pas l'installation relevée au 1.4 : arrêter." }
@@ -625,10 +673,13 @@ if (-not [IO.Path]::IsPathRooted($dossierPdf)) {
     if ($LASTEXITCODE -ge 8) { throw "Copie des bilans en échec (code $LASTEXITCODE) : arrêter." }
 }
 "Variante B : copies terminées."
+}
 ```
 
-`$ErrorActionPreference = "Stop"` fait de toute erreur un arrêt du bloc entier, même collé
-d'un trait ; `robocopy` ne lève rien, d'où les `throw` sur son code. Attendu : « Variante
+`& { … }` fait du bloc **une seule commande**, même collé ligne à ligne par un clic droit :
+`throw`, et toute erreur sous `Stop`, l'arrêtent entier. Sans ces accolades, les lignes
+suivantes s'exécutaient malgré l'arrêt (répétition du 23 décembre) : **ne pas les omettre**.
+`robocopy` ne lève rien, d'où les `throw` sur son code. Attendu : « Variante
 B : copies terminées. », puis le contrôle de pose du §6.1 (les données de la
 nouvelle racine se comparent à la sauvegarde, copie de l'ancienne). La tablette garde son
 adresse : le certificat est lié à l'IP, pas au dossier. Les raccourcis vers l'ancien
@@ -705,9 +756,13 @@ Attendu : l'identité du §0.3 ; port et `dossier_pdf` inchangés ; `True True T
 En console (pas admin) :
 
 ```powershell
+Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue   # muet !
 Set-Location $racine
 .\demarrer-serveur.bat $python
 ```
+
+**La première commande doit être muette.** Sinon, un serveur tient encore le port : Ctrl+C, §5.1.
+Ce nouveau serveur, lui, démarrerait quand même à côté (en IPv4 seul), sans rien signaler.
 
 Le chemin complet désigne le Python contrôlé, pas celui du `PATH`. Le lanceur juge
 l'élévation par le **niveau d'intégrité** du jeton (`whoami /groups`, depuis d1) : en
@@ -736,11 +791,13 @@ le noter. Les accents peuvent sortir déformés : sans conséquence. Dans Edge I
 | « Refus de démarrer : le dossier des bilans (dossier_pdf) se trouve dans le dossier formulaire » | P12 | arrêter ; décision |
 | « Refus de démarrer : certificat.pem et cle.pem introuvable. » (ou un seul des deux noms) | données absentes de `$racine` (variante B incomplète) | reprendre le §6.2 |
 | « Certificat inutilisable : … » | certificat ou clé abîmés | §12 |
-| « Port 8000 indisponible : … » | l'ancien serveur tourne encore | §5.1 |
+| « Port 8000 indisponible : … » | un autre programme tient le port (l'ancien serveur, lui, ne provoque **pas** ce message : voir la première commande) | §5.1 |
 | « Aucun mot de passe défini. » | `config.json` absent | mauvaise `$racine` |
 | une trace Python | défaut | relever la dernière ligne ; §12 |
 
-Puis Ctrl+C : « Arrêt du serveur. », une touche pour fermer.
+Puis Ctrl+C : « Arrêt du serveur. », puis la question de Windows « Terminate batch job
+(Y/N)? » (en français « Terminer le programme de commandes (O/N) ? ») : répondre `N`, puis une
+touche pour fermer. Répondre Oui est sans conséquence.
 
 ### 8.2 Console admin, contrôle à sec
 
@@ -861,11 +918,11 @@ ordinaires ; `config.json` : SYSTEM et Administrateurs seulement
 
 **L'ancien démarrage** (§1.4, P5) : tout raccourci qui lançait `demarrer-serveur.bat` à
 l'ouverture de session ou depuis le Bureau est **déplacé** dans la sauvegarde, pas
-supprimé ; laissé en place, il relancerait chaque matin un second serveur, arrêté sur
-« Port 8000 indisponible » :
+supprimé ; laissé en place, il ouvrirait chaque matin une fenêtre arrêtée sur une erreur
+(« Permission denied … config.json » en variante A), qu'elle prendrait pour une panne :
 
 ```powershell
-Move-Item "<chemin du raccourci relevé au 1.4>" $sauvegarde
+Move-Item "<chemin du raccourci relevé au 1.4>" $sauvegarde -Force
 ```
 
 **Fermer la sauvegarde.** Elle porte `config.json`, les clés, les journaux et les bilans
@@ -876,13 +933,18 @@ console admin :
 ```powershell
 icacls $sauvegarde /setowner "*S-1-5-32-544" /T /C /Q
 icacls $sauvegarde /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+icacls $sauvegarde /remove:g "*S-1-5-11" "*S-1-5-32-545"
+icacls "$sauvegarde\*" /reset /T /C /Q
 icacls $journalCopie /setowner "*S-1-5-32-544"
 icacls $journalCopie /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
+icacls $sauvegarde
 icacls (Join-Path $sauvegarde "config.json")
 ```
 
-Attendu : la dernière commande ne montre que `AUTORITE NT\Système` et
-`BUILTIN\Administrateurs` (héritées), en `(F)`. La sauvegarde ne se lit plus qu'en
+Attendu : les **deux** dernières commandes ne montrent que `AUTORITE NT\Système` et
+`BUILTIN\Administrateurs`, en `(F)` : aucun « Utilisateurs », authentifiés ou non. Les lignes
+`/remove:g` et `/reset` ne sont pas de trop : sur certains Windows, les droits d'un dossier créé
+à la racine de `C:` ne sont pas marqués hérités, et `/inheritance:r` seul les laisse en place. La sauvegarde ne se lit plus qu'en
 console admin, ce que font déjà §12.3 et §12.4. Le dossier restauré par §12.3 ne reprend
 pas ces droits (`robocopy /COPY:DAT` ne copie pas les ACL) : il hérite de `C:\`, comme en
 août.
@@ -1067,6 +1129,9 @@ dites-le-moi avant. Les bilans eux-mêmes ne sont jamais touchés. »
 Se lit seule, dans le stress. Le bloc de variables du §1.2 (tel que corrigé en séance)
 suffit : aucune variable d'une autre console n'est nécessaire.
 
+**Avant tout niveau 2 : fermer toutes les autres consoles** PowerShell et les fenêtres de
+l'Explorateur. Celles des §7 et §8 sont restées dans `$racine`, et le renommage échouerait.
+
 ### 12.1 Niveau 1 — le favori de secours, sans toucher au PC
 
 **Quand** : le nouveau formulaire ne s'affiche pas (« Chargement du formulaire… » qui
@@ -1095,7 +1160,8 @@ sur la fiche de secours.
 
 ### 12.3 Niveau 2, variante A — le PC revient à `d43350a` depuis la sauvegarde
 
-Console admin, variables collées. **Deux paquets, collés séparément** : le second ne se
+**Fermer toutes les autres consoles** d'abord. Console admin, variables collées. **Deux
+paquets, collés séparément, accolades comprises** : le second ne se
 colle que si le premier a affiché « Paquet 1 terminé ». Ainsi `robocopy` ne peut jamais
 écrire dans une installation encore en place (il y écraserait `config.json` et
 `journal.log` de la période).
@@ -1103,16 +1169,20 @@ colle que si le premier a affiché « Paquet 1 terminé ». Ainsi `robocopy` ne 
 **Paquet 1 — retirer l'installation neuve :**
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 Set-Location C:\
 $retire = Join-Path (Split-Path $racine -Parent) "BilanPosturo-main-retire-$jour"
 if (Test-Path $retire) { throw "$retire existe déjà : arrêter." }
 powershell -NoProfile -ExecutionPolicy Bypass -File "$racine\desinstaller-demarrage.ps1"
 if ($LASTEXITCODE -ne 0) { throw "Désinstallation non aboutie (message ci-dessus) : arrêter." }
+$limite = (Get-Date).AddSeconds(15)   # l'arrêt de la tâche met quelques instants à libérer le port
+while ((Get-Date) -lt $limite -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
 if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw "Le port $port est encore tenu : arrêter." }
 Rename-Item -Path $racine -NewName (Split-Path $retire -Leaf)
 if (Test-Path $racine) { throw "$racine existe encore : arrêter." }
 "Paquet 1 terminé : $racine retiré."
+}
 ```
 
 - Désinstallation : « Mise a jour automatique retiree. », « Demarrage automatique
@@ -1125,6 +1195,7 @@ if (Test-Path $racine) { throw "$racine existe encore : arrêter." }
 **Paquet 2 — restaurer août, puis les bilans de l'après :**
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 $retire = Join-Path (Split-Path $racine -Parent) "BilanPosturo-main-retire-$jour"
 if (Test-Path $racine) { throw "$racine existe : le paquet 1 n'a pas abouti. Arrêter." }
@@ -1136,6 +1207,7 @@ if (-not [IO.Path]::IsPathRooted($dossierPdf)) {
     if ($LASTEXITCODE -ge 8) { throw "Copie des bilans de l'après en échec (code $LASTEXITCODE) : arrêter." }
 }
 "Paquet 2 terminé."
+}
 ```
 
 `robocopy` **copie** la sauvegarde, qui reste intacte ; le dossier restauré hérite des
@@ -1157,19 +1229,23 @@ Les empreintes du §1.5. Remettre le raccourci déplacé au §8.4 **par copie**
 illisible pour son compte. Le geste d'août (`d43350a:demarrer-serveur.bat:8` appelle
 `python`) trouve désormais en tête du `PATH` le Python 3.14.11 « pour tous » ; que
 `d43350a` y tourne est mesuré à la répétition (P19). En cas de doute, relancer par l'ancien
-Python, en console ordinaire : `Set-Location $racine; & $ancienPython serveur\serveur.py`.
+Python, s'il n'a pas été désinstallé au §3, en console ordinaire :
+`Set-Location $racine; & $ancienPython serveur\serveur.py`.
 
 ### 12.4 Niveau 2, variante B — l'ancien dossier, intact, reprend du service
 
-La sauvegarde n'a pas lieu d'être restaurée : `$ancienne` n'a jamais été touchée. Console
-admin, variables collées (`$racine` = `C:\BilanPosturo`, `$ancienne` renseignée) :
+La sauvegarde n'a pas lieu d'être restaurée : `$ancienne` n'a jamais été touchée. **Fermer
+toutes les autres consoles** ; console admin, variables collées (`$racine` = `C:\BilanPosturo`, `$ancienne` renseignée) :
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 Set-Location C:\
 if (-not $ancienne -or -not (Test-Path (Join-Path $ancienne "serveur\serveur.py"))) { throw "`$ancienne n'est pas l'ancienne installation : arrêter." }
 powershell -NoProfile -ExecutionPolicy Bypass -File "$racine\desinstaller-demarrage.ps1"
 if ($LASTEXITCODE -ne 0) { throw "Désinstallation non aboutie (message ci-dessus) : arrêter." }
+$limite = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $limite -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
 if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw "Le port $port est encore tenu : arrêter." }
 if (-not [IO.Path]::IsPathRooted($dossierPdf)) {   # les bilans de l'après, vers l'ancien dossier
     robocopy $bilans (Join-Path $ancienne $dossierPdf) /E /XC /XN /XO /COPY:DAT /R:1 /W:1 /NP /NFL /NDL "/LOG+:$journalCopie"
@@ -1178,6 +1254,7 @@ if (-not [IO.Path]::IsPathRooted($dossierPdf)) {   # les bilans de l'après, ver
 Rename-Item -Path $racine -NewName "BilanPosturo-main-retire-$jour"
 Set-Location $ancienne
 Get-FileHash serveur\serveur.py, formulaire\index.html, formulaire\script.js, formulaire\style.css | Format-Table Hash, Path -AutoSize
+}
 ```
 
 Attendu : les messages de désinstallation du §12.3, aucune erreur, les empreintes du
@@ -1206,7 +1283,9 @@ rechargement. Sans choix de dossier sur ce navigateur (§2), cette étape n'a pa
 
 `docs/production/cabinet-01.md` ne bouge pas (`d43350a` reste la production) ; consigner
 l'événement et sa cause dans le résumé de session. Une nouvelle tentative repart du §1,
-sur une nouvelle sauvegarde, et d'une étiquette répétée.
+sur une nouvelle sauvegarde, et d'une étiquette répétée. **Ajouter une lettre à `$jour`**
+dans le bloc du §1.2 (`AAAAMMJJb`) : la sauvegarde et le journal de la première tentative,
+fermés aux comptes ordinaires depuis le §8.4, feraient sinon échouer le §5.2.
 
 ---
 
@@ -1219,7 +1298,7 @@ Critère de C1-T4b : une semaine de bilans sans régression signalée. Pendant c
   licence ; d2 et d3 de C3-T3d peuvent se fusionner dans `main`, rien n'en part au cabinet ;
 - `maintenance-cabinet-01` et `production-cabinet-01` restent sur `d43350a` : la cible du
   retour arrière ; la sauvegarde du §5 reste sur le PC ;
-- **un correctif d'urgence part de `candidat-cabinet-01`**, sur une branche jetable,
+- **un correctif d'urgence part de `candidat-cabinet-01-b`**, sur une branche jetable,
   jamais de `maintenance-cabinet-01` (quatre mois en arrière) ni de `main` (d2 et d3) ;
   nouvelle étiquette, nouvelle répétition, nouveau SHA joué ;
 - à demander : le favori a-t-il servi ? un bandeau « en attente » ? un brouillon proposé
@@ -1286,13 +1365,13 @@ Python peut alors être désinstallé (facultatif). Reste au chantier C1-T4 : re
 | P10 | Voie du paquet : lien court lu au téléphone, tapé par elle (§0.2) ; à défaut, clé USB postée. | **oui** | choix de Baptiste |
 | P11 | Le mot de passe actuel du formulaire, qu'elle doit retaper au §7. | **oui** | demander avant J |
 | P12 | `dossier_pdf` : relatif, absolu, lecteur réseau (refusé), sous `formulaire\` (refusé). | séance | §1.8 |
-| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre au SHA candidat, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) |
+| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre à `25364a6`, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) ; `script.js` a changé depuis (nom du PDF lu avant la capture, aucun rendu touché) : mesure non rejouée |
 | P14 | Le réseau du PC classé « Privé ». | séance | §1.10 |
-| P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | **oui** | page de la version, avant la répétition ; B-9 |
+| P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | levé | **oui** aux deux (SHA-256), 23 décembre, `docs/essais/C1-T4b-repetition-ci.md` |
 | P16 | Espace disque : « deux fois le dossier, plus 1 Go » est une estimation. | non | B-29 |
 | P17 | Contrat de sous-traitance : la séance est un accès de prestataire ; outil à nommer à l'annexe 2 du contrat de C0-T2, en attente de relecture. | **oui** | décision de Baptiste |
 | P18 | `maintenance-cabinet-01` suit-elle l'étiquette après la semaine (§13.2) ? | non | décision de Baptiste |
-| P19 | `d43350a` tourne-t-il sous Python 3.14.11 (le `python` du `PATH` après le §3) ? Seul le retour arrière en dépend, avec `$ancienPython` en repli. | non | B-25 |
+| P19 | `d43350a` tourne-t-il sous Python 3.14.11 (le `python` du `PATH` après le §3) ? Seul le retour arrière en dépend, avec `$ancienPython` en repli. | levé | **oui**, relancé par son double-clic après le §12.3, le 23 décembre (intégration continue) |
 
 ---
 
@@ -1352,12 +1431,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\installer-demarrage.ps1 -P
 Il **doit** refuser par « Un compte ordinaire pourrait modifier ce que la tâche SYSTEM
 exécute ». Ensuite : le niveau 1 (§12.1), le niveau 2 complet (§12.2, §12.3, §12.5), la
 variante B si elle est installée ; revenir au candidat depuis l'instantané pour le §10.7.
+Si le §3 (étape 3) a désinstallé ce Python, il refuse par « python.exe introuvable a cote de
+pythonw.exe » :
+l'autre refus se joue alors avec un Python de profil 3.13.
 
 ### B.4 Résultats
 
 Aucune adresse du cabinet, aucun nom de patient, aucune donnée de `journal.log`.
 
-| Date | SHA joué (`git rev-parse candidat-cabinet-01`) | Archive (nom, SHA-256) | Windows (`winver`, édition) | Python d'août / nouveau | Opérateur |
+| Date | SHA joué (`git rev-parse candidat-cabinet-01-b`) | Archive (nom, SHA-256) | Windows (`winver`, édition) | Python d'août / nouveau | Opérateur |
 |---|---|---|---|---|---|
 | | | | | | |
 
