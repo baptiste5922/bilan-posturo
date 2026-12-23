@@ -1067,6 +1067,13 @@ function annoncerExport(sort, copie, id) {
     let persistant = true;
     let attente;
     let tenu = false;     // E4, E5, E7, E8 : un refus ne doit pas les recouvrir
+    // Le bilan attend : si un essai suivant échoue pour une autre raison, le même
+    // message est redit avec elle.
+    const suivre = function () {
+        return { id: id, cause: sort.cause, redire: function (autre) {
+            annoncerExport({ etat: sort.etat, cause: autre }, copie, id);
+        } };
+    };
 
     if (sort.etat === "depose") {
         if (copie) {
@@ -1079,7 +1086,7 @@ function annoncerExport(sort, copie, id) {
         }
     } else if (sort.etat === "en-file") {
         const suite = " Il partira tout seul : laissez cette page ouverte." + cause.geste;
-        attente = { id: id };
+        attente = suivre();
         if (copie) {
             texte = surTablette + ". Pas encore sur le PC : " + cause.phrase + "." + suite;
             type = "avertissement";
@@ -1092,7 +1099,7 @@ function annoncerExport(sort, copie, id) {
         texte = (surTablette || echouee) + ". Pas encore sur le PC : " + cause.phrase
             + ". Il est gardé dans la tablette : fermez complètement le navigateur, "
             + "puis rouvrez le formulaire.";
-        attente = { id: id };
+        attente = suivre();
         tenu = true;
     } else if (!copie) {               // refusé ou hors file, et pas de copie
         texte = "Le bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette. "
@@ -1159,6 +1166,11 @@ function actualiserAttente(tournee, entrees) {
             && !entrees.some(function (e) { return e.id === attente.id; })) {
         document.getElementById("zone-messages").hidden = true;
         annoncer.attente = null;
+    } else if (tournee.cause && tournee.cause !== attente.cause
+               && !tournee.resultats[attente.id]) {
+        // « Vérifiez que le PC est allumé » ne tient plus quand il répond 401.
+        // Un bilan que la tournée vient de trancher, refusé, n'attend plus.
+        attente.redire(tournee.cause);
     }
 }
 

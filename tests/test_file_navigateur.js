@@ -18,7 +18,8 @@
  * désigne par BILAN_CHROME, sinon il est cherché à ses emplacements usuels.
  *
  *     node tests/test_file_navigateur.js
- *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11,\n *                                                        Q1 Q2 Q2s Q3 Q3c)
+ *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11,
+ *                                                        Q1 Q2 Q2s Q3 Q3c, S1)
  */
 
 const assert = require("assert");
@@ -121,7 +122,11 @@ const MUTATIONS = {
           avant: "if (saisieSeule) phrases.push(", apres: "if (false) phrases.push(" },
     Q3c: { attendu: "N17", quoi: "les confirmations n'avertissent plus",
            fichier: "formulaire/script.js",
-           avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " }
+           avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " },
+    // Le serveur (C6-T11 e2). La perte du refus n'est à coup sûr que sous Windows.
+    S1: { attendu: "P10 (sous Windows)", quoi: "le corps d'un refus n'est plus lu",
+          fichier: "serveur/serveur.py",
+          avant: "if self.corps_a_jeter:", apres: "if False:" }
 };
 
 /** Remplace un motif présent exactement une fois : sinon la mutation ne dirait rien. */
@@ -803,6 +808,7 @@ async function n5(s) {
     const interrompus = () => lignesTechniques(s, "DEPOT")
         .filter((l) => l.split(" ").includes("motif=transfert-interrompu")).length;
     const avant = interrompus();
+    const connus = dejaRecus(s);
     // Coupure au milieu de l'envoi : rien sur le PC, le bilan reste en file.
     s.relais.couper();
     const coupe = nomBilan("Essai-coupe");
@@ -836,11 +842,14 @@ async function n5(s) {
     await page.attendreMessage(PLUS_AUCUN);
     assert.deepStrictEqual(await page.file(), []);
 
-    // CONSTAT P1, à inverser quand le défaut sera corrigé : le bilan est déposé
-    // une seconde fois, mêmes octets, sous « -2 », sans un mot à l'écran.
-    const double = { nom: muet.replace(".pdf", "-2.pdf"), sha: second.sha };
-    assert.deepStrictEqual(s.bilans(), parNom([premier, second, double]));
+    // Le PC l'avait déjà : il le reconnaît à ses octets et n'écrit rien (C6-T11).
+    assert.deepStrictEqual(s.bilans(), parNom([premier, second]));
+    assert.strictEqual(dejaRecus(s) - connus, 1);
 }
+
+/** Combien de bilans renvoyés le PC a reconnus. */
+const dejaRecus = (s) => lignesTechniques(s, "DEPOT")
+    .filter((l) => l.split(" ")[2] === "deja-recu").length;
 
 async function n6(s) {
     // Un second écoulement demandé pendant qu'un dépôt est retenu : un seul PDF.
@@ -865,9 +874,10 @@ async function n6(s) {
     assert.deepStrictEqual(s.bilans(), [seul]);
     assert.deepStrictEqual(await page.file(), []);
 
-    // CONSTAT P2, à inverser quand le défaut sera corrigé : deux onglets
-    // écoulent la même file, le bilan arrive en double.
+    // Deux onglets écoulent la même file : le bilan est envoyé deux fois, et le
+    // PC ne l'écrit qu'une (C6-T11).
     s.viderBilans();
+    const connus = dejaRecus(s);
     tablette = await s.ouvrir();
     page = tablette.page;
     await page.charger(s.base);
@@ -884,8 +894,8 @@ async function n6(s) {
     await page.relacher();
     await page.attendreMessage(PLUS_AUCUN);
     await page.depotsAcheves();
-    assert.deepStrictEqual(s.bilans(), parNom(
-        [partage, { nom: partage.nom.replace(".pdf", "-2.pdf"), sha: partage.sha }]));
+    assert.deepStrictEqual(s.bilans(), [partage]);
+    assert.strictEqual(dejaRecus(s) - connus, 1);
 
     // Un bilan exporté pendant un écoulement part avec lui, et l'écran le dit.
     s.viderBilans();
@@ -995,11 +1005,9 @@ async function n10(s) {
                        "une écriture abandonnée ne rend aucun identifiant");
 }
 
-// Le serveur refuse un dépôt sans en lire le corps, puis ferme : avec un bilan de
-// taille réelle, la réponse 401 peut se perdre (CONSTAT P10, plus bas). N7 juge ce
-// que la tablette fait d'un 401 REÇU : ses refus portent sur un petit PDF, mis en
-// file par la fonction même du formulaire, dont la réponse arrive à coup sûr
-// (mesuré sous Windows, Linux et macOS, avec et sans relais).
+// N7 juge ce que la tablette fait d'un 401 reçu, à travers le relais : ses refus
+// portent sur un petit PDF, mis en file par la fonction même du formulaire.
+// Qu'un refus de bilan de taille réelle arrive est jugé plus bas (P10).
 const PETIT_PDF = "%PDF-1.4 essai d'authentification";
 const REFUS_401 = "Le bilan est toujours en attente : le PC demande l'identifiant et le mot de "
     + "passe. Touchez « Réessayer maintenant », puis saisissez-les.";
@@ -1059,26 +1067,40 @@ async function n7(s) {
     assert.deepStrictEqual(s.bilans(), [bilan]);
 }
 
-// CONSTAT P10, à inverser quand le défaut sera corrigé : sur un dépôt de taille
-// réelle, le refus du PC se perd en route et la tablette lit « serveur
-// injoignable ». En direct, sans le relais, qui absorbe la réinitialisation.
-// Jugé sous Windows seulement, où la perte est quasi certaine (154 sur 155
-// mesurées) ; elle est aléatoire sous Linux et rare sous macOS.
+// Un refus arrive à la tablette, même sur un bilan de taille réelle : le PC
+// répond, puis lit et jette le corps avant de fermer (C6-T11). Sans cela, sous
+// Windows, la réponse se perdait et la page lisait « serveur injoignable » : ni
+// invite de mot de passe, ni envoi. En direct, sans le relais, qui absorbe la
+// réinitialisation.
 async function p10(s) {
-    if (process.platform !== "win32") return "jugé sous Windows seulement";
     const { page } = await s.ouvrir();
     await page.charger("https://127.0.0.1:" + s.bac.port);
-    await changerIdentifiant(s);
+    const nouveau = await changerIdentifiant(s);
+    const deposer = (octets) => page.evaluer("deposerSurLePC(new Blob(['%PDF' + 'a'.repeat("
+        + octets + ")]), 'Essai-P10.pdf').then((r) => r.ok ? 'déposé ' + r.fichier : r.motif)");
+
     page.identifiants = null;
     const motifs = [];
-    for (let i = 0; i < 5; i += 1) {
-        motifs.push(await page.evaluer("deposerSurLePC(new Blob(['%PDF' + 'a'.repeat(1500000)]),"
-            + " 'Essai-P10.pdf').then((r) => r.motif)"));
-    }
-    console.log("    CONSTAT P10 : " + motifs.join(", "));
-    assert.ok(motifs.includes("serveur injoignable"), "les cinq refus sont arrivés");
-    assert.ok(motifs.every((m) => m === "serveur injoignable" || m === "code 401"));
+    for (let i = 0; i < 20; i += 1) motifs.push(await deposer(1500000));
+    assert.deepStrictEqual(motifs, Array(20).fill("code 401"));
     assert.deepStrictEqual(s.bilans(), []);
+
+    // Les bons identifiants saisis à l'invite : le bilan de 1,5 Mo part.
+    page.identifiants = nouveau;
+    assert.strictEqual(await deposer(1500000), "déposé Essai-P10.pdf");
+    // Et un fichier trop gros reçoit la raison de son refus. Cette réponse s'est
+    // perdue une fois sous Windows : un échec dit ce qu'il faut pour l'analyser,
+    // il ne se relance pas.
+    const depots = () => lignesTechniques(s, "DEPOT");
+    const recus = () => depots().filter((l) => l.includes("motif=trop-volumineux")).length;
+    const avant = recus();
+    const debut = Date.now();
+    const motif = await deposer(31 * 1024 * 1024);
+    const duree = Date.now() - debut;
+    assert.strictEqual(motif, "Fichier trop volumineux", "413 de 31 Mo : « " + motif
+        + " » après " + duree + " ms ; le PC " + (recus() > avant ? "a" : "n'a pas")
+        + " reçu la requête ; dernières lignes DEPOT :\n" + depots().slice(-5).join("\n"));
+    assert.deepStrictEqual(noms(s.bilans()), ["Essai-P10.pdf"]);
 }
 
 const CLE_BROUILLON = "bilan-posturo-brouillon";
@@ -1496,8 +1518,8 @@ const CAS = [
     ["N2 panne et fermeture (CONSTAT P6)", n2],
     ["N3 minuterie", n3],
     ["N4 trois bilans", n4],
-    ["N5 coupure et réponse perdue (CONSTAT P1)", n5],
-    ["N6 concurrence (CONSTAT P2)", n6],
+    ["N5 coupure et réponse perdue", n5],
+    ["N6 concurrence", n6],
     ["N7 authentification", n7],
     ["N8 brouillon", n8],
     ["N9 CONSTAT C6-T10", n9],
@@ -1510,7 +1532,7 @@ const CAS = [
     ["N16 stockage plein puis rechargement", n16],
     ["N17 la saisie qui n'existe qu'à l'écran", n17],
     ["P5 file illisible", p5],
-    ["CONSTAT P10 refus perdu", p10]
+    ["P10 refus reçu", p10]
 ];
 
 /* ------------------------------------------------------------------ la suite */
