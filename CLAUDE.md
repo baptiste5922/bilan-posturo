@@ -9,7 +9,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
 (vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01` (`25364a6`). Attendent sur leur branche,
-relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour` (répétés ensemble, verts), puis `c3-t3e4-carte-reseau`, `c7-t4-recette-parc` et `c7-t3-file-navigateur`.
+relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour` (répétés ensemble, verts), puis `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur` et `c6-t11-e1-navigateur` (avec e2).
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -94,7 +94,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`), T3e4 (cartes réseau) sur branche** ; VM à faire ; T3f, T4 |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate ; **T11 (file d'attente : faux « déposé », doublons, refus perdu) cadrée, e1 en cours** |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate ; **T11 (file d'attente : faux « déposé », doublons, refus perdu) : e1 (écran) sur branche, e2 (serveur) en cours** |
 | C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI), T3a (file dans un vrai Chrome) sur branche** ; T3 : essai sur la tablette dû |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
@@ -166,6 +166,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-23 — L'écran dit vrai sur chaque bilan](docs/resumes/2026-12-23-ecran-dit-vrai.md) :
+  C6-T11 e1 livrée sur branche, conforme sous réserve au troisième passage ; e2 à livrer avec elle.
 - [2026-12-23 — Une carte illisible n'arrête plus l'installation](docs/resumes/2026-12-23-carte-reseau.md) :
   C3-T3e e4 livrée sur branche, audit CONFORME ; trois tests intermittents réparés, `main` peut encore rougir.
 - [2026-12-22 — La file d'attente, dans un vrai Chrome](docs/resumes/2026-12-22-file-dans-chrome.md) :
@@ -174,8 +176,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C7-T4 livrée sur branche ; six fusions répétées sans conflit ; défaut du double-clic (étape 3) corrigé par e4.
 - [2026-12-22 — Désinstaller sans rien perdre](docs/resumes/2026-12-22-retour.md) :
   C3-T3e e2 livrée sur branche, audit CONFORME au réaudit ; C3-T3e écrite en entier, fiche VM à jouer.
-- [2026-12-22 — Un double-clic installe tout](docs/resumes/2026-12-22-double-clic.md) :
-  C3-T3e e1 livrée sur branche, audit CONFORME au réaudit ; essai sur un vrai PC x64 à faire.
 
 ## Comment on travaille ici
 
