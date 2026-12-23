@@ -52,7 +52,8 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
 
 ### A. Avant le jour
 
-- [ ] **A1. Le bon paquet.** Lire le nom du fichier `.zip`.
+- [ ] **A1. Le bon paquet.** Le fabriquer depuis le dépôt (un clone Git, jamais une copie sans
+  `.git`), et lire la dernière ligne : aucun `ATTENTION`. Puis lire le nom du fichier `.zip`.
   Voir : le numéro `cabinet-NN` de ce client.
   Sinon : ne pas l'envoyer. Un paquet porte le nom et le formulaire d'un seul cabinet.
 - [ ] **A2. Un PC x64.** Dans une console : `$env:PROCESSOR_ARCHITECTURE`
@@ -315,10 +316,10 @@ Les journaux gardent le nom d'essai. C'est normal, ne pas les modifier.
   En fin de journée : laisser la page ouverte jusqu'à disparition du bandeau.
   Voir : le praticien refait un export d'essai seul, puis on refait J1 à J4.
   Sinon : recommencer la démonstration.
-- [ ] **K2. Ses adresses à lui.** Remettre sur papier `https://<adresse>:8000` et
-  `<dossier>\bilans`.
+- [ ] **K2. La feuille du cabinet.** Écrire et remettre : `https://<adresse>:8000`,
+  `<dossier>\bilans`, `<dossier>` et le numéro du support.
   Voir : la feuille est rangée près du PC. Le mode d'emploi du paquet (`docs\Mode_emploi.md`)
-  ne porte ni adresse ni dossier : il renvoie à cette feuille.
+  ne porte ni adresse, ni dossier, ni numéro : il renvoie à cette feuille.
   Sinon : l'écrire avec lui.
 - [ ] **K3. Sauvegarde.** Ajouter `<dossier>\bilans` à la sauvegarde du cabinet (A9).
   Voir : le dossier est dans la liste sauvegardée. Ni `config.json`, ni `cle.pem`, ni `journal.log`
@@ -439,6 +440,10 @@ Avec le paquet ordinaire : `.\installer-demarrage.ps1 -DerogationChiffrement "mo
 - Le mot est demandé **à chaque fois**, et chaque reconduction ajoute une ligne, au motif
   `reconduite : <motif d'origine>`.
 
+La question ne vient que sur un PC déjà configuré (`config.json` présent) : sans lui, le
+registre n'est pas lu, et une ligne venue d'un autre PC n'ouvre rien. Elle porte sur la dernière
+ligne non blanche, dont le motif doit tenir en **200 caractères**, sans caractère de contrôle.
+
 Sans ligne consignée de cette forme, rien ne change : un PC pas encore configuré est refusé dès
 le départ, un PC déjà installé à la fin. Si le volume des bilans n'est pas celui de
 l'application et que celui de l'application est protégé, rien n'est demandé au départ et le
@@ -485,6 +490,7 @@ Sur place / à distance :
 VERSION
 Nom de l'archive (.zip) :
 Version affichée au bas du formulaire :
+PAQUET.txt (client, version, date, commit) :
 Windows (winver) et édition :
 Modèle de tablette, version d'Android, version de Chrome :
 Adresse réservée dans la box :

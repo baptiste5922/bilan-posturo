@@ -1,7 +1,8 @@
 # Bilan posturologique — mode d'emploi
 
-L'adresse du formulaire et le dossier des bilans de votre cabinet sont sur la
-feuille remise à l'installation.
+L'adresse du formulaire, le dossier des bilans et le numéro du support sont notés
+sur la feuille de votre cabinet, à garder près du PC. Vous ne l'avez pas :
+demandez-la au support.
 
 ## 1. Chaque matin — rien à faire
 
@@ -23,7 +24,8 @@ vérification utile : elle répond même sans identifiant.
 1. Vérifiez que le PC est allumé.
 2. Sur le PC : menu Démarrer, **Redémarrer** (pas « Arrêter »).
 3. Sur la tablette, ouvrez l'adresse du formulaire suivie de `/sante`.
-4. Toujours rien : appelez le support.
+4. Toujours rien : voyez « L'adresse du PC a changé », plus bas, ou appelez le
+   support.
 
 ## 2. Pendant la consultation — remplir le bilan
 
@@ -32,6 +34,8 @@ d'accueil.
 
 Au premier lancement de la journée, la tablette demande un identifiant et un
 mot de passe : ce sont ceux du cabinet, à saisir une seule fois par session.
+
+Entre deux patients, touchez **Nouveau bilan**. Recharger la page ne suffit pas.
 
 Remplir le formulaire. Les annotations au stylet sur les schémas de squelette
 et les empreintes sont enregistrées dans le PDF final.
@@ -51,7 +55,8 @@ et les empreintes sont enregistrées dans le PDF final.
 > rechargez la page.
 > Sinon, touchez le favori **« Formulaire — secours V1 »**, ou ajoutez
 > `index-v1.html` à la fin de l'adresse habituelle.
-> La page qui s'ouvre dit comment continuer.
+> Si c'est un formulaire qui s'ouvre, continuez le bilan dessus (touchez
+> « Restaurer » si on vous le propose). Sinon, suivez ce que dit la page.
 > La saisie en cours est gardée dans la tablette.
 
 ## 3. En fin de consultation — générer le bilan
@@ -143,10 +148,6 @@ bandeau des bilans à transférer y sont.
 >   fichier manque ou ne se lit pas, ou l'heure de la tablette et celle du PC ne
 >   s'accordent pas : vérifier l'heure de la tablette, et prévenir le support. Rien
 >   n'est refusé.
->
-> **Vos bilans ne sont jamais touchés par l'abonnement** : ceux déjà produits sont sur
-> le PC et sur la tablette, ceux en attente partent seuls, et la saisie en cours reste
-> dans le brouillon.
 
 ## 4. En fin de journée — classer les bilans
 
@@ -206,25 +207,30 @@ Les bilans en attente et la saisie en cours sont alors gardés.
 « adresse changée » sur la page d'état ? Vérifiez d'abord le Wi-Fi et le câble.
 
 **Si l'ancienne adresse ne peut pas revenir.** Avec une adresse neuve, la tablette
-ne montre plus les bilans en attente ni la saisie en cours. N'effacez rien. Si un
-bilan attendait, appelez d'abord le support. Sinon, ouvrez le dossier de
-l'application sur le PC.
+ne montre plus les bilans en attente ni la saisie en cours. N'effacez rien. S'il
+manque un bilan du jour dans le dossier des bilans, appelez d'abord le support.
+Sinon, ouvrez le dossier de l'application.
 
-S'il contient « Installer » :
+S'il contient « Installer » (type « Script de commande Windows ») :
 
-1. Double-cliquez sur « Installer ».
-2. Répondez « Oui » à Windows.
+1. Double-cliquez sur « Installer », puis répondez « Oui » à Windows.
+2. La fenêtre parle de chiffrement ou de `derogation` : fermez-la et appelez le
+   support.
 3. Tapez `oui` pour réinstaller.
-4. Réservez dans la box l'adresse affichée, puis tapez `oui`.
-5. Sur la tablette, changez le favori pour l'adresse affichée à la fin.
+4. Elle demande un numéro : tapez celui du réseau de la box.
+5. Réservez dans la box l'adresse affichée, puis tapez `oui`. Vous ne savez pas
+   faire : fermez la fenêtre et appelez le support.
+6. Sur la tablette, ouvrez l'adresse affichée à la fin, puis refaites le raccourci
+   « Bilan posturo » et le favori « Formulaire — secours V1 ». Corrigez l'adresse
+   sur votre feuille.
 
 S'il ne le contient pas : appelez le support.
 
 ### Le certificat serveur expire
 
-- Rien à faire : le PC le renouvelle tout seul.
-- Si l'alerte dure plus d'une journée, envoyez `technique.log` au support.
-- Si le support vous le demande, relancez « Installer », comme ci-dessus.
+Le PC le renouvelle tout seul. Envoyez `technique.log` au support si la page
+d'état parle de le réémettre à la main, ou si la réémission reste en échec plus
+d'une journée. S'il vous le demande, relancez « Installer », comme ci-dessus.
 
 ### Mot de passe oublié
 
@@ -232,7 +238,8 @@ Appelez le support.
 
 ### Le second journal, celui qu'on peut envoyer
 
-`technique.log` est dans le dossier de l'application, sur le PC.
+`technique.log` est dans le dossier de l'application, sur le PC : à la racine du
+disque C:, son nom commence par « BilanPosturo ».
 Il ne contient ni adresse, ni nom de fichier, ni rien de vos patientes et
 patients.
 Vous pouvez l'envoyer par courriel au support.

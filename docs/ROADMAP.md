@@ -2675,6 +2675,23 @@ détermine le prix du setup **et** le plafond de croissance.
   versions installées acceptent le paquet neuf ; un PC en dérogation se réinstalle au
   double-clic, avec une ligne consignée de plus.
 
+**Gestes et restes, après l'audit et la revue** (`docs/audits/C9-T4.md`, `docs/revues/C9-T4.md`) :
+
+- [ ] **Remettre la feuille du cabinet au pilote** (adresse, dossier des bilans, dossier de
+  l'application, numéro du support) **avant la première mise à jour qui suit le jour J** :
+  son mode d'emploi n'aura plus ni adresse ni dossier.
+- [ ] **Droit de distribuer le dessin de l'onglet** (`formulaire/images/favicon.jpeg`) à
+  d'autres cabinets : à trancher par Baptiste avant le premier envoi ; `TIERS.md` n'en dit
+  rien. Ses métadonnées sont retirées, mais l'historique public garde l'ancien fichier, et
+  `docs/contrats/C2-T1.md` le tient à tort pour non identifiant.
+- [ ] **À la fusion de `c7-t4-recette-parc` :** son atelier (`ecrire_l_atelier`,
+  `tests/recette/fabriquer.py`) doit écrire le `schema.json` du client, sinon le paquet poste
+  nu est refusé.
+- Hors d'un dépôt Git, les fichiers non suivis ne sont pas vérifiés : seulement signalé.
+- Un dossier vide non suivi sous `formulaire/` ou `serveur/` part encore dans le paquet.
+- La garde des valeurs du pilote cherche des valeurs exactes (audit O1) ; `BILAN_COMMIT`
+  n'est pas contrôlé (O2).
+
 ---
 
 ## C10 — Hors périmètre V2

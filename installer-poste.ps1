@@ -17,8 +17,9 @@
     doute rien ne l'est.
 
     Sur un disque non protege, une derogation deja consignee dans derogation-chiffrement.txt se
-    reconduit au double-clic (C9-T4), sur le mot "derogation" tape a chaque fois. La premiere se
-    donne en console : elle n'est jamais proposee ici.
+    reconduit au double-clic (C9-T4), sur le mot "derogation" tape a chaque fois, et seulement
+    sur un PC deja configure (config.json present). La premiere se donne en console : elle n'est
+    jamais proposee ici.
 
     Deux fichiers a la racine du paquet :
       installation.log      les faits d'une liste fermee (version, etape, ligne et type d'une erreur).
@@ -235,15 +236,22 @@ try {
         }
         if (-not $disqueProtege) {
             $refusDuDisque = "Le disque de ce PC n'est pas protege par BitLocker (ou par le chiffrement de l'appareil) : l'activer dans les Parametres de Windows, noter la cle de recuperation et la garder au cabinet, puis relancer."
-            # La derniere ligne seulement, et sous la seule forme qu'installer-demarrage.ps1 ecrit.
-            # Son contenu est affiche puis passe en parametre : jamais evalue.
+            # Sans config.json, c'est une premiere installation : le registre n'est pas lu, une
+            # ligne venue d'ailleurs n'y ouvre rien.
+            if (-not (Test-Path -LiteralPath (Join-Path $racine "config.json"))) {
+                throw "$refusDuDisque Rien n'a ete installe."
+            }
+            # La derniere ligne non blanche seulement, et sous la seule forme
+            # qu'installer-demarrage.ps1 ecrit, avec un motif de 200 caracteres au plus et sans
+            # caractere de controle : ce qui est reaffiche est ce qui est consigne. Le contenu
+            # est affiche puis passe en parametre : jamais evalue.
             $ligneConsignee = ""
             $motifConsigne = ""
             $registre = Join-Path $racine "derogation-chiffrement.txt"
             if (Test-Path -LiteralPath $registre -PathType Leaf) {
-                $ligneConsignee = "$(@(Get-Content -LiteralPath $registre -Encoding UTF8)[-1])"
+                $ligneConsignee = "$(@(Get-Content -LiteralPath $registre -Encoding UTF8 | Where-Object { $_.Trim() })[-1])"
             }
-            if ($ligneConsignee -match '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| volume ([A-Za-z]:|UNC|\?) \| (non chiffre|non verifiable) \| motif : (reconduite : )*(?<motif>\S.*)$') {
+            if ($ligneConsignee -match '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| volume ([A-Za-z]:|UNC|\?) \| (non chiffre|non verifiable) \| motif : (reconduite : )*(?<motif>(?!reconduite :)[^\s\p{C}][^\p{C}]{0,199})$') {
                 $motifConsigne = $Matches["motif"]
             }
             if ($motifConsigne) {
@@ -254,8 +262,6 @@ try {
                     throw "$refusDuDisque Rien n'a ete touche."
                 }
                 $motifReconduit = "reconduite : $motifConsigne"
-            } elseif (-not (Test-Path -LiteralPath (Join-Path $racine "config.json"))) {
-                throw "$refusDuDisque Rien n'a ete installe."
             }
         }
     }

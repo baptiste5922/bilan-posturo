@@ -479,7 +479,7 @@ def defauts_de_l_annulation(code):
 FORME_D_UNE_LIGNE_CONSIGNEE = (
     "if ($ligneConsignee -match '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \\| volume "
     "([A-Za-z]:|UNC|\\?) \\| (non chiffre|non verifiable) \\| motif : "
-    "(reconduite : )*(?<motif>\\S.*)$') {")
+    "(reconduite : )*(?<motif>(?!reconduite :)[^\\s\\p{C}][^\\p{C}]{0,199})$') {")
 QUESTION_DE_RECONDUCTION = ('$motTape = "$(Read-Host \'Taper derogation pour la reconduire, ou '
                             'Entree pour arreter\')".Trim().ToLowerInvariant()')
 
@@ -513,18 +513,20 @@ def defauts_de_la_derogation(code):
             or FORME_D_UNE_LIGNE_CONSIGNEE[:-2] not in blocs_de(plat, '$motifConsigne = $Matches'):
         defauts.append("le motif consigné n'est pas pris d'une ligne de la seule forme écrite")
     if re.findall(r"\$ligneConsignee = (.+)", plat) != [
-            '""', '"$(@(Get-Content -LiteralPath $registre -Encoding UTF8)[-1])"']:
-        defauts.append("ce n'est plus la dernière ligne du registre qui est lue")
+            '""', '"$(@(Get-Content -LiteralPath $registre -Encoding UTF8 | '
+                  'Where-Object { $_.Trim() })[-1])"']:
+        defauts.append("ce n'est plus la dernière ligne non blanche du registre qui est lue")
     if ('if ($motTape -cne "derogation") {\nthrow "$refusDuDisque Rien n\'a ete touche."\n}\n'
             '$motifReconduit = "reconduite : $motifConsigne"') not in plat \
             or re.findall(r"\$motTape = ", plat) != ["$motTape = "]:
         defauts.append("une réponse autre que le mot n'arrête plus")
     if code.count("$Confirme") != 2:
         defauts.append("-Confirme touche à autre chose que la question de la réinstallation")
-    refus = ('} elseif (-not (Test-Path -LiteralPath (Join-Path $racine "config.json"))) {\n'
-             'throw "$refusDuDisque Rien n\'a ete installe."')
-    if refus not in plat:
-        defauts.append("sans ligne consignée, un PC pas encore configuré n'est plus refusé")
+    # La première dérogation se donne en console : sans config.json, le registre n'est pas lu.
+    refus = ('if (-not (Test-Path -LiteralPath (Join-Path $racine "config.json"))) {\n'
+             'throw "$refusDuDisque Rien n\'a ete installe."\n}')
+    if not 0 <= plat.find(refus) < plat.find('$registre = Join-Path $racine'):
+        defauts.append("un PC pas encore configuré n'est plus refusé avant le registre")
     transmis = ('if ($motifReconduit) {\n$argumentsDuDemarrage.DerogationChiffrement = '
                 '$motifReconduit\n}')
     if not 0 <= plat.find(transmis) < plat.find('& (Join-Path $racine "installer-demarrage.ps1")') \
@@ -681,13 +683,19 @@ class GardeDuGeste(unittest.TestCase):
             "C9 le préfixe doublé": (self.muter(
                 "(reconduite : )*(?<motif>", "(?<motif>"), "seule forme"),
             "C9 une ligne quelconque du registre": (self.muter(
-                "-Encoding UTF8)[-1])", "-Encoding UTF8)[0])"), "dernière ligne"),
+                "$_.Trim() })[-1])", "$_.Trim() })[0])"), "dernière ligne"),
+            "C9 F3, une ligne vide cache la consignation": (self.muter(
+                " | Where-Object { $_.Trim() }", ""), "dernière ligne"),
+            "C9 F2, un motif à caractères de contrôle": (self.muter(
+                "[^\\p{C}]{0,199}", ".{0,199}"), "seule forme"),
+            "C9 F2, un motif sans borne": (self.muter("{0,199}", "*"), "seule forme"),
             "C9 D9, -Confirme reconduit": (self.muter(
                 'if ($motTape -cne "derogation") {',
                 'if ($motTape -cne "derogation" -and -not $Confirme) {'), "-Confirme"),
-            "C9 le refus sans ligne disparaît": (self.muter(
-                "} elseif (-not (Test-Path -LiteralPath (Join-Path $racine \"config.json\"))) {",
-                "} elseif ($false) {"), "n'est plus refusé"),
+            "C9 F1, le registre lu sans config.json": (self.muter(
+                "if (-not (Test-Path -LiteralPath (Join-Path $racine \"config.json\"))) {" + crlf
+                + "                throw",
+                "if ($false) {" + crlf + "                throw"), "avant le registre"),
             "le déblocage après la préparation": (self.muter(
                 "$aDebloquer | Unblock-File -ErrorAction SilentlyContinue" + crlf, ""), "ordre"),
             "un mot de passe en paramètre": (self.muter(
@@ -1817,6 +1825,34 @@ class GesteUniqueSousWindows(Poste, unittest.TestCase):
     def arguments_sans_derogation(self):
         return ["-Adresse", self.adresse, "-ReservationFaite", "-SansPause"]
 
+    def test_seul_un_motif_lisible_et_borne_se_reconduit(self):
+        # A13 : un registre quelconque, ou un motif à caractère de contrôle, trop long ou vide,
+        # ne vaut pas consignation. Le PC est configuré : l'installation suit son cours.
+        chemin = self.chemin("derogation-chiffrement.txt")
+        avant = self.registre()
+
+        def ecrire(octets):
+            with open(chemin, "wb") as f:
+                f.write(octets)
+        self.addCleanup(ecrire, avant)
+        debut = b"2026-01-01 10:00 | volume C: | non chiffre | motif : "
+        for nom, contenu in (("quelconque", debut + b"essai\r\nnote ajoutee a la main\r\n"),
+                             ("controle", debut + b"essai\x1b[2J\r\n"),
+                             ("trop long", debut + b"x" * 201 + b"\r\n"),
+                             ("vide", debut + b"reconduite : \r\n")):
+            with self.subTest(nom):
+                ecrire(contenu)
+                code, sortie = self.installer(self.bac, *self.arguments_sans_derogation())
+                self.assertEqual(code, 0, sortie)
+                plat = _normaliser(sortie)
+                self.assertIn("Reinstallationabandonnee", plat, sortie)
+                self.assertNotIn("derogation", plat.lower(), sortie)
+        # Une ligne vide ajoutée au Bloc-notes ne fait pas perdre la reconduction.
+        ecrire(debut + b"x" * 200 + b"\r\n\r\n   \r\n")
+        code, sortie = self.installer(self.bac, *self.arguments_sans_derogation())
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("Rienn'aetetouche", _normaliser(sortie), sortie)
+
     def test_une_derogation_consignee_ne_se_reconduit_pas_sans_le_mot(self):
         # A11. Entrée vide (stdin fermé) ; `-Confirme` ne vaut pas le mot (D9).
         avant = self.registre()
@@ -1985,12 +2021,12 @@ class RefusDuGesteUniqueSousWindows(Poste, unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(bac, "config.json")))
         self.exiger_un_echec_au_journal(bac)
 
-    def test_une_ligne_qui_n_a_pas_la_forme_ne_se_reconduit_pas(self):
-        # A13 : un registre quelconque ne vaut pas une dérogation consignée.
+    def test_une_ligne_venue_d_ailleurs_n_ouvre_rien_sur_un_pc_neuf(self):
+        # La première dérogation d'un PC se donne en console : sans config.json, le registre
+        # n'est pas lu, même bien formé.
         bac = self.paquet(avec_config=False)
         with open(os.path.join(bac, "derogation-chiffrement.txt"), "wb") as f:
-            f.write(b"2026-01-01 10:00 | volume C: | non chiffre | motif : essai\r\n"
-                    b"note ajoutee a la main\r\n")
+            f.write(b"2026-01-01 10:00 | volume C: | non chiffre | motif : essai\r\n")
         plat = self.exiger_un_refus(bac, "-Adresse", self.adresse, "-ReservationFaite",
                                     "-SansPause")
         self.assertIn("Rienn'aeteinstalle", plat)

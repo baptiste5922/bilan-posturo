@@ -21,8 +21,9 @@
 # formulaire du cabinet pilote, ne part que chez `cabinet-01` ; tout autre client reçoit
 # outils/paquet/secours.html sous le même nom. docs/PAQUET.txt dit lequel est posé (client,
 # version, date, commit ; $BILAN_COMMIT l'emporte sur git). La documentation technique et
-# les traductions anglaises restent au dépôt. Avec --atelier, le schema.json de l'atelier,
-# s'il existe, doit être celui du client.
+# les traductions anglaises restent au dépôt. Avec --atelier, le schema.json de l'atelier est
+# exigé, et doit être celui du client. Seul ce que Git suit part de formulaire/ et serveur/ :
+# hors d'un dépôt Git, rien ne le vérifie, et le script le dit en dernier.
 #
 # Le client est un argument OBLIGATOIRE, sans valeur par défaut : le schéma du
 # formulaire qui part dans l'archive est celui de clients/<client>/schema.json
@@ -138,6 +139,30 @@ if [ -e formulaire/images/cabinet ]; then
     exit 2
 fi
 
+# Seul ce que Git suit entre dans le paquet (C9-T4) : `cp -R` prend le dossier de travail,
+# fichiers ignorés compris. Sans --exclude-standard, pour les voir eux aussi ; -z pour les noms
+# accentués. Un git qui échoue ne vaut pas « rien à signaler ». Sans .git (copie de bac à sable),
+# rien ne peut être vérifié : c'est dit à la fin, où les listes ne le recouvrent pas.
+VERIFIE_PAR_GIT=non
+if [ -e .git ]; then
+    LISTE=$(mktemp "${TMPDIR:-/tmp}/bilan-non-suivis.XXXXXX") || exit 1
+    if ! git ls-files -o -z -- formulaire serveur > "$LISTE"; then
+        rm -f "$LISTE"
+        echo "ERREUR : git n'a pas pu lister les fichiers non suivis de formulaire/ et serveur/." >&2
+        echo "Rien n'a été fabriqué." >&2
+        exit 2
+    fi
+    EN_TROP=$(tr '\0' '\n' < "$LISTE" | grep -v -e '/__pycache__/' -e '/\.DS_Store$') || EN_TROP=""
+    rm -f "$LISTE"
+    if [ -n "$EN_TROP" ]; then
+        echo "ERREUR : Git ne suit pas ces fichiers, qui partiraient chez le client :" >&2
+        printf '%s\n' "$EN_TROP" >&2
+        echo "Retirez-les (ou versez-les au dépôt), puis recommencez. Rien n'a été fabriqué." >&2
+        exit 2
+    fi
+    VERIFIE_PAR_GIT=oui
+fi
+
 # Le poste nu se prépare ENTIÈREMENT avant la première copie du paquet standard : un refus (atelier
 # dans le dépôt, identité fausse, fournitures non conformes) ne laisse ni archive ni dossier, et
 # surtout pas la moitié d'une paire.
@@ -152,14 +177,12 @@ if [ "$POSTE_NU" = oui ]; then
     fi
     # L'identité d'un client ne part pas avec le formulaire d'un autre (C9-T4) : le schéma
     # composé dans l'atelier, à côté de l'identité, est le seul indice qui les rapproche.
-    if [ -e "$ATELIER/schema.json" ]; then
-        if ! cmp -s "$ATELIER/schema.json" "clients/$CLIENT/schema.json"; then
-            echo "ERREUR : le schema.json de l'atelier n'est pas celui de clients/$CLIENT/schema.json." >&2
-            echo "Vérifiez le client demandé, ou versez le schéma de l'atelier. Rien n'a été fabriqué." >&2
-            exit 2
-        fi
-    else
-        echo "ATTENTION : l'atelier n'a pas de schema.json : rien ne le rapproche du client $CLIENT." >&2
+    # Absent ou illisible, il refuse aussi : « composer » l'écrit toujours, et une identité que
+    # rien ne rapproche d'un client ne part pas.
+    if ! cmp -s "$ATELIER/schema.json" "clients/$CLIENT/schema.json"; then
+        echo "ERREUR : le schema.json de l'atelier manque, ou n'est pas celui de clients/$CLIENT/schema.json." >&2
+        echo "Vérifiez le client demandé, ou versez le schéma de l'atelier. Rien n'a été fabriqué." >&2
+        exit 2
     fi
     CACHE_FOURNITURES="${BILAN_CACHE_FOURNITURES:-$HOME/.cache/bilan-posturo/fournitures}"
     case "$CACHE_FOURNITURES" in
@@ -429,4 +452,7 @@ unzip -l "$PAQUET.zip"
 if [ "$POSTE_NU" = oui ]; then
     echo "Archive poste nu créée : $PAQUET_NU.zip (client : $CLIENT)"
     unzip -l "$PAQUET_NU.zip"
+fi
+if [ "$VERIFIE_PAR_GIT" != oui ]; then
+    echo "ATTENTION : hors d'un dépôt Git, rien n'a vérifié que formulaire/ et serveur/ ne portent que des fichiers suivis : ne pas envoyer ce paquet à un client." >&2
 fi

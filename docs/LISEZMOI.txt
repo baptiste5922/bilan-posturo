@@ -45,53 +45,41 @@ permettre de réserver l'adresse du PC.
 
 5. À la fin, la fenêtre affiche l'adresse à ouvrir sur la
    tablette (https://…). Installer d'abord l'autorité sur la
-   tablette : le fichier autorite.crt est dans le dossier « Pour
-   la tablette », sur le Bureau. Sous Android : Réglages,
-   Sécurité, Chiffrement et identifiants, Installer depuis la
-   mémoire, Certificat CA.
+   tablette : copier autorite.crt, et lui seul, par une clé USB
+   ou un câble ; il est dans le dossier « Pour la tablette », sur
+   le Bureau. Sous Android : Réglages, Sécurité, Chiffrement et
+   identifiants, Installer depuis la mémoire, Certificat CA.
 
    Si la fenêtre dit « ATTENTION : Windows classe ce reseau
    'Public' » : la tablette ne joindra pas le PC. Passer le réseau
    en « Privé » (Paramètres, Réseau et Internet, propriétés de la
    connexion). Rien à réinstaller.
 
+6. Sur la tablette, ouvrir l'adresse, saisir l'identifiant et le
+   mot de passe, puis créer le raccourci d'écran d'accueil
+   « Bilan posturo » et le favori « Formulaire — secours V1 » (la
+   même adresse suivie de /index-v1.html).
+
+7. Écrire sur une feuille, rangée près du PC : cette adresse, le
+   dossier des bilans (bilans, dans le dossier extrait) et le
+   numéro du support.
+
 Si l'installation s'arrête (erreur, fenêtre fermée, PC éteint),
 relire le message, puis double-cliquer de nouveau sur
 « Installer » : elle reprend. Ce qui est acquis n'est pas
 redemandé. Si la fenêtre dit que le PC porte déjà une
-installation, taper « oui ». Le fichier installation.log, dans le
-même dossier, peut être envoyé au support : il ne contient ni
-adresse, ni nom, ni mot de passe.
+installation, taper « oui ». Si elle parle d'une dérogation de
+chiffrement, appeler le support. Le fichier installation.log,
+dans le même dossier, peut être envoyé au support : il ne
+contient ni adresse, ni nom, ni mot de passe.
 
-Si la PREMIÈRE installation s'arrête sur une erreur, ce qu'elle
-avait posé (démarrage automatique, règle de pare-feu, autorité du
-PC, dossier « Pour la tablette ») est retiré aussitôt ; la
-configuration et les clés restent, et rien n'est à retaper. Une
-installation déjà en service, même apparue pendant que la fenêtre
-attendait, n'est jamais défaite. Si la fenêtre a été fermée par sa
-croix, ou si le PC s'est éteint, rien n'a pu être retiré :
-relancer « Installer » suffit.
+Si la première installation s'arrête sur une erreur, elle se
+retire d'elle-même ; relancer « Installer » suffit. Si le
+double-clic ne fonctionne pas, appeler le support.
 
 Terminer l'installation avant de quitter le PC : tant qu'elle
 n'est pas allée au bout, le fichier de configuration peut rester
 lisible et modifiable par la session Windows.
-
-
-EN SECOURS, SI LE DOUBLE-CLIC NE FONCTIONNE PAS
------------------------------------------------
-
-Les mêmes scripts se lancent à la main, dans une console WINDOWS
-POWERSHELL (pas PowerShell 7) ouverte EN ADMINISTRATEUR :
-
-       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-       cd C:\<dossier du paquet>
-       Get-ChildItem -Recurse | Unblock-File
-       .\preparer-poste.ps1
-       .\installer-demarrage.ps1 -Python "<chemin affiché à la fin>"
-
-La seconde commande est écrite, avec le chemin exact du Python, à
-la fin de la première. Ne pas s'en servir pendant qu'une fenêtre
-« Installer » est ouverte : la fermer d'abord.
 
 
 POUR RETIRER L'APPLICATION DE CE PC
@@ -129,9 +117,10 @@ OÙ VONT LES FICHIERS
    config.json    identifiant et empreinte du mot de passe
    cle.pem        clé privée du chiffrement
 
-   journal.log, config.json et cle.pem ne doivent JAMAIS être
-   copiés, envoyés ni partagés. technique.log, lui, peut être
-   envoyé au support : il ne contient aucune donnée de patient.
+   journal.log, config.json, cle.pem et autorite-cle.pem ne
+   doivent JAMAIS être copiés, envoyés ni partagés.
+   technique.log, lui, peut être envoyé au support : il ne
+   contient aucune donnée de patient.
    Le dossier des bilans doit en revanche être inclus dans la
    sauvegarde du cabinet.
 

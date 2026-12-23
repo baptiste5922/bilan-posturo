@@ -140,7 +140,8 @@ Restent des **gestes de mise en service, hors de l'atelier** : reporter
 l'identité au cabinet par `python3 serveur/serveur.py --config`
 (`docs/configuration.md` §2), **sauf pour un PC sans Python** : le paquet « poste nu »
 (`sh outils/faire-paquet.sh <client> --poste-nu --atelier <ce dossier>`) importe
-l'`identite-cabinet.json` et le logo de ce dossier, et `preparer-poste.ps1` les pose
+l'`identite-cabinet.json` et le logo de ce dossier (son `schema.json` doit être, à l'octet,
+celui de `clients/<client>/` : le script le refuse sinon), et `preparer-poste.ps1` les pose
 (`--config --identite`), le praticien ne tapant que son identifiant et son mot de passe ;
 poser le logo sous
 `formulaire/images/cabinet/` (§7), avec le même chemin dans la clé `logo` ;
