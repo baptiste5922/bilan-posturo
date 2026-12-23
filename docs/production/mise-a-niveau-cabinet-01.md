@@ -1124,7 +1124,10 @@ le dossier du PC qui fait foi, pas le message. »
 ### 11.2 Sur le PC
 
 - **Plus de fenêtre à laisser ouverte** : le serveur démarre avec le PC, sans session, et
-  se relance seul. Si la tablette affiche « ERR_CONNECTION_REFUSED » : `LISEZMOI.txt`.
+  repart à chaque **redémarrage** du PC. Dans cette version, il ne se relance **pas** seul s'il
+  tombe en cours de journée (mesuré, C6-T14). Si la tablette affiche « ERR_CONNECTION_REFUSED » :
+  « Redémarrer » le PC (pas « Arrêter »), puis `LISEZMOI.txt`. Les bilans en attente restent sur
+  la tablette.
 - Le dossier de l'application n'est plus modifiable par son compte (lisible toujours) ;
   le dossier des bilans le reste.
 - Toute commande qui écrit dans le dossier se lance désormais en **console admin**, avec
