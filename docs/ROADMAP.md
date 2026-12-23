@@ -1855,6 +1855,12 @@ gratuits.
 
 ### C6-T10 — Ni une saisie ni « Ignorer » ne font perdre un bilan pendant qu'un brouillon est proposé
 
+> **Livrée sur branche le 23 décembre 2026** (`c6-t10-brouillon`, `5298900`), à fusionner après le
+> jour J par `repetition-ensemble-23`. Second audit : deux défauts, corrigés avec leurs tests, relus,
+> sans troisième audit. Restes et essai sur la tablette : feuille de route de la branche.
+> **C6-T13** (le serveur ne démarre jamais à côté d'un autre), sur `c6-t13-port-tenu` (`78400a2`),
+> auditée CONFORME, suit le même chemin ; **C6-T14** (refus non relancé par Windows) y est candidate.
+
 > **Ouverte le 1er décembre 2026**, par le contrat, l'audit et la revue de C6-T9.
 > Défauts **antérieurs**, présents en production sur `d43350a`, non aggravés par
 > C6-T9. Tâche candidate : à cadrer si la visite C1-T4b ou l'usage les montrent

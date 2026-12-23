@@ -8,8 +8,8 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Dernière mise à jour :** 23 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
-(vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01-b` (`19ee2fe`, l'ancienne ne se livre plus). Attendent sur leur branche,
-relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`, `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur`, `c6-t11-e1-navigateur`, `c6-t11-e2-serveur` (les onze répétées ensemble, CI verte : `repetition-fusion-finale`), puis `c3-t4-recette`, `c9-t4-paquet-propre`, et `c6-t10-brouillon` quand elle sera close.
+(le 25 décembre) ; SHA livré = étiquette `candidat-cabinet-01-b` (`19ee2fe`, l'ancienne ne se livre plus). Attendent sur leur branche,
+relus et verts, quinze lots déjà réunis, conflits résolus, dans **`repetition-ensemble-23`** : c'est elle qu'on fusionne **ensuite**. Dans l'ordre : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`, `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur`, `c6-t11-e1-navigateur`, `c6-t11-e2-serveur`, `c3-t4-recette`, `c9-t4-paquet-propre`, `c6-t10-brouillon`, `c6-t13-port-tenu`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -94,7 +94,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`), T3e4 (cartes réseau) sur branche** ; VM à faire ; **T4 (recette) écrite, à éprouver** ; T3f |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; **T11 (file d'attente : e1 écran, e2 serveur) sur branche** ; **T10 (brouillon) sur branche, en correction** ; T12 (aucun bilan écrasé) : contrat prêt, en réserve |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; **T11 (file d'attente : e1 écran, e2 serveur) sur branche** ; **T10 (brouillon) et T13 (port déjà tenu) sur branche, auditées** ; T12 (aucun bilan écrasé) : contrat prêt, en réserve |
 | C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI), T3a (file dans un vrai Chrome) sur branche** ; T3 : essai sur la tablette dû |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) ; **T4 (paquet propre à chaque client) sur branche** |
@@ -131,11 +131,11 @@ Free, dépendance à Internet, cabinets publiés dans *Certificate Transparency*
 contre celle-ci et listé ce que la praticienne verra changer
 (`docs/references-visuelles/CONSTAT-2026-11-06-C1-T4a.md`).
 
-**Livrer au cabinet, c'est C1-T4b**, à distance, vers le 26 décembre, puis une semaine de
+**Livrer au cabinet, c'est C1-T4b**, par Assistance rapide, le 25 décembre, puis une semaine de
 bilans réels : `docs/production/mise-a-niveau-cabinet-01.md`. **Répétée le 23 décembre sur Windows de CI** (branche
 `repetition-jour-j`) ; restent Assistance rapide, tablette et redémarrage (annexe B, Baptiste). Une correction de code impose une étiquette neuve et une nouvelle répétition. D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 2 239 Python sur les onze branches réunies (sautés sur le Mac : bacs Windows) et 20 suites Node, verts
+**Tests :** 2 282 Python sur les quinze lots réunis (sautés sur le Mac : bacs Windows) et 20 suites Node, verts
 au 23 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.14. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
@@ -165,6 +165,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-23 — Quinze lots réunis, le brouillon et le port](docs/resumes/2026-12-23-quinze-lots-reunis.md) :
+  C6-T10 et C6-T13 livrées sur branche ; `repetition-ensemble-23` prête à fusionner après le jour J.
 - [2026-12-23 — Le jour J répété, et le bon nom sur chaque bilan](docs/resumes/2026-12-23-jour-j-repete.md) :
   `candidat-cabinet-01-b`, fiche corrigée et rejouée sur trois Windows ; C9-T4 livrée sur branche ; C6-T10 en correction.
 - [2026-12-23 — Le PC répond toujours, et n'écrit qu'une fois](docs/resumes/2026-12-23-pc-repond-toujours.md) :
@@ -173,8 +175,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C6-T11 e1 livrée sur branche, conforme sous réserve au troisième passage ; e2 à livrer avec elle.
 - [2026-12-23 — Une carte illisible n'arrête plus l'installation](docs/resumes/2026-12-23-carte-reseau.md) :
   C3-T3e e4 livrée sur branche, audit CONFORME ; trois tests intermittents réparés, `main` peut encore rougir.
-- [2026-12-22 — La file d'attente, dans un vrai Chrome](docs/resumes/2026-12-22-file-dans-chrome.md) :
-  C7-T3a livrée sur branche ; quatorze défauts de la file décrits, correction C6-T11 en cours.
 
 ## Comment on travaille ici
 
@@ -225,7 +225,7 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   après le retour du client — compter, puis attendre une ligne de plus ;
   `SO_REUSEADDR` conditionné à `os.name` (Windows) ; `compare_digest` sur des
   octets (accents) ; double pile IPv6 avec `IPV6_V6ONLY` désactivé.
-- **Deux serveurs sur le port 8000** : sous Windows, le second démarre en IPv4 sans rien dire (à corriger après le jour J).
+- **Deux serveurs sur le port 8000** : sous Windows, le second démarre en IPv4 sans rien dire ; corrigé par C6-T13, sur branche.
 - **Palette** — cinq couleurs sur `:root` ; le PDF les lit par
   `getComputedStyle` **dans** la génération, jamais au niveau module.
 - **Une garde d'écriture s'éprouve dans une racine jetable**, jamais dans le
