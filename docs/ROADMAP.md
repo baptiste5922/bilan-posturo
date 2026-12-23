@@ -2149,8 +2149,13 @@ gratuits.
 
 ### C6-T13 — Le serveur ne démarre jamais à côté d'un autre
 
-> **Codée sur la branche `c6-t13-port-tenu` le 23 décembre 2026**, audit à faire : contrat
-> `docs/contrats/C6-T13.md`. Vue à la répétition du jour J (`docs/essais/C1-T4b-repetition-ci.md`).
+> **Codée et auditée CONFORME le 23 décembre 2026**, sur la branche `c6-t13-port-tenu` : contrat
+> `docs/contrats/C6-T13.md`, audit `docs/audits/C6-T13.md` (trois constats de texte, corrigés).
+> Pas encore fusionnée. Vue à la répétition du jour J (`docs/essais/C1-T4b-repetition-ci.md`).
+>
+> **Fusion avec `c9-t4-paquet-propre` :** conflit sur `docs/Mode_emploi.md`. Prendre la version de
+> C9-T4 et porter les **deux** textes dans `docs/exploitation.md` : la ligne « Port 8000 indisponible »
+> du tableau des messages, et la ligne `port-indisponible` de la table des motifs.
 
 - **Effort :** S
 - **Process :** Allégé + audit — touche au démarrage du serveur : un refus à tort prive le cabinet de dépôt.

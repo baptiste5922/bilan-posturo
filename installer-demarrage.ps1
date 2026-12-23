@@ -295,8 +295,9 @@ if ($existante -and $existante.State -eq 'Running') {
 # fenetre ouverte repondrait a /sante et ferait croire l'installation reussie.
 if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
     Where-Object { $_.LocalAddress -eq "::" -or $_.LocalAddress -eq "0.0.0.0" }) {
-    throw ("Le port $port est encore tenu, sans doute par un serveur lance a la main : " +
-           "fermer sa fenetre, puis relancer ce script.")
+    throw ("Le port $port est encore tenu, sans doute par un serveur lance a la main (fermer " +
+           "sa fenetre) ou par un autre programme (le fermer, ou changer de port). La tache " +
+           "existante, s'il y en a une, est arretee jusque-la. Relancer ensuite ce script.")
 }
 
 $action = New-ScheduledTaskAction -Execute $pythonw `

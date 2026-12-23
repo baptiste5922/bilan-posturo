@@ -3040,7 +3040,9 @@ class InstallationSousWindows(unittest.TestCase):
 
         code, sortie = self.installer()
         self.exiger_un_refus_sans_trace(code, sortie, "estencoretenu")
-        self.assertIn("serveurlancealamain", _normaliser(sortie), sortie)
+        for fragment in ("serveurlancealamain", "parunautreprogramme(lefermer,ouchangerdeport)",
+                         "estarreteejusque-la"):
+            self.assertIn(fragment, _normaliser(sortie), sortie)
 
         # Le geste du message suffit : la fenêtre fermée, le même script installe.
         fermer_la_fenetre()
