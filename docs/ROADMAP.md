@@ -2041,7 +2041,8 @@ gratuits.
 > barre). Réauditée non conforme le même jour (constats R1 à R8) et reprise (§7.5, Q1 à
 > Q6) : « C'est fait » demande confirmation, un refusé reste en file tant que son
 > inscription n'est pas écrite, la barre dit quand la saisie à l'écran est la seule
-> trace ; **à réauditer**.
+> trace. **Vérification finale : conforme sous réserve, rien ne bloque la livraison** ;
+> CI `51231238414` verte sur 9 jobs. Restes d'e1 : liste plus bas.
 > **Avant tout retour à une version antérieure à la liste « à transférer » :** transférer
 > les bilans signalés, puis vider la liste ; l'ancienne page ne la montre pas (§11).
 > Mises en échec
@@ -2099,6 +2100,17 @@ gratuits.
 - **Ordre proposé :** P10 d'abord s'il est confirmé au cabinet ; puis P7 et P5 (l'écran
   affirme un dépôt qui n'a pas eu lieu), P1 et P2 (doublon chez un patient), enfin les
   libellés.
+
+**Restes d'e1**, versés par la vérification finale (`docs/audits/C6-T11-e1.md`) :
+
+- *moyen* — un refusé retiré de la file moins de cinq secondes après le refus, Chrome tué
+  aussitôt : l'écran est muet à la réouverture. Ne le retirer que 10 s après le refus ;
+- *faible* — « C'est fait » confirmé pendant que la copie sur la tablette traîne : le bilan
+  n'est plus dans la liste. Le réinscrire à la fin de la copie ;
+- *faible* — deux onglets et `localStorage` plein puis libéré : une liste écrase l'autre.
+  Fusionner par identifiant après un échec d'écriture ;
+- *faible* — bilan hors file et stockage plein : plus rien après un rechargement. Le dire
+  dans le mode d'emploi.
 
 **Hors périmètre de C6-T11, à cadrer :**
 
