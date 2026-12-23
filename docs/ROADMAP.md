@@ -2003,8 +2003,12 @@ gratuits.
 > Défauts **antérieurs**, présents en production sur `d43350a`, non aggravés par
 > C6-T9.
 >
-> **État : cadrée le 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons,
-> rien n'est codé. Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
+> **e1 (brouillon) codée le 23 décembre 2026** sur branche (`c6-t10-brouillon`, à fusionner après
+> le jour J), à auditer : mises en échec `docs/audits/C6-T10-mises-en-echec.md`, preuve au pixel
+> `docs/references-visuelles/CONSTAT-2026-12-23-C6-T10.md`. Essai sur la tablette dû.
+>
+> **Cadrage du 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons.
+> Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
 > autres pertes trouvées en décrivant les états. **e1** : le brouillon proposé et la saisie ne
 > partagent plus une place ; une seconde clé garde le premier, 30 jours au plus. **e2** : les
 > restes de C6-T11 dans la page, et un nom libre pour la copie dans le dossier de la tablette.

@@ -94,7 +94,7 @@ const MUTATIONS = {
            avant: "if (gardeEnFile && depot.ok) await",
            apres: "if (gardeEnFile && (depot.ok || depot.definitif)) await" },
     Q3: { attendu: "Q3a", quoi: "la barre tait que la saisie est la seule trace",
-          avant: "if (saisieSeule) phrases.push(", apres: "if (false) phrases.push(" },
+          avant: "if (saisieSeule || saisieDeCote) phrases.push(", apres: "if (false) phrases.push(" },
     Q3c: { attendu: "Q3b, Q3c", quoi: "les confirmations n'avertissent plus",
            avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " },
     Q3e: { attendu: "Q3a", quoi: "E7 n'est pas couvert",
@@ -348,7 +348,7 @@ const ACQUITTER = "Avez-vous transféré ces bilans sur le PC à la main ? Ils n
 const NULLE_PART_EN_PLUS = " Attention : un bilan n'est enregistré nulle part.";
 const EFFACER = "Effacer le bilan en cours et repartir d'une fiche vierge ?";
 const SAISIE_PERDUE = "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. ";
-const RESTAURER = SAISIE_PERDUE + "Restaurer le bilan non terminé à sa place ?";
+const IGNORER = SAISIE_PERDUE + "Ignorer ce bilan ?";
 const T = "Bilan téléchargé sur la tablette";
 const COPIE_PERDUE = "La copie sur la tablette a échoué";
 const E1 = (fichier) => T + " et déposé sur le PC : " + fichier;
@@ -1496,24 +1496,67 @@ async function casApresReaudit() {
         assert.strictEqual(c._tablette.questions[2], EFFACER);
     });
 
-    await cas("Q3c « Restaurer » prévient aussi, et ne fait rien sur un refus", async () => {
-        const tablette = await demarrer(await poste());
-        const { c, pc, stockage } = tablette;
-        stockage.valeurs.set("bilan-posturo-brouillon", BROUILLON);
-        c.initSauvegarde();
-        let restaurations = 0;
-        c.restaurerBilan = () => { restaurations += 1; return 1; };
-        pc.depot = refuse;
-        await exporter(c, "Jour");
-        c._tablette.confirmer = false;
+    await cas("Q3c « Restaurer » ne demande rien : la saisie passe de côté, et c'est "
+            + "« Ignorer » sur elle qui prévient (C6-T10, B14)", async () => {
+        const poser = async () => {
+            const tablette = await demarrer(await poste());
+            const { c, pc, stockage } = tablette;
+            const nom = c.document.getElementById("nom");
+            c.document.querySelectorAll = () => [nom];
+            stockage.valeurs.set("bilan-posturo-brouillon", BROUILLON);
+            c.initSauvegarde();
+            pc.depot = refuse;
+            await exporter(c, "Jour");
+            tablette.nom = nom;
+            tablette.deCote = () => JSON.parse(stockage.valeurs.get(
+                "bilan-posturo-brouillons-de-cote")).bilans.map((e) => JSON.parse(e.brut).valeurs.nom);
+            return tablette;
+        };
+        const ignorer = (c) => c._elements["btn-abandonner"].onclick();
+        const { c, pc, nom, deCote } = await poser();
         restaurer(c);
-        assert.deepStrictEqual(c._tablette.questions, [RESTAURER]);
-        assert.strictEqual(restaurations, 0);
+        assert.deepStrictEqual(c._tablette.questions, [], "« Restaurer » ne demande rien");
+        assert.strictEqual(nom.value, "Brouillon");
+        assert.deepStrictEqual(deCote(), ["Jour"]);
+        assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + SAISIE);
+
+        // « Nouveau bilan » efface le bilan restauré, pas la saisie : il ne prévient pas.
+        c._tablette.confirmer = false;
+        nouveauBilan(c);
+        assert.deepStrictEqual(c._tablette.questions, [EFFACER]);
+
+        // Refusé : rien ne part. Accepté : la phrase tombe.
+        c._tablette.questions.length = 0;
+        ignorer(c);
+        assert.deepStrictEqual(c._tablette.questions, [IGNORER]);
+        assert.deepStrictEqual(deCote(), ["Jour"]);
         assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + SAISIE);
         c._tablette.confirmer = true;
-        restaurer(c);
-        assert.strictEqual(restaurations, 1);
+        ignorer(c);
+        assert.deepStrictEqual(deCote(), []);
         assert.strictEqual(barre(c), A_TRANSFERER(1));
+
+        // Revenue à l'écran : « Nouveau bilan » prévient de nouveau.
+        const retour = await poser();
+        restaurer(retour.c);
+        restaurer(retour.c);
+        assert.strictEqual(retour.nom.value, "Jour");
+        assert.deepStrictEqual(retour.c._tablette.questions, []);
+        assert.strictEqual(barre(retour.c), A_TRANSFERER(1) + " " + SAISIE);
+        retour.c._tablette.confirmer = false;
+        nouveauBilan(retour.c);
+        assert.deepStrictEqual(retour.c._tablette.questions, [SAISIE_PERDUE + EFFACER]);
+
+        // Un autre bilan exporté avec succès ne lève pas la question sur la saisie de côté.
+        const suite = await poser();
+        restaurer(suite.c);
+        suite.pc.depot = accepte;
+        await exporter(suite.c, "Autre");
+        assert.strictEqual(barre(suite.c), A_TRANSFERER(1) + " " + SAISIE);
+        suite.c._tablette.confirmer = false;
+        ignorer(suite.c);
+        assert.deepStrictEqual(suite.c._tablette.questions, [IGNORER]);
+        assert.deepStrictEqual(suite.deCote(), ["Jour"]);
     });
 
     await cas("Q3d la phrase tombe quand la saisie n'est plus seule, et pas avant", async () => {

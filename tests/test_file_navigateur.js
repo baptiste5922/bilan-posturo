@@ -119,7 +119,7 @@ const MUTATIONS = {
            apres: "await retirerDeLaFile(entree.id);" },
     Q3: { attendu: "N11, N13, N17", quoi: "la barre tait que la saisie est la seule trace",
           fichier: "formulaire/script.js",
-          avant: "if (saisieSeule) phrases.push(", apres: "if (false) phrases.push(" },
+          avant: "if (saisieSeule || saisieDeCote) phrases.push(", apres: "if (false) phrases.push(" },
     Q3c: { attendu: "N17", quoi: "les confirmations n'avertissent plus",
            fichier: "formulaire/script.js",
            avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " },
@@ -415,8 +415,8 @@ class Page {
         assert.strictEqual(etat.largeur, LARGEUR, "largeur relue dans la page");
     }
 
-    async charger(base) {
-        assert.strictEqual(await this.aller(base + "/index.html"), null);
+    async charger(base, fichier = "index.html") {
+        assert.strictEqual(await this.aller(base + "/" + fichier), null);
         await this.pret();
     }
 
@@ -1190,52 +1190,104 @@ async function n8(s) {
     assert.deepStrictEqual(lu.dessins, reference.dessins);
 }
 
-// CONSTAT C6-T10, à inverser quand il sera corrigé : ce qui efface ou écrase
-// encore un brouillon. `sauvegarder()` est appelée au lieu d'attendre les 15 s
-// du filet.
+const CLE_DE_COTE = "bilan-posturo-brouillons-de-cote";
+const SANS_CORRESPONDANCE = "Ce brouillon ne correspond pas à ce formulaire : rien n'a été restauré.";
+const NOM_STOCKE = "(JSON.parse(" + LIRE_BROUILLON + " || '{\"valeurs\":{}}').valeurs.nom || null)";
+
+const deCote = (page) => page.evaluer("JSON.parse(localStorage.getItem('" + CLE_DE_COTE
+    + "') || '{\"bilans\":[]}').bilans.map((e) => e.brut)");
+
+/** Un bouton de la barre du brouillon, inactif une seconde quand le bilan montré change. */
+async function cliquerActif(page, selecteur) {
+    await attendre(selecteur + " est actif", () => page.evaluer(
+        "!document.querySelector('" + selecteur + "').disabled"));
+    await page.cliquer(selecteur);
+}
+
+/** Les quatre pertes de C6-T10, sur la page et sur la fiche de secours. */
 async function n9(s) {
     const reference = fs.readFileSync(REFERENCE, "utf8");
-    const nomStocke = "(JSON.parse(" + LIRE_BROUILLON + " || '{\"valeurs\":{}}').valeurs.nom || null)";
+    for (const fichier of ["index.html", "index-v1.html"]) {
+        // Une saisie met le proposé de côté ; « Ignorer » ne touche pas à la saisie.
+        let page = (await s.ouvrir()).page;
+        await page.charger(s.base, fichier);
+        await page.recharger(POSER_BROUILLON(reference));
+        assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
+        await page.saisir("nom", "Essai-saisie");
+        await attendre("la saisie est écrite",
+                       () => page.evaluer(NOM_STOCKE), (n) => n === "Essai-saisie");
+        assert.deepStrictEqual(await deCote(page), [reference], fichier);
+        await cliquerActif(page, "#btn-abandonner");
+        assert.deepStrictEqual(await deCote(page), []);
+        assert.strictEqual(await page.evaluer(NOM_STOCKE), "Essai-saisie");
+        assert.strictEqual((await formulaire(page)).nom, "Essai-saisie");
+        assert.strictEqual((await formulaire(page)).reprise, null);
 
-    // Une saisie écrase le brouillon proposé ; « Ignorer » efface alors la saisie.
-    let page = (await s.ouvrir()).page;
+        // « Restaurer » sur une clé connue mais vide : rien ne bouge.
+        page = (await s.ouvrir()).page;
+        await page.charger(s.base, fichier);
+        const vide = JSON.stringify({ version: 1, date: new Date().toISOString(),
+            valeurs: { nom: "", "cle-disparue": "contenu" }, coches: {}, dessins: [] });
+        await page.recharger(POSER_BROUILLON(vide));
+        await page.cliquer("#btn-restaurer");
+        await page.attendreMessage(SANS_CORRESPONDANCE);
+        assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), vide, fichier);
+        assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
+
+        // Un onglet vide, ouvert avant, ne touche pas au brouillon écrit dans un autre.
+        const tablette = await s.ouvrir();
+        page = tablette.page;
+        await page.charger(s.base, fichier);
+        const autre = await s.onglet(tablette);
+        await autre.charger(s.base, fichier);
+        await autre.saisir("nom", "Essai-autre-onglet");
+        await attendre("le brouillon de l'autre onglet est écrit",
+                       () => page.evaluer(NOM_STOCKE), (n) => n === "Essai-autre-onglet");
+        assert.strictEqual((await formulaire(page)).nom, "");
+        assert.strictEqual(await page.evaluer("sauvegarder(); " + NOM_STOCKE),
+                           "Essai-autre-onglet", fichier);
+    }
+}
+
+/** Ce que Chrome a écrit du localStorage sur le disque, tel quel. */
+function disque(profil) {
+    const dossier = path.join(profil, "Default", "Local Storage", "leveldb");
+    return fs.readdirSync(dossier).filter((f) => f.endsWith(".log"))
+        .map((f) => fs.readFileSync(path.join(dossier, f), "latin1")).join("");
+}
+
+/** Proposé, saisie avec un trait, Chrome tué : les deux reviennent. */
+async function n18(s) {
+    const reference = fs.readFileSync(REFERENCE, "utf8");
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
     await page.charger(s.base);
     await page.recharger(POSER_BROUILLON(reference));
-    assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
-    assert.strictEqual(await page.evaluer(nomStocke), JSON.parse(reference).valeurs.nom);
     await page.saisir("nom", "Essai-saisie");
-    await attendre("la saisie a écrasé le brouillon proposé",
-                   () => page.evaluer(nomStocke), (n) => n === "Essai-saisie");
-    await page.cliquer("#btn-abandonner");
-    assert.strictEqual(await page.evaluer(LIRE_BROUILLON), null);
-    assert.strictEqual((await formulaire(page)).nom, "Essai-saisie");
-    // Jusqu'à la sauvegarde suivante, qui réécrit la saisie à l'écran.
-    assert.strictEqual(await page.evaluer("sauvegarder(); " + nomStocke), "Essai-saisie");
+    await tracer(page);
+    await attendre("la saisie et son trait sont écrits",
+        () => page.evaluer("JSON.parse(" + LIRE_BROUILLON + " || 'null')"),
+        (b) => !!b && b.valeurs.nom === "Essai-saisie" && b.dessins[0].length === 1);
+    const saisie = await page.evaluer(LIRE_BROUILLON);
+    // Chrome écrit sur le disque avec retard : on l'y attend avant de le tuer.
+    await attendre("les deux écritures sont sur le disque", () => disque(tablette.profil),
+        (d) => /"nom":"Essai-saisie"(?:(?!"dessins")[^])*"dessins":\[\[\{"points"/.test(d)
+               && d.includes(CLE_DE_COTE), 90000);
+    tablette.processus.kill("SIGKILL");
+    await attendreSortie(tablette.processus, 10000);
 
-    // « Restaurer » sur une clé connue mais vide lève la protection.
-    page = (await s.ouvrir()).page;
-    await page.charger(s.base);
-    await page.recharger(POSER_BROUILLON(JSON.stringify({
-        version: 1, date: new Date().toISOString(),
-        valeurs: { nom: "", "cle-disparue": "contenu" }, coches: {}, dessins: [] })));
-    assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
-    assert.notStrictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null,
-                          "témoin : proposé, le brouillon est protégé");
-    await page.cliquer("#btn-restaurer");
-    await page.attendreMessage("Bilan restauré.");
-    assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null);
-
-    // Un onglet vide, ouvert avant, efface le brouillon écrit dans un autre.
-    const tablette = await s.ouvrir();
-    page = tablette.page;
-    await page.charger(s.base);
-    const autre = await s.onglet(tablette);
-    await autre.charger(s.base);
-    await autre.saisir("nom", "Essai-autre-onglet");
-    await attendre("le brouillon de l'autre onglet est écrit",
-                   () => page.evaluer(nomStocke), (n) => n === "Essai-autre-onglet");
-    assert.strictEqual((await formulaire(page)).nom, "");
-    assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null);
+    const reprise = (await s.ouvrir({ reprendre: tablette })).page;
+    await reprise.charger(s.base);
+    assert.ok((await formulaire(reprise)).reprise.endsWith(" Un autre attend ensuite."));
+    assert.strictEqual(await reprise.evaluer(LIRE_BROUILLON), saisie);
+    assert.deepStrictEqual(await deCote(reprise), [reference]);
+    await reprise.cliquer("#btn-restaurer");
+    await reprise.attendreMessage("Bilan restauré.");
+    assert.strictEqual((await formulaire(reprise)).nom, "Essai-saisie");
+    assert.strictEqual((await formulaire(reprise)).traits[0].length, 1);
+    await cliquerActif(reprise, "#btn-restaurer");
+    await attendre("le proposé d'avant revient", () => formulaire(reprise),
+                   (f) => f.nom === JSON.parse(reference).valeurs.nom);
 }
 
 /* ------------------------------------------- la liste « à transférer » (§7.5) */
@@ -1493,21 +1545,32 @@ async function n17(s) {
         + SAISIE;
     assert.strictEqual(vu.barre, attendue);
 
+    const nom = () => page.evaluer("document.getElementById('nom').value");
+    const question = (n) => attendre("la question " + n, () => page.questions.length,
+                                     (q) => q === n);
     page.confirmer = false;
-    await page.cliquer("#btn-restaurer");
-    await attendre("la question", () => page.questions.length, (n) => n === 1);
     await page.cliquer("#btn-nouveau");
-    await attendre("la question", () => page.questions.length, (n) => n === 2);
-    assert.deepStrictEqual(page.questions, [
-        SAISIE_PERDUE + "Restaurer le bilan non terminé à sa place ?",
-        SAISIE_PERDUE + "Effacer le bilan en cours et repartir d'une fiche vierge ?"]);
-    assert.strictEqual(await page.evaluer("document.getElementById('nom').value"), "Essai-ecran");
+    await question(1);
+    // « Restaurer » ne demande rien : la saisie passe de côté.
+    await cliquerActif(page, "#btn-restaurer");
+    await attendre("le proposé est à l'écran", nom,
+                   (v) => v === JSON.parse(fs.readFileSync(REFERENCE, "utf8")).valeurs.nom);
     assert.strictEqual((await page.etat()).barre, attendue);
-
-    page.confirmer = true;
+    await cliquerActif(page, "#btn-abandonner");
+    await question(2);
     await page.cliquer("#btn-nouveau");
-    await attendre("la fiche est vierge", () => page.evaluer(
-        "document.getElementById('nom').value"), (v) => v === "");
+    await question(3);
+    assert.strictEqual((await page.etat()).barre, attendue);
+    // Elle revient à l'écran : « Nouveau bilan » prévient de nouveau.
+    page.confirmer = true;
+    await cliquerActif(page, "#btn-restaurer");
+    await attendre("la saisie est revenue", nom, (v) => v === "Essai-ecran");
+    assert.strictEqual(page.questions.length, 3);
+    await page.cliquer("#btn-nouveau");
+    await attendre("la fiche est vierge", nom, (v) => v === "");
+    const effacer = "Effacer le bilan en cours et repartir d'une fiche vierge ?";
+    assert.deepStrictEqual(page.questions, [SAISIE_PERDUE + effacer,
+        SAISIE_PERDUE + "Ignorer ce bilan ?", effacer, SAISIE_PERDUE + effacer]);
     assert.strictEqual((await page.etat()).barre,
         "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette.");
 }
@@ -1522,7 +1585,7 @@ const CAS = [
     ["N6 concurrence", n6],
     ["N7 authentification", n7],
     ["N8 brouillon", n8],
-    ["N9 CONSTAT C6-T10", n9],
+    ["N9 brouillon protégé", n9],
     ["N10 transaction abandonnée", n10],
     ["N11 liste à transférer et rechargement", n11],
     ["N12 liste à transférer et deux onglets", n12],
@@ -1531,6 +1594,7 @@ const CAS = [
     ["N15 Chrome tué juste après le refus", n15],
     ["N16 stockage plein puis rechargement", n16],
     ["N17 la saisie qui n'existe qu'à l'écran", n17],
+    ["N18 Chrome tué devant un proposé", n18],
     ["P5 file illisible", p5],
     ["P10 refus reçu", p10]
 ];

@@ -54,8 +54,11 @@ Remplir le formulaire. Les annotations au stylet sur les schémas de squelette
 et les empreintes sont enregistrées dans le PDF final.
 
 > **Le brouillon est sauvegardé automatiquement.** Si la tablette s'éteint ou
-> que Chrome se ferme, la saisie est proposée à la reprise au lancement
-> suivant.
+> que Chrome se ferme, la saisie est proposée en haut de la page au lancement
+> suivant. **Restaurer** la remet à l'écran ; ce qui s'y trouvait prend sa place
+> en haut. **Ignorer** efface le bilan proposé, et lui seul. On peut commencer
+> un autre bilan sans choisir : le bilan proposé est gardé 30 jours, ou jusqu'à
+> la prochaine ouverture s'il est déjà sur le PC.
 >
 > Un message rouge qui parle du **brouillon** (« Un brouillon illisible a été
 > écarté », « Bilan restauré, sauf … », « Ce brouillon ne correspond pas… »,
@@ -125,7 +128,7 @@ demande quelque chose. Il ne nomme personne.
   Prévenir le support.
 - « Ne fermez pas cette page : la saisie y est encore » : ce qui est à l'écran
   est la seule trace sûre d'un bilan. Ne pas fermer ni recharger la page.
-  « Nouveau bilan » et « Restaurer » préviennent avant d'effacer cette saisie.
+  « Nouveau bilan » prévient avant d'effacer cette saisie.
 - Pour envoyer une capture d'écran au support, **capturer le bandeau des bilans,
   pas la liste** : la liste porte des noms de patients.
 - « liste illisible » : fermer entièrement Chrome puis rouvrir le formulaire ;

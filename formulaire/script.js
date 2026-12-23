@@ -353,6 +353,10 @@ async function exporterBilanPDF() {
         // message, et la praticienne verrait un bouton qui ne fait rien.
         const couleurs = couleursDocument();
 
+        // La photo de ce qui va être capturé : déposée, sa date sera notée « sur le
+        // PC » (C6-T10). Ni elle ni la note ne peuvent interrompre l'export.
+        const photo = sauvegarder() ? ecrit : null;
+
         // Une seule capture : tous les blocs partagent ainsi la même échelle
         const canvas = await html2canvas(element, optionsCanvas(couleurs.fondCss));
 
@@ -437,6 +441,7 @@ async function exporterBilanPDF() {
         // Le dépôt passe avant la copie locale pour que le déclenchement du
         // téléchargement ne perturbe pas la requête réseau.
         const sort = await remettreAuPC(idBilan, blob, nomFichier);
+        if (sort.etat === "depose" && photo) noterSurLePC(photo);
 
         // Refusé, ou ni en file ni sur le PC : seul un geste le sauvera. Inscrit
         // avant la copie, qui peut traîner ou ne jamais finir (§7.5, Q4).
@@ -764,6 +769,7 @@ async function ecoulerVraiment() {
             envoyes += 1;
             dernier = depot.fichier;
             if (saisieSeule === cle) saisieSeule = null;
+            if (saisieDeCote && saisieDeCote.cle === cle) saisieDeCote = null;
             resultats[entree.id] = { etat: "depose", fichier: depot.fichier };
             continue;
         }
@@ -864,7 +870,8 @@ function majBarreAttente() {
     if (copies < aTransferer.length) {
         phrases.push(phraseNullePart(aTransferer.length - copies));
     }
-    if (saisieSeule) phrases.push("Ne fermez pas cette page : la saisie y est encore.");
+    if (saisieSeule || saisieDeCote) phrases.push(
+        "Ne fermez pas cette page : la saisie y est encore.");
     texte.textContent = phrases.join(" ");
     barre.hidden = !phrases.length;
 
@@ -889,6 +896,7 @@ const nomsConnus = new Map();         // clé -> nom, pour cette page seulement
 const refusConnus = new Set();        // clés des bilans que le PC a refusés
 const sansCopie = new Set();          // clés des bilans sans PDF sur la tablette
 let saisieSeule = null;               // clé du bilan que seul l'écran garde sûrement
+let saisieDeCote = null;              // { cle, brut } : la même, mise de côté par « Restaurer »
 let montres = null;                   // ce que « C'est fait » retirera
 let minuterieListe = null;
 let boutonListe = null;
@@ -965,7 +973,7 @@ function voirOuAcquitter() {
             return;
         }
         relireListe();          // un autre onglet a pu écrire pendant la question
-        saisieSeule = null;
+        saisieSeule = saisieDeCote = null;
         ecrireListe(aTransferer.filter(function (e) { return !vus.includes(e.id); }));
         document.getElementById("zone-messages").hidden = true;
         refermerListe();
@@ -1002,10 +1010,12 @@ function masquerListeBientot() {
 
 /* ------------------- La saisie que seul l'écran garde (§7.5, Q3) ------------ */
 
+const SAISIE_PERDUE = "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. ";
+
 /** À placer en tête d'une confirmation qui efface la saisie ; vide si rien ne presse. */
 function avertissementSaisie() {
     return saisieSeule
-        ? "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. " : "";
+        ? SAISIE_PERDUE : "";
 }
 
 function libererSaisie() {
@@ -1952,15 +1962,21 @@ const PERIODE_FILET = 15000;     // ms : sauvegarde périodique de sécurité
 
 let minuterieSauvegarde = null;
 
-// C6-T9. Vrai tant que la barre propose un brouillon et que la praticienne n'a
-// rien tranché : un formulaire VIDE ne doit pas alors l'effacer (le filet de 15 s
-// et un `change` sans contenu le faisaient, et un rechargement perdait le bilan
-// d'une consultation). Une saisie réelle n'est pas bridée : c'est la consultation
-// en cours, et l'export ne vide pas le brouillon, donc celui qu'on propose est
-// souvent celui d'un patient déjà exporté. Levé par une écriture réussie,
-// « Restaurer » (si quelque chose a été appliqué), « Ignorer » et « Nouveau
-// bilan ». Posé seulement si la barre s'affiche : sans elle, rien ne le lèverait.
-let brouillonPropose = false;
+/*
+ * Le brouillon (C6-T10) : aucun bilan n'en sort sans un geste qui le désigne.
+ * La clé commune porte la photo d'un écran ; elle est « étrangère » quand cette
+ * page ne l'a ni écrite ni restaurée. Avant d'être écrasée, une photo étrangère
+ * est mise « de côté », sous une seconde clé, et la barre la propose.
+ */
+const CLE_DE_COTE = "bilan-posturo-brouillons-de-cote";
+const DUREE_DE_COTE = 30 * 24 * 3600 * 1000;   // ms
+const PERIODE_PURGE = 3600000;                 // ms
+const DELAI_BOUTONS = 1000;                    // ms d'inactivité des boutons de la barre
+
+let ecrit = null;            // le texte de la clé qui est à cet écran, ou null
+let ecritContenu = null;     // ce que montrait alors l'écran, sans la date
+let montre = null;           // le texte du brouillon que la barre propose
+let minuterieBoutons = null;
 
 /**
  * Identifiant stable d'un champ. Les boutons radio des tableaux n'ont pas
@@ -2014,25 +2030,96 @@ function bilanNonVide(bilan) {
     return texteSaisi || caseCochee || traitTrace;
 }
 
+/** Ce qui fait un bilan, sa date mise à part. */
+function contenuDe(bilan) {
+    return JSON.stringify([bilan.valeurs, bilan.coches, bilan.dessins]);
+}
+
+/** La seconde clé. Illisible, elle est tenue pour vide. */
+function lireDeCote() {
+    const brut = localStorage.getItem(CLE_DE_COTE);
+    try {
+        const cote = JSON.parse(brut);
+        return { surLePC: cote.surLePC, bilans: cote.bilans.filter(function (e) {
+            return e && typeof e.brut === "string" && estNombreFini(e.depuis);
+        }) };
+    } catch (erreur) {
+        return { surLePC: null, bilans: [] };
+    }
+}
+
+function ecrireDeCote(cote) {
+    localStorage.setItem(CLE_DE_COTE, JSON.stringify(cote));
+}
+
+/** Ne garde de côté que ce que `garder` accepte ; rien n'est écrit si tout reste. */
+function filtrerDeCote(garder) {
+    const cote = lireDeCote();
+    const restent = cote.bilans.filter(garder);
+    if (restent.length === cote.bilans.length) return;
+    cote.bilans = restent;
+    ecrireDeCote(cote);
+}
+
+function retirerDeCote(bruts) {
+    filtrerDeCote(function (e) { return !bruts.includes(e.brut); });
+}
+
+/**
+ * La SEULE écriture de la clé commune, et dans cet ordre : une photo étrangère
+ * est d'abord écrite de côté (un échec laisse la clé intacte), puis la clé
+ * prend `brut`, puis ce que cette page vient de remplacer quitte la liste.
+ */
+function prendreLaCle(brut, contenu) {
+    const actuel = localStorage.getItem(CLE_BROUILLON);
+    if (actuel !== null && actuel !== ecrit && actuel !== brut) {
+        const relu = relireBrouillon(actuel);
+        if (relu.ok && bilanNonVide(relu.bilan) && contenuDe(relu.bilan) !== contenu) {
+            const cote = lireDeCote();
+            cote.bilans = [{ brut: actuel, depuis: Date.now(),
+                             surLePC: !!relu.bilan.date && relu.bilan.date === cote.surLePC }]
+                .concat(cote.bilans.filter(function (e) { return e.brut !== actuel; }));
+            ecrireDeCote(cote);
+        }
+    }
+    localStorage.setItem(CLE_BROUILLON, brut);
+    const ancien = ecrit;
+    ecrit = brut;
+    ecritContenu = contenu;
+    retirerDeCote([ancien, brut]);
+}
+
+/** Rend vrai si le stockage a ce que montre l'écran. */
 function sauvegarder() {
     try {
         const bilan = collecterBilan();
         if (!bilanNonVide(bilan)) {
-            // Un formulaire vide ne dit rien du brouillon proposé (C6-T9).
-            if (brouillonPropose) return;
-            localStorage.removeItem(CLE_BROUILLON);
-            return;
+            // Un formulaire vide n'efface que ce que cette page a elle-même écrit.
+            if (ecrit === null) return true;
+            if (localStorage.getItem(CLE_BROUILLON) === ecrit) {
+                localStorage.removeItem(CLE_BROUILLON);
+            }
+            retirerDeCote([ecrit]);
+            ecrit = null;
+        } else {
+            const contenu = contenuDe(bilan);
+            // Rien n'a changé depuis la dernière écriture, et elle est toujours là.
+            if (ecrit !== null && contenu === ecritContenu
+                    && (localStorage.getItem(CLE_BROUILLON) === ecrit
+                        || lireDeCote().bilans.some(function (e) { return e.brut === ecrit; }))) {
+                return true;
+            }
+            prendreLaCle(JSON.stringify(bilan), contenu);
         }
-        localStorage.setItem(CLE_BROUILLON, JSON.stringify(bilan));
-        // Après l'écriture seulement : si elle échoue, le brouillon proposé reste
-        // le seul bilan du stockage, et il reste protégé.
-        brouillonPropose = false;
     } catch (erreur) {
         // Quota dépassé ou stockage désactivé : on prévient une seule fois
         console.error("Sauvegarde impossible :", erreur);
         annoncer("La sauvegarde automatique ne fonctionne pas sur cet appareil. "
                + "Exportez régulièrement.", "erreur", true);
+        return false;
     }
+    majBarreBrouillon();
+    return true;
 }
 
 /** Regroupe les frappes rapprochées en une seule écriture. */
@@ -2059,6 +2146,12 @@ const MESSAGE_BROUILLON_SANS_CORRESPONDANCE =
     "Ce brouillon ne correspond pas à ce formulaire : rien n'a été restauré.";
 const MESSAGE_RESTAURATION_ECHOUEE =
     "La restauration du brouillon a échoué : la saisie peut être incomplète.";
+const MESSAGE_RESTAURATION_PARTIELLE =
+    "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases. L'original "
+    + "reste proposé en haut de la page.";
+const MESSAGE_PAS_DE_COTE =
+    "Le bilan à l'écran n'a pas pu être mis de côté : rien n'a été restauré. "
+    + "Exportez-le d'abord.";
 const TEXTE_BROUILLON_SANS_DATE = "Un bilan non terminé a été retrouvé.";
 
 // Les couleurs écrites par l'application sont toujours #RRGGBB : pastilles et
@@ -2242,7 +2335,7 @@ function restaurerBilan(bilan) {
     return appliques;
 }
 
-function effacerBilan() {
+function viderEcran() {
     champsDuFormulaire().forEach(function (champ) {
         if (champ.type === "checkbox" || champ.type === "radio") {
             champ.checked = false;
@@ -2258,9 +2351,229 @@ function effacerBilan() {
         zone.traits = [];
         redessiner(zone);
     });
+}
 
-    localStorage.removeItem(CLE_BROUILLON);
-    brouillonPropose = false;
+/** « Nouveau bilan » : l'écran, et ce que cette page en a gardé. Rien d'autre. */
+function effacerBilan() {
+    viderEcran();
+    sauvegarder();
+}
+
+/** Ce que la barre propose : la clé si elle n'est pas à cet écran, puis de côté. */
+function brouillonsProposes() {
+    const commun = localStorage.getItem(CLE_BROUILLON);
+    const cote = lireDeCote();
+    const liste = cote.bilans.filter(function (e) { return e.brut !== commun; });
+    if (commun !== null && commun !== ecrit) liste.unshift({ brut: commun });
+    return liste.map(function (e) {
+        const relu = relireBrouillon(e.brut);
+        if (!relu.ok || !bilanNonVide(relu.bilan)) return null;
+        const date = relu.bilan.date;
+        return { brut: e.brut, date: date, depuis: e.depuis,
+                 surLePC: e.surLePC || (!!date && date === cote.surLePC) };
+    }).filter(Boolean);
+}
+
+function texteDuBrouillon(brouillon, derriere) {
+    let texte = TEXTE_BROUILLON_SANS_DATE;
+    if (brouillon.date !== null) {
+        const date = new Date(brouillon.date);
+        const quand = " du " + date.toLocaleDateString("fr-FR")
+            + " à " + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+        texte = brouillon.surLePC
+            ? "Un bilan" + quand + " a été retrouvé. Il a déjà été déposé sur le PC."
+            : "Un bilan non terminé" + quand + " a été retrouvé.";
+    }
+    // Seule la mise de côté a une durée : la clé commune n'en a pas.
+    if (brouillon.depuis !== undefined && !brouillon.surLePC) {
+        texte += " Il sera effacé le "
+            + new Date(brouillon.depuis + DUREE_DE_COTE).toLocaleDateString("fr-FR") + ".";
+    }
+    if (derriere) {
+        texte += derriere === 1 ? " Un autre attend ensuite."
+            : " " + derriere + " autres attendent ensuite.";
+    }
+    return texte;
+}
+
+/** Un autre bilan prend la place : un double toucher ne doit pas l'atteindre. */
+function suspendreBoutons() {
+    const activer = function (actif) {
+        ["btn-restaurer", "btn-abandonner"].forEach(function (id) {
+            const bouton = document.getElementById(id);
+            if (bouton) bouton.disabled = !actif;
+        });
+    };
+    activer(false);
+    clearTimeout(minuterieBoutons);
+    minuterieBoutons = setTimeout(function () { activer(true); }, DELAI_BOUTONS);
+}
+
+function majBarreBrouillon() {
+    try {
+        const barre = document.getElementById("barre-brouillon");
+        const texte = document.getElementById("texte-brouillon");
+        if (!barre || !texte) return;
+
+        const liste = brouillonsProposes();
+        const premier = liste.length ? liste[0].brut : null;
+        if (montre !== null && premier !== null && premier !== montre) suspendreBoutons();
+        montre = premier;
+        if (premier !== null) texte.textContent = texteDuBrouillon(liste[0], liste.length - 1);
+        barre.hidden = premier === null;
+    } catch (erreur) {
+        console.error("Brouillon non proposé :", erreur && erreur.name);
+    }
+}
+
+/** Les éléments saisis d'un brouillon, et ceux qui n'ont pas de place dans la page. */
+function compterPlaces(bilan) {
+    const places = new Set(Array.from(champsDuFormulaire()).map(function (champ) {
+        return (champ.type === "checkbox" || champ.type === "radio" ? "coche " : "texte ")
+            + cleChamp(champ);
+    }));
+    const saisis = Object.keys(bilan.valeurs)
+        .filter(function (cle) { return bilan.valeurs[cle].trim() !== ""; })
+        .map(function (cle) { return "texte " + cle; })
+        .concat(Object.keys(bilan.coches)
+            .filter(function (cle) { return bilan.coches[cle]; })
+            .map(function (cle) { return "coche " + cle; }));
+    let total = saisis.length;
+    let sans = saisis.filter(function (e) { return !places.has(e); }).length;
+    bilan.dessins.forEach(function (traits, i) {
+        if (!traits.length) return;
+        total += 1;
+        if (!zonesDessin[i]) sans += 1;
+    });
+    return { saisis: total, sans: sans };
+}
+
+/**
+ * « Restaurer » échange : l'écran est mis de côté AVANT de changer, puis vidé,
+ * pour qu'aucun champ ne garde la valeur d'un autre patient.
+ */
+function restaurerPropose() {
+    const brut = montre;
+    if (brut === null) return;
+    const relu = relireBrouillon(brut);
+    const places = compterPlaces(relu.bilan);
+    if (places.sans === places.saisis) {
+        annoncer(MESSAGE_BROUILLON_SANS_CORRESPONDANCE, "erreur", true);
+        return;
+    }
+    const occupe = bilanNonVide(collecterBilan());
+    if (!sauvegarder()) {
+        annoncer(MESSAGE_PAS_DE_COTE, "erreur", true);
+        return;
+    }
+    const photoEcran = ecrit;
+    const contenuEcran = ecritContenu;
+    const contenu = contenuDe(relu.bilan);
+    try {
+        ecrit = null;          // la photo de l'écran devient étrangère : elle part de côté
+        prendreLaCle(brut, contenu);
+    } catch (erreur) {
+        ecrit = photoEcran;
+        ecritContenu = contenuEcran;
+        console.error("Mise de côté impossible :", erreur && erreur.name);
+        annoncer(MESSAGE_PAS_DE_COTE, "erreur", true);
+        return;
+    }
+
+    // La saisie que seul l'écran gardait sûrement suit sa photo, et en revient.
+    const revient = saisieDeCote && saisieDeCote.brut === brut ? saisieDeCote.cle : null;
+    if (revient) saisieDeCote = null;
+    if (photoEcran !== null && photoEcran !== brut && contenuEcran !== contenu) {
+        if (saisieSeule) saisieDeCote = { cle: saisieSeule, brut: photoEcran };
+        saisieSeule = null;
+    }
+    if (revient) saisieSeule = revient;
+
+    let interrompue = false;
+    // Seconde barrière : relireBrouillon garantit la forme, mais une
+    // restauration à moitié sans un mot est ce qu'il faut éviter.
+    try {
+        viderEcran();
+        restaurerBilan(relu.bilan);
+        ecritContenu = contenuDe(collecterBilan());
+    } catch (erreur) {
+        interrompue = true;
+        console.error("Restauration interrompue :", erreur && erreur.name);
+    }
+    // Incomplet, l'écran ne vaut pas l'original : celui-ci redevient étranger.
+    if (interrompue || places.sans) {
+        ecrit = null;
+        sauvegarder();
+    }
+    majBarreAttente();
+    majBarreBrouillon();
+
+    if (interrompue) {
+        annoncer(MESSAGE_RESTAURATION_ECHOUEE, "erreur", true);
+        return;
+    }
+    let texte = "Bilan restauré.";
+    if (places.sans) {
+        texte = MESSAGE_RESTAURATION_PARTIELLE;
+    } else if (relu.ecartes === 1) {
+        texte = "Bilan restauré, sauf 1 élément illisible, ignoré.";
+    } else if (relu.ecartes > 1) {
+        texte = "Bilan restauré, sauf " + relu.ecartes + " éléments illisibles, ignorés.";
+    }
+    const erreur = places.sans > 0 || relu.ecartes > 0;
+    if (occupe) {
+        texte += " Celui qui était à l'écran est gardé : touchez « Restaurer » pour y revenir.";
+    }
+    annoncer(texte, erreur ? "erreur" : "succes", erreur);
+}
+
+/** « Ignorer » retire le brouillon montré, et lui seul. */
+function ignorerPropose() {
+    const brut = montre;
+    if (brut === null) return;
+    const saisie = !!saisieDeCote && saisieDeCote.brut === brut;
+    if (saisie && !confirm(SAISIE_PERDUE + "Ignorer ce bilan ?")) return;
+    try {
+        if (localStorage.getItem(CLE_BROUILLON) === brut) {
+            localStorage.removeItem(CLE_BROUILLON);
+        }
+        retirerDeCote([brut]);
+    } catch (erreur) {
+        console.error("Brouillon non retiré :", erreur && erreur.name);
+    }
+    if (saisie) {
+        saisieDeCote = null;
+        majBarreAttente();
+    }
+    majBarreBrouillon();
+}
+
+/** Le PC a accusé réception de ce que montre `photo` : sa date est notée. */
+function noterSurLePC(photo) {
+    try {
+        const date = JSON.parse(photo).date;
+        const cote = lireDeCote();
+        cote.surLePC = date;
+        cote.bilans.forEach(function (e) {
+            const relu = relireBrouillon(e.brut);
+            if (relu.ok && relu.bilan.date === date) e.surLePC = true;
+        });
+        ecrireDeCote(cote);
+    } catch (erreur) {
+        console.error("Dépôt non noté sur le brouillon :", erreur && erreur.name);
+    }
+}
+
+/** 30 jours après sa mise de côté ; à l'ouverture, aussi ce que le PC a déjà. */
+function purgerDeCote(ouverture) {
+    try {
+        filtrerDeCote(function (e) {
+            // Horloge reculée : la différence est négative, on garde.
+            return Date.now() - e.depuis < DUREE_DE_COTE && !(ouverture && e.surLePC);
+        });
+    } catch (erreur) {
+        console.error("Purge des brouillons impossible :", erreur && erreur.name);
+    }
 }
 
 /**
@@ -2274,84 +2587,24 @@ function proposerBrouillon() {
     // automatique ni du bouton « Nouveau bilan ». La console ne reçoit qu'un
     // motif ou un nom d'exception, jamais un contenu de brouillon.
     try {
+        purgerDeCote(true);
         const brut = localStorage.getItem(CLE_BROUILLON);
-        if (!brut) return;
-
-        const relu = relireBrouillon(brut);
-        const barre = document.getElementById("barre-brouillon");
-        const texte = document.getElementById("texte-brouillon");
-
-        // Rejet entier, ou brouillon sans rien de saisi : il n'y a rien à
-        // proposer. On prévient seulement si quelque chose a été perdu.
-        if (!relu.ok || !bilanNonVide(relu.bilan)) {
-            localStorage.removeItem(CLE_BROUILLON);
-            if (barre) barre.hidden = true;
-            if (!relu.ok || relu.ecartes > 0) {
-                const motif = relu.ok ? "vide" : relu.motif;
-                console.error("Brouillon écarté :", motif);
-                annoncer(MESSAGE_BROUILLON_ILLISIBLE, "erreur", true);
+        if (brut) {
+            const relu = relireBrouillon(brut);
+            // Rejet entier, ou brouillon sans rien de saisi : il n'y a rien à
+            // proposer. On prévient seulement si quelque chose a été perdu.
+            if (!relu.ok || !bilanNonVide(relu.bilan)) {
+                localStorage.removeItem(CLE_BROUILLON);
+                if (!relu.ok || relu.ecartes > 0) {
+                    console.error("Brouillon écarté :", relu.ok ? "vide" : relu.motif);
+                    annoncer(MESSAGE_BROUILLON_ILLISIBLE, "erreur", true);
+                }
             }
-            return;
         }
-
-        if (!barre || !texte) return;
-
-        if (relu.bilan.date === null) {
-            texte.textContent = TEXTE_BROUILLON_SANS_DATE;
-        } else {
-            const date = new Date(relu.bilan.date);
-            texte.textContent = "Un bilan non terminé du "
-                + date.toLocaleDateString("fr-FR")
-                + " à " + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-                + " a été retrouvé.";
-        }
-
-        // Après la garde ci-dessus : sans barre, personne ne pourrait trancher.
-        brouillonPropose = true;
-        barre.hidden = false;
-
-        document.getElementById("btn-restaurer").addEventListener("click", function () {
-            // Restaurer écrase la saisie, comme « Nouveau bilan » l'efface.
-            if (saisieSeule && !confirm(avertissementSaisie()
-                    + "Restaurer le bilan non terminé à sa place ?")) return;
-            libererSaisie();
-            let appliques = 0;
-            let interrompue = false;
-            // Seconde barrière : relireBrouillon garantit la forme, mais une
-            // restauration à moitié sans un mot est ce qu'il faut éviter.
-            try {
-                appliques = restaurerBilan(relu.bilan);
-            } catch (erreur) {
-                interrompue = true;
-                console.error("Restauration interrompue :", erreur && erreur.name);
-            }
-            barre.hidden = true;
-            // Un « Restaurer » qui n'a rien appliqué laisse le brouillon proposé
-            // protégé : le formulaire vide ne doit pas l'effacer (C6-T9).
-            if (!interrompue && appliques > 0) brouillonPropose = false;
-
-            if (interrompue) {
-                annoncer(MESSAGE_RESTAURATION_ECHOUEE, "erreur", true);
-            } else if (appliques === 0) {
-                annoncer(MESSAGE_BROUILLON_SANS_CORRESPONDANCE, "erreur", true);
-            } else if (relu.ecartes === 1) {
-                annoncer("Bilan restauré, sauf 1 élément illisible, ignoré.", "erreur", true);
-            } else if (relu.ecartes > 1) {
-                annoncer("Bilan restauré, sauf " + relu.ecartes
-                    + " éléments illisibles, ignorés.", "erreur", true);
-            } else {
-                annoncer("Bilan restauré.", "succes");
-            }
-        });
-
-        document.getElementById("btn-abandonner").addEventListener("click", function () {
-            localStorage.removeItem(CLE_BROUILLON);
-            brouillonPropose = false;
-            barre.hidden = true;
-        });
     } catch (erreur) {
         console.error("Brouillon non proposé :", erreur && erreur.name);
     }
+    majBarreBrouillon();
 }
 
 function initSauvegarde() {
@@ -2367,6 +2620,15 @@ function initSauvegarde() {
 
     // Filet de sécurité : même sans frappe, l'état est réécrit régulièrement
     setInterval(sauvegarder, PERIODE_FILET);
+    setInterval(function () {
+        purgerDeCote(false);
+        majBarreBrouillon();
+    }, PERIODE_PURGE);
+
+    const restaurer = document.getElementById("btn-restaurer");
+    if (restaurer) restaurer.addEventListener("click", restaurerPropose);
+    const ignorer = document.getElementById("btn-abandonner");
+    if (ignorer) ignorer.addEventListener("click", ignorerPropose);
 
     const nouveau = document.getElementById("btn-nouveau");
     if (nouveau) {

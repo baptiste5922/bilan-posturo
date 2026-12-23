@@ -55,7 +55,11 @@ Fill in the form. Stylus annotations on the skeletal diagrams and the
 footprints are saved into the final PDF.
 
 > **The draft is saved automatically.** If the tablet shuts down or Chrome
-> closes, the entry is offered for recovery at the next launch.
+> closes, the entry is offered at the top of the page at the next launch.
+> **Restaurer** ("restore") puts it back on screen; what was there takes its
+> place at the top. **Ignorer** ("ignore") erases the offered assessment, and
+> only that one. You can start another assessment without choosing: the offered
+> one is kept for 30 days, or until the next opening if it is already on the PC.
 >
 > A red message about the **draft** ("Un brouillon illisible a été écarté",
 > "Bilan restauré, sauf …", "Ce brouillon ne correspond pas…", "La
@@ -126,7 +130,7 @@ assessment needs something. It names nobody.
 - "Ne fermez pas cette page : la saisie y est encore" (do not close this page,
   what you typed is still in it): what is on screen is the only reliable trace of
   an assessment. Do not close or reload the page. "Nouveau bilan" (new
-  assessment) and "Restaurer" (restore) warn before erasing it.
+  assessment) warns before erasing it.
 - To send support a screenshot, **capture the assessment banner, not the list**:
   the list shows patient names.
 - "liste illisible" (unreadable list): close Chrome completely and reopen the
