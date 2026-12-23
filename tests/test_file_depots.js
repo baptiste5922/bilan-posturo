@@ -102,8 +102,40 @@ function faireHorloge() {
     };
 }
 
+/**
+ * Le `localStorage` d'une tablette : partagé par ses onglets, et qui prévient
+ * les AUTRES par l'événement `storage`, comme un navigateur.
+ */
+function faireStockage() {
+    const valeurs = new Map();
+    const onglets = new Set();
+    const stockage = {
+        valeurs, ecrits: [], panne: false,
+        fermer(onglet) { onglets.delete(onglet); },
+        pour(onglet) {
+            onglets.add(onglet);
+            const prevenir = (cle) => onglets.forEach((autre) => {
+                if (autre !== onglet) autre.ecouteurs.forEach((f) => f({ key: cle }));
+            });
+            return {
+                getItem: (cle) => (valeurs.has(cle) ? valeurs.get(cle) : null),
+                setItem(cle, valeur) {
+                    if (stockage.panne) throw new Error("QuotaExceededError");
+                    valeurs.set(cle, String(valeur));
+                    stockage.ecrits.push([cle, String(valeur)]);
+                    prevenir(cle);
+                },
+                removeItem(cle) { valeurs.delete(cle); prevenir(cle); }
+            };
+        }
+    };
+    return stockage;
+}
+
 /** De quoi aller jusqu'au bout d'un export : champs, capture, PDF, tablette. */
-function charger(reponsesFetch) {
+function charger(reponsesFetch, commun = {}) {
+    const onglet = { ecouteurs: [] };
+    const stockage = commun.stockage || faireStockage();
     const elements = {};
     const element = (id) => (elements[id] = elements[id] || {
         id, value: "", hidden: true, textContent: "", className: "", disabled: false,
@@ -125,7 +157,7 @@ function charger(reponsesFetch) {
         setTimeout: horloge.setTimeout, clearTimeout: horloge.clearTimeout,
         setInterval: () => 0, Promise, Date, JSON, Math, AbortController,
         fetch: reponsesFetch,
-        indexedDB: faireIndexedDB(),
+        indexedDB: commun.base || faireIndexedDB(),
         getComputedStyle: () => ({ getPropertyValue: () => "#FFFFFF", backgroundColor: "#FFFFFF" }),
         html2canvas: () => Promise.resolve(canvas()),
         document: { addEventListener() {}, getElementById: element,
@@ -133,7 +165,8 @@ function charger(reponsesFetch) {
                     createElement: (tag) => (tag === "canvas" ? canvas() : element("cree-" + tag)),
                     querySelectorAll: () => [], querySelector: () => null },
         window: {
-            addEventListener() {}, isSecureContext: true,
+            addEventListener(type, f) { if (type === "storage") onglet.ecouteurs.push(f); },
+            isSecureContext: true,
             jspdf: { jsPDF: function () {
                 tablette.sorties += 1;
                 const octets = "%PDF-" + tablette.sorties;
@@ -146,7 +179,7 @@ function charger(reponsesFetch) {
             } }
         },
         navigator: { onLine: true },
-        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        localStorage: stockage.pour(onglet),
         btoa: (s) => Buffer.from(s, "binary").toString("base64"),
         unescape, encodeURIComponent
     };
@@ -155,6 +188,7 @@ function charger(reponsesFetch) {
     contexte._elements = elements;
     contexte._horloge = horloge;
     contexte._tablette = tablette;
+    contexte._onglet = onglet;
     return contexte;
 }
 
@@ -259,7 +293,7 @@ const E7 = (cause) => "La copie sur la tablette a échoué, et le bilan n'est pa
     + cause[0] + "." + PARTIRA + cause[1];
 const E8 = "Le bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette. Votre saisie "
     + "est toujours à l'écran : ne fermez pas cette page et prévenez le support.";
-const R1 = "Tout est déposé sur le PC.";
+const R1 = "Plus aucun bilan en attente d'envoi.";
 const R2_UN = (cause) => "Le bilan est toujours en attente : " + cause[0] + "." + cause[1];
 const R2_PLUSIEURS = (cause) => "Les bilans sont toujours en attente : " + cause[0] + "." + cause[1];
 const R3_UN = (nom, motif) => "Le PC a refusé un bilan : " + nom + " (" + motif + "). Il n'est pas "
@@ -274,6 +308,21 @@ const F1 = (fichier) => "Le bilan en attente est maintenant sur le PC : " + fich
 const F2 = "Les bilans en attente sont maintenant sur le PC.";
 const BARRE_ILLISIBLE = "Bilans en attente : liste illisible. Certains ne sont peut-être pas "
     + "sur le PC.";
+const EN_ATTENTE = (n) => (n === 1
+    ? "1 bilan en attente d'envoi vers le PC. Il partira automatiquement."
+    : n + " bilans en attente d'envoi vers le PC. Ils partiront automatiquement.");
+const A_TRANSFERER = (n) => (n === 1
+    ? "1 bilan n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de la "
+      + "tablette à la main."
+    : n + " bilans ne sont pas sur le PC et ne partiront pas tout seuls : transférez les PDF de "
+      + "la tablette à la main.");
+const NULLE_PART = (n) => (n === 1
+    ? "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette."
+    : n + " bilans ne sont enregistrés nulle part : ni sur le PC, ni sur la tablette.");
+const LISTE = (...noms) => "Pas sur le PC, à transférer depuis la tablette : " + noms.join(", ") + ".";
+const LISTE_NULLE_PART = (...noms) => "Ni sur le PC, ni sur la tablette : " + noms.join(", ") + ".";
+const SANS_NOM = /bilan du \d{2}\/\d{2} à \d{2}:\d{2}/;
+const CLE_LISTE = "bilan-posturo-a-transferer";
 
 // [phrase, geste]
 const MUET = ["le PC ne répond pas", " Vérifiez que le PC est allumé."];
@@ -304,11 +353,13 @@ const refuse = () => reponse(400, { erreur: MOTIF });
 
 /**
  * Un PC et une tablette. `pc.depot(nom, options)` et `pc.sante(options)` se
- * remplacent ; par défaut le PC accepte tout.
+ * remplacent ; par défaut le PC accepte tout. `commun` : un autre onglet de la
+ * même tablette, ou le même après rechargement.
  */
-async function poste() {
-    const pc = { depots: [], sondes: 0, depot: accepte,
-                 sante: () => reponse(200, {}) };
+async function poste(commun) {
+    const pc = commun ? commun.pc : { depots: [], sondes: 0, depot: accepte,
+                                      sante: () => reponse(200, {}) };
+    const stockage = commun ? commun.stockage : faireStockage();
     const c = charger((url, options) => {
         if (url === "/cabinet") return reponse(200, CABINET);
         if (url === "/sante") { pc.sondes += 1; return pc.sante(options); }
@@ -318,14 +369,33 @@ async function poste() {
             return pc.depot(nom, options);
         }
         return reponse(404, {});
-    });
+    }, { base: commun && commun.base, stockage });
     await c.chargerCabinet();
     c.appliquerCabinet();
     c.document.getElementById("date-bilan").value = "2030-01-15";
     pc.eteindre = () => { pc.depot = coupure; pc.sante = coupure; };
     pc.allumer = () => { pc.depot = accepte; pc.sante = () => reponse(200, {}); };
-    return { c, pc, base: c.indexedDB };
+    return { c, pc, base: c.indexedDB, stockage };
 }
+
+/** La page ouverte : la file câblée, et sa première tournée finie. */
+async function demarrer(tablette) {
+    tablette.c.initFileDepots();
+    await tablette.c.ecoulerFile();
+    return tablette;
+}
+
+async function recharger(tablette) {
+    tablette.stockage.fermer(tablette.c._onglet);
+    return demarrer(await poste(tablette));
+}
+
+/** Le bouton de la liste, créé par le script dans la barre ; null s'il ne se voit pas. */
+const boutonListe = (c) => c._elements["barre-attente"].children[0];
+const libelle = (c) => (barre(c) === null || boutonListe(c).hidden
+    ? null : boutonListe(c).textContent);
+const reessayerVisible = (c) => barre(c) !== null && !c._elements["btn-reessayer"].hidden;
+const toucherListe = (c) => boutonListe(c).onclick();
 
 function vu(c) {
     const zone = c._elements["zone-messages"];
@@ -457,7 +527,7 @@ async function casC6T11() {
         await reessayer(c);
         attendu(c, R3_PLUSIEURS([nomDe("Un"), nomDe("Deux")]), "erreur");
 
-        // Refusé à une tournée, le reste part au geste suivant : jamais « Tout est déposé ».
+        // Refusé à une tournée, le reste part au geste suivant : la barre garde le refus.
         ({ c, pc } = await poste());
         await c.mettreEnFile("x", nomDe("Refuse"));
         await c.mettreEnFile("y", nomDe("Attend"));
@@ -466,34 +536,38 @@ async function casC6T11() {
         attendu(c, R3_UN(nomDe("Refuse"), MOTIF), "erreur");
         pc.allumer();
         await reessayer(c);
-        attendu(c, R3_UN(nomDe("Refuse"), MOTIF), "erreur");
-        assert.strictEqual(barre(c), null);
+        attendu(c, R1, "succes");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
     });
 
-    await cas("T4 le message de l'export porte sur ce bilan, et un refus ancien reste dit", async () => {
+    await cas("T4 le message de l'export porte sur ce bilan, la barre garde les autres", async () => {
         // Ancien refusé, bilan du jour déposé.
         let { c, pc } = await poste();
         await c.mettreEnFile("x", nomDe("Ancien"));
         pc.depot = (nom) => (nom === nomDe("Ancien") ? refuse() : accepte(nom));
         await exporter(c, "Jour");
-        attendu(c, E1(nomDe("Jour")) + " " + R3_UN(nomDe("Ancien"), MOTIF), "erreur");
+        attendu(c, E1(nomDe("Jour")), "succes");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
 
-        // Ancien déposé, bilan du jour refusé.
+        // Ancien déposé, bilan du jour refusé : un seul bilan dans la liste.
         ({ c, pc } = await poste());
         await c.mettreEnFile("x", nomDe("Ancien"));
         pc.depot = (nom) => (nom === nomDe("Ancien") ? accepte(nom) : refuse());
         await exporter(c, "Jour");
         attendu(c, E3(MOTIF), "erreur");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
 
-        // Ancien refusé, bilan du jour en attente : le refus survit à son départ.
+        // Ancien refusé, bilan du jour en attente, puis parti.
         ({ c, pc } = await poste());
         await c.mettreEnFile("x", nomDe("Ancien"));
         pc.depot = (nom) => (nom === nomDe("Ancien") ? refuse() : coupure());
         await exporter(c, "Jour");
-        attendu(c, E2(COUPURE) + " " + R3_UN(nomDe("Ancien"), MOTIF), "erreur");
+        attendu(c, E2(COUPURE), "avertissement");
+        assert.strictEqual(barre(c), EN_ATTENTE(1) + " " + A_TRANSFERER(1));
         pc.allumer();
         await c.ecoulerFile();
-        attendu(c, F1(nomDe("Jour")) + " " + R3_UN(nomDe("Ancien"), MOTIF), "erreur");
+        attendu(c, F1(nomDe("Jour")), "succes");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
     });
 
     await cas("T5 un bilan ajouté pendant une tournée part avec elle", async () => {
@@ -691,7 +765,7 @@ async function casC6T11() {
         await reessayer(c);
         attendu(c, R1, "succes");
 
-        // Parti par un autre onglet : masqué, sans rien prétendre.
+        // Parti par un autre onglet : le message d'un bilan est masqué, sans rien prétendre.
         ({ c, pc, base } = await poste());
         pc.eteindre();
         await exporter(c, "Jour");
@@ -703,7 +777,7 @@ async function casC6T11() {
         await reessayer(c);
         base._magasins["file-depots"].clear();
         await c.ecoulerFile();
-        assert.strictEqual(vu(c), null);
+        attendu(c, R1, "succes");
 
         // Un message qui ne parle pas de la file n'est pas remplacé.
         ({ c, pc } = await poste());
@@ -736,7 +810,321 @@ async function casC6T11() {
         };
         attendu(await retireAilleurs((pc) => pc.eteindre()), E4(MUET), "erreur");
         attendu(await retireAilleurs(() => {}), E1(nomDe("Jour")), "succes");
-        // Refusé : dit une fois, sans redite à la suite.
-        attendu(await retireAilleurs((pc) => { pc.depot = refuse; }), E3(MOTIF), "erreur");
+        // Refusé : un seul bilan dans la liste.
+        const refusee = await retireAilleurs((pc) => { pc.depot = refuse; });
+        attendu(refusee, E3(MOTIF), "erreur");
+        assert.strictEqual(barre(refusee), A_TRANSFERER(1));
+    });
+
+    await casApresAudit();
+}
+
+/* ------- Après l'audit et la revue d'e1 : la liste « à transférer » (§7.5) ------- */
+
+/** Une tablette avec un ancien bilan qui attend, PC éteint, page démarrée. */
+async function avecUnAncien() {
+    const tablette = await demarrer(await poste());
+    tablette.pc.eteindre();
+    await tablette.c.mettreEnFile("x", nomDe("Ancien"));
+    await tablette.c.ecoulerFile();
+    return tablette;
+}
+
+/** Une page démarrée dont la première tournée a essuyé le refus de « Refuse ». */
+async function avecUnRefus() {
+    const tablette = await demarrer(await poste());
+    await tablette.c.mettreEnFile("x", nomDe("Refuse"));
+    tablette.pc.depot = refuse;
+    await tablette.c.ecoulerFile();
+    tablette.pc.depot = accepte;
+    return tablette;
+}
+
+async function casApresAudit() {
+    await cas("A1 après un bilan hors file (E4, E8), aucun vert ne dit que tout est "
+            + "déposé, et la barre le garde", async () => {
+        for (const sansCopie of [false, true]) {
+            const { c, pc, base } = await avecUnAncien();
+            c._tablette.echec = sansCopie;
+            base._pannes.add = "commit";
+            await exporter(c, "Jour");
+            attendu(c, sansCopie ? E8 : E4(MUET), "erreur");
+            const reste = sansCopie ? NULLE_PART(1) : A_TRANSFERER(1);
+            assert.strictEqual(barre(c), EN_ATTENTE(1) + " " + reste);
+
+            pc.allumer();
+            await reessayer(c);
+            attendu(c, R1, "succes");
+            assert.strictEqual(barre(c), reste);
+            assert.strictEqual(reessayerVisible(c), false, "la file est vide");
+            assert.strictEqual(libelle(c), "Voir lesquels");
+        }
+    });
+
+    await cas("A2a deux onglets : un refus essuyé dans l'un se voit dans l'autre", async () => {
+        const a = await avecUnAncien();
+        assert.strictEqual(barre(a.c), EN_ATTENTE(1));
+        const b = await poste(a);
+        a.pc.depot = refuse;
+        await demarrer(b);
+        const demandes = a.pc.depots.length;
+        a.pc.allumer();
+        await reessayer(a.c);
+        attendu(a.c, R1, "succes");
+        assert.strictEqual(barre(a.c), A_TRANSFERER(1));
+        assert.strictEqual(a.pc.depots.length, demandes, "rien n'a été renvoyé");
+
+        // « C'est fait » dans l'un vide la barre de l'autre.
+        toucherListe(b.c);
+        toucherListe(b.c);
+        assert.strictEqual(barre(a.c), null);
+        assert.strictEqual(barre(b.c), null);
+    });
+
+    await cas("A2b la liste survit au rechargement, sans nom", async () => {
+        const avant = await avecUnRefus();
+        const { c } = await recharger(avant);
+        await reessayer(c);
+        attendu(c, R1, "succes");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        toucherListe(c);
+        assert.match(vu(c), new RegExp("^" + LISTE(SANS_NOM.source).replace(/\.$/, "\\.$")));
+        assert.ok(!vu(c).includes("Refuse"));
+    });
+
+    await cas("A2c deux onglets : F2 exige que chaque bilan visé ait été déposé", async () => {
+        const a = await demarrer(await poste());
+        a.pc.eteindre();
+        await a.c.mettreEnFile("x", nomDe("Un"));
+        await a.c.mettreEnFile("y", nomDe("Deux"));
+        await reessayer(a.c);
+        attendu(a.c, R2_PLUSIEURS(MUET), "avertissement");
+
+        const b = await poste(a);
+        a.pc.depot = (nom) => (nom === nomDe("Un") ? refuse() : coupure());
+        await demarrer(b);
+        a.pc.allumer();
+        await a.c.ecoulerFile();
+        attendu(a.c, R1, "succes");
+        assert.strictEqual(barre(a.c), A_TRANSFERER(1));
+    });
+
+    await cas("A3a un refus reste signalé après le message suivant, export compris", async () => {
+        const { c } = await avecUnRefus();
+        attendu(c, R3_UN(nomDe("Refuse"), MOTIF), "erreur");
+        c.annoncer("Bilan restauré.", "succes");
+        c._horloge.avancer(10000);
+        assert.strictEqual(vu(c), null);
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        await exporter(c, "Jour");
+        attendu(c, E1(nomDe("Jour")), "succes");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        // Dit une fois : les tournées suivantes se taisent.
+        await c.ecoulerFile();
+        assert.strictEqual(vu(c), null);
+    });
+
+    await cas("A3c R3 ne recouvre ni E4, ni E5, ni E7, ni E8", async () => {
+        const scenarios = [
+            ["E4", E4(MUET), (t) => { t.base._pannes.add = "commit"; }, 2],
+            ["E5", E5(MUET), (t) => { t.base._pannes.getAll = "requete"; }, 1],
+            ["E7", E7(MUET), (t) => { t.c._tablette.echec = true; }, 1],
+            ["E8", E8, (t) => { t.base._pannes.add = "commit"; t.c._tablette.echec = true; }, 2]
+        ];
+        for (const [nom, texte, regler, aLaListe] of scenarios) {
+            const tablette = await avecUnAncien();
+            regler(tablette);
+            await exporter(tablette.c, "Jour");
+            assert.strictEqual(vu(tablette.c), texte, nom);
+            delete tablette.base._pannes.getAll;
+            tablette.pc.depot = (n) => (n === nomDe("Ancien") ? refuse() : coupure());
+            await tablette.c.ecoulerFile();
+            assert.strictEqual(vu(tablette.c), texte, nom + " recouvert par R3");
+            const attendue = aLaListe === 1 ? A_TRANSFERER(1)
+                : (nom === "E8" ? A_TRANSFERER(1) + " " + NULLE_PART(1) : A_TRANSFERER(2));
+            assert.ok(barre(tablette.c).endsWith(attendue), nom + " : " + barre(tablette.c));
+        }
+    });
+
+    await cas("A4 un bilan sans copie ne fait jamais dire de transférer son PDF", async () => {
+        // Refusé à l'export, copie échouée (E8), puis « Réessayer ».
+        let tablette = await avecUnAncien();
+        tablette.c._tablette.echec = true;
+        tablette.pc.depot = (n) => (n === nomDe("Ancien") ? coupure() : refuse());
+        tablette.base._pannes.add = "commit";
+        await exporter(tablette.c, "Jour");
+        attendu(tablette.c, E8, "erreur");
+        await reessayer(tablette.c);
+        attendu(tablette.c, R2_UN(COUPURE), "avertissement");
+        assert.strictEqual(barre(tablette.c), EN_ATTENTE(1) + " " + NULLE_PART(1));
+
+        // En file sans copie (E7), refusé à une tournée suivante : R3 le dit « nulle part ».
+        tablette = await demarrer(await poste());
+        tablette.c._tablette.echec = true;
+        tablette.pc.eteindre();
+        await exporter(tablette.c, "Jour");
+        tablette.c.annoncer("Bilan restauré.", "succes");
+        tablette.pc.allumer();
+        tablette.pc.depot = refuse;
+        await tablette.c.ecoulerFile();
+        attendu(tablette.c, NULLE_PART(1), "erreur");
+        assert.strictEqual(barre(tablette.c), NULLE_PART(1));
+        toucherListe(tablette.c);
+        assert.strictEqual(vu(tablette.c), LISTE_NULLE_PART(nomDe("Jour")));
+    });
+
+    await cas("A7 un refusé dont le retrait échoue n'est ni « en attente » ni renvoyé", async () => {
+        const { c, pc, base } = await demarrer(await poste());
+        await c.mettreEnFile("x", nomDe("Refuse"));
+        base._pannes.delete = "requete";
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        attendu(c, R3_UN(nomDe("Refuse"), MOTIF), "erreur");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        assert.strictEqual(reessayerVisible(c), false);
+
+        c.annoncer("Bilan restauré.", "erreur", true);
+        await c.ecoulerFile();
+        assert.strictEqual(pc.depots.length, 1, "le refusé a été renvoyé");
+        assert.strictEqual(vu(c), "Bilan restauré.");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        delete base._pannes.delete;
+        await c.ecoulerFile();
+        assert.deepStrictEqual(fileDe(base), [], "le retrait est retenté");
+    });
+
+    await cas("A8 le nom d'un refusé n'est dit qu'une fois, et s'acquitte", async () => {
+        const { c, pc } = await avecUnRefus();
+        await exporter(c, "Suivant");
+        pc.eteindre();
+        await c.mettreEnFile("x", nomDe("Autre"));
+        await reessayer(c);
+        assert.strictEqual(vu(c), R2_UN(MUET));
+        assert.ok(!barre(c).includes("Refuse"), barre(c));
+
+        toucherListe(c);
+        attendu(c, LISTE(nomDe("Refuse")), "erreur");
+        assert.strictEqual(libelle(c), "C'est fait");
+        toucherListe(c);
+        assert.strictEqual(vu(c), null);
+        assert.strictEqual(barre(c), EN_ATTENTE(1));
+        assert.strictEqual(libelle(c), null);
+    });
+
+    await cas("R1r « Réessayer » ne fait pas disparaître le refus avant le vert", async () => {
+        // Refusé puis ligne coupée sans geste : R2, puis F2, la barre garde le refus.
+        const { c, pc } = await demarrer(await poste());
+        await c.mettreEnFile("x", nomDe("Un"));
+        await c.mettreEnFile("y", nomDe("Deux"));
+        pc.depot = (nom) => (nom === nomDe("Un") ? refuse() : coupure());
+        pc.sante = () => reponse(200, {});
+        await c.ecoulerFile();
+        attendu(c, R3_UN(nomDe("Un"), MOTIF), "erreur");
+        await reessayer(c);
+        attendu(c, R2_UN(COUPURE), "avertissement");
+        pc.allumer();
+        await c.ecoulerFile();
+        attendu(c, F2, "succes");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+
+        // La tournée du geste refuse l'un et laisse l'autre : R3 reste à l'écran.
+        await c.mettreEnFile("x", nomDe("Trois"));
+        await c.mettreEnFile("y", nomDe("Quatre"));
+        pc.depot = (nom) => (nom === nomDe("Trois") ? refuse() : coupure());
+        await reessayer(c);
+        attendu(c, R3_UN(nomDe("Trois"), MOTIF), "erreur");
+    });
+
+    await cas("L1 « C'est fait » retire ce qui a été montré, et rien d'autre", async () => {
+        const a = await avecUnRefus();
+        toucherListe(a.c);
+        // Un autre message ramène « Voir lesquels » : le toucher ne retire rien.
+        a.c.annoncer("Bilan restauré.", "succes");
+        assert.strictEqual(libelle(a.c), "Voir lesquels");
+        toucherListe(a.c);
+        assert.strictEqual(vu(a.c), LISTE(nomDe("Refuse")));
+
+        // Un bilan arrivé depuis un autre onglet pendant que la liste est à l'écran.
+        const b = await demarrer(await poste(a));
+        await b.c.mettreEnFile("y", nomDe("Nouveau"));
+        a.pc.depot = refuse;
+        await b.c.ecoulerFile();
+        assert.strictEqual(barre(a.c), A_TRANSFERER(2));
+        toucherListe(a.c);
+        assert.strictEqual(barre(a.c), A_TRANSFERER(1));
+        toucherListe(a.c);
+        assert.match(vu(a.c), SANS_NOM);
+
+        // Un export réussi du même patient n'acquitte rien.
+        a.pc.depot = accepte;
+        await exporter(a.c, "Refuse");
+        assert.strictEqual(barre(a.c), A_TRANSFERER(1));
+    });
+
+    await cas("L2 rien de nominatif dans localStorage ; « Nouveau bilan » ne l'efface pas", async () => {
+        const { c, pc, base, stockage } = await avecUnRefus();
+        c._tablette.echec = true;
+        base._pannes.add = "commit";
+        pc.eteindre();
+        await exporter(c, "Secret");
+        const ecrits = stockage.ecrits.filter(([cle]) => cle === CLE_LISTE);
+        assert.ok(ecrits.length >= 2);
+        for (const [, brut] of ecrits) {
+            assert.ok(!/Refuse|Secret|Bilan_|pdf|PDF|2030-01-15/.test(brut), brut);
+            for (const entree of JSON.parse(brut)) {
+                assert.deepStrictEqual(Object.keys(entree).sort(), ["copie", "date", "id"]);
+            }
+        }
+        assert.deepStrictEqual(JSON.parse(stockage.valeurs.get(CLE_LISTE)).map((e) => e.copie),
+                               [true, false]);
+        c.effacerBilan();
+        assert.ok(stockage.valeurs.has(CLE_LISTE));
+        assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + NULLE_PART(1));
+    });
+
+    await cas("L3 stockage plein : la liste tient en mémoire, sans erreur", async () => {
+        const { c, pc, stockage } = await demarrer(await poste());
+        stockage.panne = true;
+        await c.mettreEnFile("x", nomDe("Un"));
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        attendu(c, R3_UN(nomDe("Un"), MOTIF), "erreur");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        await c.mettreEnFile("y", nomDe("Deux"));
+        await c.ecoulerFile();
+        assert.strictEqual(barre(c), A_TRANSFERER(2));
+        // Une liste illisible dans le stockage ne casse rien.
+        stockage.valeurs.set(CLE_LISTE, "{pas du json");
+        const neuve = await demarrer(await poste());
+        assert.strictEqual(barre(neuve.c), null);
+    });
+
+    await cas("N6 E5 et E7 sont remplacés au départ du bilan", async () => {
+        for (const [texte, regler] of [
+            [E5(MUET), (t) => { t.base._pannes.getAll = "requete"; }],
+            [E7(MUET), (t) => { t.c._tablette.echec = true; }]
+        ]) {
+            const tablette = await demarrer(await poste());
+            tablette.pc.eteindre();
+            regler(tablette);
+            await exporter(tablette.c, "Jour");
+            assert.strictEqual(vu(tablette.c), texte);
+            delete tablette.base._pannes.getAll;
+            tablette.pc.allumer();
+            await tablette.c.ecoulerFile();
+            attendu(tablette.c, F1(nomDe("Jour")), "succes");
+        }
+    });
+
+    await cas("N4 une fin de tournée illisible ne passe pas pour une file vide", async () => {
+        const { c, pc, base } = await demarrer(await poste());
+        pc.eteindre();
+        await c.mettreEnFile("x", nomDe("Un"));
+        await reessayer(c);
+        base._pannes.getAll = "requete";
+        await c.ecoulerFile();
+        assert.strictEqual(vu(c), R2_UN(MUET));
+        assert.strictEqual(barre(c), BARRE_ILLISIBLE);
+        assert.strictEqual(reessayerVisible(c), true);
     });
 }

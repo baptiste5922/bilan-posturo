@@ -9,6 +9,10 @@
  * ne signalerait que le succès de la requête rendrait vert un produit qui
  * annonce un dépôt avant qu'il soit acquis.
  *
+ * Comme dans un navigateur, une transaction à qui rien n'est demandé tout de
+ * suite est inactive ensuite. Un écart reste : une lecture voit ici une écriture
+ * demandée avant elle mais pas encore acquise, qu'IndexedDB ne montrerait pas.
+ *
  *   _pannes[operation] = "requete" | "commit"   échec de la requête, ou abandon
  *                                               après son succès
  *   _retenir(operation)                         rend une promesse pour retarder
@@ -48,12 +52,15 @@ function faireIndexedDB() {
     function transaction(mode, options) {
         const courante = { error: null };
         fabrique._transactions.push({ mode: mode, options: options });
+        let active = true;
+        setTimeout(() => { active = false; }, 0);
 
         // `ecrire` applique tout de suite et rend de quoi défaire : une écriture
         // abandonnée ne laisse rien. `lire` est joué tout de suite aussi : une
         // lecture voit les écritures demandées avant elle, jamais les suivantes,
         // comme deux transactions qui se suivent sur le même magasin.
         const demander = (operation, lire, ecrire) => {
+            if (!active) throw new Error("TransactionInactiveError : " + operation);
             const requete = { result: undefined, error: null };
             const panne = fabrique._pannes[operation];
             const retenue = fabrique._retenir && fabrique._retenir(operation);
