@@ -9,7 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
- *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7)
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -74,6 +74,8 @@ const MUTATIONS = {
            avant: "window.addEventListener(\"storage\", function (evenement) {",
            apres: "window.addEventListener(\"rien\", function (evenement) {" },
     // Après le réaudit (§7.5) : au moins une par décision Q1 à Q6, Q7 pour l'identifiant.
+    E2c: { attendu: "E2c", quoi: "le message d'attente garde la cause de l'export",
+           avant: "attente.redire(tournee.cause);", apres: "" },
     Q1: { attendu: "Q1", quoi: "« C'est fait » acquitte sans demander",
           avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
     Q2: { attendu: "Q2a", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
@@ -1213,6 +1215,51 @@ async function casApresAudit() {
         assert.strictEqual(vu(c), R2_UN(MUET));
         assert.strictEqual(barre(c), BARRE_ILLISIBLE);
         assert.strictEqual(reessayerVisible(c), true);
+    });
+
+    await cas("E2c le message d'attente dit la cause du dernier essai", async () => {
+        const motDePasseRefuse = () => reponse(401, {});
+        for (const [texte, type, regler] of [
+            [E2, "avertissement", () => {}],
+            [E5, "erreur", (t) => { t.base._pannes.getAll = "requete"; }],
+            [E7, "erreur", (t) => { t.c._tablette.echec = true; }]
+        ]) {
+            const tablette = await demarrer(await poste());
+            const { c, pc } = tablette;
+            pc.eteindre();
+            regler(tablette);
+            await exporter(c, "Jour");
+            assert.strictEqual(vu(c), texte(MUET));
+
+            // Le PC revient et refuse le mot de passe : il est allumé, et l'écran
+            // ne demande plus de le vérifier.
+            delete tablette.base._pannes.getAll;
+            pc.allumer();
+            pc.depot = motDePasseRefuse;
+            await c.ecoulerFile();
+            attendu(c, texte(IDENTIFIANTS), type, true);
+            await c.ecoulerFile();
+            assert.strictEqual(vu(c), texte(IDENTIFIANTS), "même cause : rien ne change");
+            pc.depot = () => reponse(503, {});
+            await c.ecoulerFile();
+            attendu(c, texte(ECRITURE), type, true);
+
+            // Le message reste celui d'une attente : il s'éteint au départ du bilan.
+            pc.allumer();
+            await c.ecoulerFile();
+            attendu(c, F1(nomDe("Jour")), "succes");
+        }
+
+        // Un autre onglet s'en est chargé : masqué, et non redit avec une autre cause.
+        const { c, pc, base } = await demarrer(await poste());
+        pc.eteindre();
+        await exporter(c, "Jour");
+        await c.mettreEnFile("x", nomDe("Autre"));
+        base._magasins["file-depots"].delete(1);
+        pc.allumer();
+        pc.depot = motDePasseRefuse;
+        await c.ecoulerFile();
+        assert.strictEqual(vu(c), null);
     });
 }
 
