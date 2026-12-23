@@ -106,3 +106,44 @@ d'objet (la composition qu'il visait n'existe plus).
 | M4, M5, M6, M7 | N8 ; N8 ; N7 ; N1 à N7 et P5 |
 | J1, J2, J4, J8, J9 | N10, N11, N13 ; P5 ; N6 ; N3, N12 ; N5 |
 | K1, K5, K11 | N11, N12, N13 ; N13 ; N12 |
+
+## Après le réaudit (23 décembre 2026)
+
+Au commit `5986b5f`, avant le code : 33 cas rouges sur les doubles, 8 dans Chrome (la plupart des
+anciens cas pour le seul changement de texte). Les mutations ci-dessous sont celles qui prouvent le
+comportement.
+
+### Doubles
+
+| Id | Mutation | Attendu | Rougit |
+|---|---|---|---|
+| témoin avant et après | aucune | vert | aucun |
+| Q1 | « C'est fait » acquitte sans demander | Q1 | Q0, Q1, Q3d, Q6 |
+| Q2 | le refusé quitte la file dans la tournée qui l'inscrit | Q2a | T3, Q0, Q2a, Q2b |
+| Q2s | il la quitte sans inscription écrite | Q2b | Q2b |
+| Q2r | une inscription n'est pas reconnue après rechargement | Q0, Q2c | T2, A2a, A2c, Q0, Q2c |
+| Q2d | le dépôt direct retire un refusé aussitôt | T2 | T2 |
+| Q3 | la barre tait que la saisie est la seule trace | Q3a | T4, B1, A1, A3c, A4, Q2d, Q3a à Q3d, Q4a |
+| Q3c | les confirmations n'avertissent plus | Q3b, Q3c | Q3b, Q3c |
+| Q3e | E7 n'est pas couvert | Q3a | A3c, A4, Q2d, Q3a, Q3d |
+| Q4 | pas d'inscription avant la copie | Q4a | T2, B1, A1, A3c, A4, L2, Q1, Q4a |
+| Q4b | un refus essuyé pendant la copie la croit faite | Q4b | A4, Q2d, Q4b |
+| Q5 | le PDF absent de la tablette n'est pas envisagé | Q5 | presque tous (textes entiers), Q5 compris |
+| Q6 | la liste reste à l'écran | Q6 | Q6 |
+| Q7 | l'identifiant ne porte pas la date | Q7 | Q7 |
+
+J1 à J9 et K1 à K11 rejouées : toutes rouges. K7 et K9 rougissent désormais dès le cas 4, hors
+`cas()`, qui arrête la suite ; les cas 1 à 7 ôtés d'une copie, elles rougissent bien A7.
+
+### Vrai Chrome (copie du bac)
+
+| Id | Rougit |
+|---|---|
+| témoin | aucun (20 cas) |
+| Q1 ; Q2 ; Q2s | N11, N14 ; N15, N16 ; N16 |
+| Q3 ; Q3c | N10, N11, N13, N17 ; N17 |
+| M1 | N2 à N7, N11, N12, N15, N16, P5 |
+| M2, M3 ; M4 à M7 | N6 ; N1 à N7 ; N8 ; N8 ; N7 ; N1 à N7 et P5 |
+| J1, J2, J4, J8, J9 | N10, N11, N13 ; P5 ; N6 ; N3, N12 ; N5 |
+| K1, K5, K11 | N11 à N16 ; N13 ; N12 |
+

@@ -2038,7 +2038,13 @@ gratuits.
 > dans `formulaire/script.js`, seul fichier du produit modifié. Auditée non conforme et
 > revue « à corriger » le 23 décembre, puis reprise le même jour (contrat §7.5 : un bilan
 > que seul un geste peut sauver entre dans une liste « à transférer », montrée par la
-> barre) ; **à réauditer**. Mises en échec
+> barre). Réauditée non conforme le même jour (constats R1 à R8) et reprise (§7.5, Q1 à
+> Q6) : « C'est fait » demande confirmation, un refusé reste en file tant que son
+> inscription n'est pas écrite, la barre dit quand la saisie à l'écran est la seule
+> trace ; **à réauditer**.
+> **Avant tout retour à une version antérieure à la liste « à transférer » :** transférer
+> les bilans signalés, puis vider la liste ; l'ancienne page ne la montre pas (§11).
+> Mises en échec
 > `docs/audits/C6-T11-mises-en-echec.md`, preuve au pixel
 > `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
 >

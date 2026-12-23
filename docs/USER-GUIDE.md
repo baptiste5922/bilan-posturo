@@ -95,10 +95,10 @@ are in French):
 - **Red** — read the message, it says what to do:
   - "le PC l'a refusé" or "Le PC a refusé un bilan" (the PC rejected it): it is
     not on the PC and will not be sent on its own. Transfer the PDF kept on the
-    tablet by hand.
+    tablet by hand; if it is not there, redo the assessment.
   - "Il n'est pas sur le PC et ne partira pas tout seul" (not on the PC, will
     not be sent): do not close the page, check that the PDF opens on the tablet,
-    then transfer it by hand.
+    then transfer it by hand; if it is not there, redo the assessment.
   - "Il est gardé dans la tablette : fermez complètement le navigateur": the
     tablet can no longer read back its queued assessments. Close Chrome
     completely, then reopen the form.
@@ -116,12 +116,19 @@ assessment needs something. It names nobody.
   **Réessayer maintenant** forces an attempt straight away.
 - "… ne partira pas tout seul : transférez le PDF de la tablette à la main"
   (transfer by hand): you have to act. **Voir lesquels** ("show which") lists the
-  names (after a reload, only the date and time). Once the PDFs are copied to the
-  PC, tap **C'est fait** ("done"): only the assessments shown are removed.
-  Exporting the same patient again does not remove them.
+  names (after a reload, only the date and time); the list closes on its own after
+  30 seconds, without removing anything. Once the PDFs are copied to the PC, tap
+  **C'est fait** ("done") and confirm: only the assessments shown are removed.
+  Exporting the same patient again does not remove them. **If a PDF is not on the
+  tablet, redo the assessment.**
 - "… n'est enregistré nulle part" (saved nowhere): neither the PC nor the tablet
-  has the PDF. Tell support; if what you typed is still on screen, do not close
-  the page.
+  has the PDF. Tell support.
+- "Ne fermez pas cette page : la saisie y est encore" (do not close this page,
+  what you typed is still in it): what is on screen is the only reliable trace of
+  an assessment. Do not close or reload the page. "Nouveau bilan" (new
+  assessment) and "Restaurer" (restore) warn before erasing it.
+- To send support a screenshot, **capture the assessment banner, not the list**:
+  the list shows patient names.
 - "liste illisible" (unreadable list): close Chrome completely and reopen the
   form; if it comes back, tell support.
 

@@ -9,7 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
- *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11)
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -63,16 +63,51 @@ const MUTATIONS = {
           avant: "annoncer.tenu = tenu;",
           apres: "if (tenu) annoncer.attente = null;\n    annoncer.tenu = tenu;" },
     K7: { attendu: "A7", quoi: "un refusé bloqué est compté en attente",
-          avant: "return !refusConnus.has(e.id)\n            && !", apres: "return !" },
+          avant: "return !estRefusee(cleBilan(e.id, e.date))\n            && !", apres: "return !" },
     K8: { attendu: "N4", quoi: "une file illisible passe pour vide en fin de tournée",
           avant: "if (tournee.restants !== 0) return;", apres: "if (tournee.restants) return;" },
     K9: { attendu: "A7", quoi: "une entrée refusée et bloquée est renvoyée",
-          avant: "if (refusConnus.has(entree.id)) {", apres: "if (false) {" },
+          avant: "if (estRefusee(cle)) {", apres: "if (false) {" },
     K10: { attendu: "L2", quoi: "le nom est écrit dans le stockage",
-           avant: "{ id: id, date: deja", apres: "{ id: id, nom: nom, date: deja" },
+           avant: "{ id: cle, date: date", apres: "{ id: cle, nom: nom, date: date" },
     K11: { attendu: "A2a", quoi: "la liste d'un autre onglet est ignorée",
            avant: "window.addEventListener(\"storage\", function (evenement) {",
-           apres: "window.addEventListener(\"rien\", function (evenement) {" }
+           apres: "window.addEventListener(\"rien\", function (evenement) {" },
+    // Après le réaudit (§7.5) : au moins une par décision Q1 à Q6, Q7 pour l'identifiant.
+    Q1: { attendu: "Q1", quoi: "« C'est fait » acquitte sans demander",
+          avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
+    Q2: { attendu: "Q2a", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
+          avant: "inscrireATransferer(cle, entree.nom, copie, entree.date);",
+          apres: "inscrireATransferer(cle, entree.nom, copie, entree.date);\n"
+               + "            await retirerDeLaFile(entree.id);" },
+    Q2s: { attendu: "Q2b", quoi: "le refusé quitte la file sans inscription écrite",
+           avant: "if (!listeNonEcrite) await retirerDeLaFile(entree.id);",
+           apres: "await retirerDeLaFile(entree.id);" },
+    Q2r: { attendu: "Q0, Q2c", quoi: "une inscription n'est pas reconnue après rechargement",
+           avant: "return refusConnus.has(cle) || estInscrit(cle);",
+           apres: "return refusConnus.has(cle);" },
+    Q2d: { attendu: "T2", quoi: "le dépôt direct retire un refusé aussitôt",
+           avant: "if (gardeEnFile && depot.ok) await",
+           apres: "if (gardeEnFile && (depot.ok || depot.definitif)) await" },
+    Q3: { attendu: "Q3a", quoi: "la barre tait que la saisie est la seule trace",
+          avant: "if (saisieSeule) phrases.push(", apres: "if (false) phrases.push(" },
+    Q3c: { attendu: "Q3b, Q3c", quoi: "les confirmations n'avertissent plus",
+           avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " },
+    Q3e: { attendu: "Q3a", quoi: "E7 n'est pas couvert",
+           avant: "|| (!!copie && (sort.etat === \"en-file\"",
+           apres: "|| ((sort.etat === \"en-file\"" },
+    Q4: { attendu: "Q4a", quoi: "pas d'inscription avant la copie",
+          avant: "if (sort.etat === \"refuse\" || sort.etat === \"hors-file\") {",
+          apres: "if (false) {" },
+    Q4b: { attendu: "Q4b", quoi: "un refus pendant la copie la croit faite",
+           avant: "sansCopie.add(cle);", apres: "" },
+    Q5: { attendu: "Q5", quoi: "le PDF absent de la tablette n'est pas envisagé",
+          avant: "return n === 1 ? \" ; s'il", apres: "return \".\"; return n === 1 ? \" ; s'il" },
+    Q6: { attendu: "Q6", quoi: "la liste reste à l'écran",
+          avant: "boutonListe.textContent = \"C'est fait\";\n    masquerListeBientot();",
+          apres: "boutonListe.textContent = \"C'est fait\";" },
+    Q7: { attendu: "Q7", quoi: "l'identifiant ne porte pas la date",
+          avant: "+ \" \" + date;", apres: ";" }
 };
 
 /** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
@@ -1447,12 +1482,14 @@ async function casApresReaudit() {
             regler(tablette);
             const copie = retenue();
             const vraie = c.enregistrerSurTablette;
+            let commencee = false;
             c.enregistrerSurTablette = async (pdf, nom) => {
+                commencee = true;
                 await copie.promesse;
                 return vraie(pdf, nom);
             };
             const exporte = exporter(c, "Jour");
-            await jusqua(() => listeEcrite(stockage).length === 1);
+            await jusqua(() => commencee);
             assert.strictEqual(listeEcrite(stockage)[0].copie, false);
             assert.strictEqual(barre(c), NULLE_PART(1) + " " + SAISIE, "copie qui ne finit pas");
             copie.lacher();
@@ -1512,8 +1549,8 @@ async function casApresReaudit() {
                           || suite.startsWith(" ; s'il en manque un, refaites le bilan."), dit);
             }
         }
-        assert.strictEqual(aLaMain.filter((d) => /à transférer depuis la tablette/.test(d)
-            && d.endsWith(CONSIGNE_PLUSIEURS)).length, 1, "la liste le dit aussi");
+        const listes = dits.filter((d) => d && d.startsWith("Pas sur le PC, à transférer"));
+        assert.ok(listes.length === 1 && listes[0].endsWith(CONSIGNE_PLUSIEURS), String(listes));
     });
 
     await cas("Q6 la liste se masque au bout de 30 s sans rien acquitter", async () => {

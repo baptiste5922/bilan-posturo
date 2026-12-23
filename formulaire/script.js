@@ -427,11 +427,23 @@ async function exporterBilanPDF() {
         // une coupure entre la génération et le dépôt ne le perdrait pas. Un
         // seul Blob pour la file et un éventuel dépôt direct : mêmes octets.
         const blob = pdf.output("blob");
-        const idBilan = await mettreEnFile(blob, nomFichier);
+        const date = new Date().toISOString();
+        const idBilan = await mettreEnFile(blob, nomFichier, date);
+        const cle = cleBilan(idBilan, date);
+        // Sans copie tant qu'elle n'a pas réussi : un refus essuyé pendant
+        // qu'elle traîne, par une autre tournée, s'inscrit comme tel.
+        sansCopie.add(cle);
 
         // Le dépôt passe avant la copie locale pour que le déclenchement du
         // téléchargement ne perturbe pas la requête réseau.
         const sort = await remettreAuPC(idBilan, blob, nomFichier);
+
+        // Refusé, ou ni en file ni sur le PC : seul un geste le sauvera. Inscrit
+        // avant la copie, qui peut traîner ou ne jamais finir (§7.5, Q4).
+        if (sort.etat === "refuse" || sort.etat === "hors-file") {
+            saisieSeule = cle;
+            inscrireATransferer(cle, nomFichier, false, date);
+        }
 
         // La copie a son propre try : le bilan est déjà en file ou sur le PC, son
         // échec ne doit pas faire dire que rien n'a été enregistré.
@@ -442,13 +454,15 @@ async function exporterBilanPDF() {
             console.error("Copie sur la tablette impossible :", erreur);
         }
 
-        // Resté en file sans copie : si le PC le refuse plus tard, il ne faudra
-        // pas envoyer chercher son PDF sur la tablette.
-        if (!copie && idBilan !== null) sansCopie.add(idBilan);
-        // Refusé, ou ni en file ni sur le PC : seul un geste le sauvera.
-        if (sort.etat === "refuse" || sort.etat === "hors-file") {
-            inscrireATransferer(idBilan, nomFichier, !!copie);
-        }
+        if (copie) sansCopie.delete(cle);
+        if (estInscrit(cle)) inscrireATransferer(cle, nomFichier, !!copie, date);
+
+        // La saisie reste la seule version sûre tant que le PC n'a pas le bilan
+        // et que la file ne le garde pas avec sa copie (§7.5, Q3).
+        const sur = sort.etat === "depose"
+            || (!!copie && (sort.etat === "en-file" || sort.etat === "en-file-illisible"));
+        saisieSeule = sur ? null : cle;
+        majBarreAttente();
         annoncerExport(sort, copie, idBilan);
 
     } catch (erreur) {
@@ -534,8 +548,9 @@ async function remettreAuPC(id, blob, nomFichier) {
  */
 async function deposerDirectement(id, blob, nomFichier, gardeEnFile) {
     const depot = await deposerSurLePC(blob, nomFichier);
-    // L'entrée ne quitte la file que si le PC a tranché, dans un sens ou l'autre.
-    if (gardeEnFile && (depot.ok || depot.definitif)) await retirerDeLaFile(id);
+    // L'entrée ne quitte la file que déposée. Refusée, elle attend que son
+    // inscription soit écrite : une tournée la retirera (§7.5, Q2).
+    if (gardeEnFile && depot.ok) await retirerDeLaFile(id);
 
     if (depot.ok) return { etat: "depose", fichier: depot.fichier };
     if (depot.definitif) return { etat: "refuse", motif: depot.motif };
@@ -658,13 +673,13 @@ function transactionFile(mode, action) {
 
 /** Place le PDF dans la file. Retourne son identifiant, ou null si le
  *  navigateur refuse d'écrire (navigation privée, quota saturé). */
-async function mettreEnFile(blob, nomFichier) {
+async function mettreEnFile(blob, nomFichier, date) {
     try {
         return await transactionFile("readwrite", function (magasin) {
             return magasin.add({
                 nom: nomFichier,
                 blob: blob,
-                date: new Date().toISOString()
+                date: date || new Date().toISOString()
             });
         });
     } catch (erreur) {
@@ -707,6 +722,7 @@ function ecoulerFile() {
  */
 async function ecoulerVraiment() {
     const tentes = new Set();
+    const dejaRefusees = new Set();
     const resultats = {};
     let entrees = [];
     let illisible = false;
@@ -732,9 +748,12 @@ async function ecoulerVraiment() {
         const entree = entrees.find(function (e) { return !tentes.has(e.id); });
         if (!entree) break;
         tentes.add(entree.id);
-        // Déjà refusée, son retrait avait échoué : retirer, sans renvoyer ni redire.
-        if (refusConnus.has(entree.id)) {
-            await retirerDeLaFile(entree.id);
+        const cle = cleBilan(entree.id, entree.date);
+        // Déjà refusée, ici, ailleurs ou avant un rechargement : ni renvoyée ni
+        // redite. Elle ne quitte la file qu'une fois son inscription écrite (Q2).
+        if (estRefusee(cle)) {
+            dejaRefusees.add(entree.id);
+            if (!listeNonEcrite) await retirerDeLaFile(entree.id);
             continue;
         }
 
@@ -744,6 +763,7 @@ async function ecoulerVraiment() {
             await retirerDeLaFile(entree.id);
             envoyes += 1;
             dernier = depot.fichier;
+            if (saisieSeule === cle) saisieSeule = null;
             resultats[entree.id] = { etat: "depose", fichier: depot.fichier };
             continue;
         }
@@ -753,10 +773,9 @@ async function ecoulerVraiment() {
             // Le serveur a examiné ce fichier et le refuse : le renvoyer
             // indéfiniment ne ferait qu'encombrer la file.
             console.error("Dépôt refusé définitivement :", entree.nom, depot.motif);
-            const copie = !sansCopie.has(entree.id);
-            refusConnus.add(entree.id);
-            inscrireATransferer(entree.id, entree.nom, copie, entree.date);
-            await retirerDeLaFile(entree.id);
+            const copie = !sansCopie.has(cle);
+            refusConnus.add(cle);
+            inscrireATransferer(cle, entree.nom, copie, entree.date);
             nouveaux.push({ nom: entree.nom, motif: depot.motif, copie: copie });
             resultats[entree.id] = { etat: "refuse", nom: entree.nom, motif: depot.motif };
             continue;
@@ -766,9 +785,11 @@ async function ecoulerVraiment() {
         cause = depot.cause;
     }
 
-    // En attente : ni déposé ni refusé, même si le retrait a échoué.
+    // Une refusée d'avant, restée en file, n'est plus attendue par personne.
+    entrees = entrees.filter(function (e) { return !dejaRefusees.has(e.id); });
+    // En attente : ni déposé ni refusé, même si le retrait n'a pas eu lieu.
     const attendent = entrees.filter(function (e) {
-        return !refusConnus.has(e.id)
+        return !estRefusee(cleBilan(e.id, e.date))
             && !(resultats[e.id] && resultats[e.id].etat === "depose");
     }).map(function (e) { return e.id; });
     restantsEnFile = illisible ? null : attendent.length;
@@ -802,12 +823,18 @@ async function serveurRepond() {
     }
 }
 
+/** Le PDF peut manquer sur la tablette : ce qu'il reste alors à faire (§7.5, Q5). */
+function auPire(n) {
+    return n === 1 ? " ; s'il n'y est pas, refaites le bilan."
+                   : " ; s'il en manque un, refaites le bilan.";
+}
+
 function phraseATransferer(n) {
-    return n === 1
+    return (n === 1
         ? "1 bilan n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de "
-          + "la tablette à la main."
+          + "la tablette à la main"
         : n + " bilans ne sont pas sur le PC et ne partiront pas tout seuls : transférez les "
-          + "PDF de la tablette à la main.";
+          + "PDF de la tablette à la main") + auPire(n);
 }
 
 function phraseNullePart(n) {
@@ -837,6 +864,7 @@ function majBarreAttente() {
     if (copies < aTransferer.length) {
         phrases.push(phraseNullePart(aTransferer.length - copies));
     }
+    if (saisieSeule) phrases.push("Ne fermez pas cette page : la saisie y est encore.");
     texte.textContent = phrases.join(" ");
     barre.hidden = !phrases.length;
 
@@ -857,11 +885,30 @@ const CLE_A_TRANSFERER = "bilan-posturo-a-transferer";
 let restantsEnFile = 0;               // null : file illisible
 let aTransferer = [];                 // [{ id, date, copie }]
 let listeNonEcrite = false;           // stockage refusé : la mémoire fait foi
-const nomsConnus = new Map();         // id -> nom, pour cette page seulement
-const refusConnus = new Set();        // entrées de la file que le PC a refusées
-const sansCopie = new Set();          // entrées de la file sans PDF sur la tablette
+const nomsConnus = new Map();         // clé -> nom, pour cette page seulement
+const refusConnus = new Set();        // clés des bilans que le PC a refusés
+const sansCopie = new Set();          // clés des bilans sans PDF sur la tablette
+let saisieSeule = null;               // clé du bilan que seul l'écran garde sûrement
 let montres = null;                   // ce que « C'est fait » retirera
+let minuterieListe = null;
 let boutonListe = null;
+
+/**
+ * Ce qui désigne un bilan : le numéro de son entrée ET sa date, car une base
+ * recréée redonne les mêmes numéros. Sans entrée (`idFile` nul), un tirage.
+ */
+function cleBilan(idFile, date) {
+    return (idFile === null ? "x" + Math.random() : "f" + idFile) + " " + date;
+}
+
+function estInscrit(cle) {
+    return aTransferer.some(function (e) { return e.id === cle; });
+}
+
+/** Refusé : par cette page, ou inscrit dans la liste par un autre ou avant elle. */
+function estRefusee(cle) {
+    return refusConnus.has(cle) || estInscrit(cle);
+}
 
 /** La liste telle qu'un autre onglet, ou la page d'avant, l'a laissée. */
 function relireListe() {
@@ -888,17 +935,16 @@ function ecrireListe(liste) {
     majBarreAttente();
 }
 
-/** Inscrit un bilan, ou corrige son inscription. `idFile` : son entrée, ou null. */
-function inscrireATransferer(idFile, nom, copie, date) {
-    const id = idFile === null ? "x" + Date.now() + Math.random() : "f" + idFile;
-    nomsConnus.set(id, nom);
+/** Inscrit un bilan, ou corrige son inscription. */
+function inscrireATransferer(cle, nom, copie, date) {
+    nomsConnus.set(cle, nom);
     relireListe();
-    const deja = aTransferer.find(function (e) { return e.id === id; });
-    ecrireListe(aTransferer.filter(function (e) { return e !== deja; }).concat(
-        { id: id, date: deja ? deja.date : date || new Date().toISOString(), copie: copie }));
+    ecrireListe(aTransferer.filter(function (e) { return e.id !== cle; }).concat(
+        { id: cle, date: date, copie: copie }));
 }
 
 function refermerListe() {
+    clearTimeout(minuterieListe);
     montres = null;
     if (boutonListe) boutonListe.textContent = "Voir lesquels";
 }
@@ -908,6 +954,18 @@ function voirOuAcquitter() {
     relireListe();
     if (montres) {
         const vus = montres;
+        const nullePart = aTransferer.some(function (e) {
+            return vus.includes(e.id) && !e.copie;
+        });
+        // Un double toucher tombe ici : rien ne s'acquitte sans un oui (§7.5, Q1).
+        if (!confirm("Avez-vous transféré ces bilans sur le PC à la main ? Ils ne seront "
+                + "plus signalés."
+                + (nullePart ? " Attention : un bilan n'est enregistré nulle part." : ""))) {
+            masquerListeBientot();
+            return;
+        }
+        relireListe();          // un autre onglet a pu écrire pendant la question
+        saisieSeule = null;
         ecrireListe(aTransferer.filter(function (e) { return !vus.includes(e.id); }));
         document.getElementById("zone-messages").hidden = true;
         refermerListe();
@@ -921,13 +979,38 @@ function voirOuAcquitter() {
     };
     const phrase = function (copie, debut) {
         const lesquels = aTransferer.filter(function (e) { return !!e.copie === copie; });
-        return lesquels.length ? debut + lesquels.map(designer).join(", ") + "." : "";
+        if (!lesquels.length) return "";
+        return debut + lesquels.map(designer).join(", ")
+            + (copie ? auPire(lesquels.length) : ".");
     };
     annoncer([phrase(true, "Pas sur le PC, à transférer depuis la tablette : "),
               phrase(false, "Ni sur le PC, ni sur la tablette : ")]
         .filter(Boolean).join(" "), "erreur", true);
     montres = aTransferer.map(function (e) { return e.id; });
     boutonListe.textContent = "C'est fait";
+    masquerListeBientot();
+}
+
+/** La liste nomme des patients : elle quitte l'écran sans rien acquitter (§7.5, Q6). */
+function masquerListeBientot() {
+    clearTimeout(minuterieListe);
+    minuterieListe = setTimeout(function () {
+        document.getElementById("zone-messages").hidden = true;
+        refermerListe();
+    }, 30000);
+}
+
+/* ------------------- La saisie que seul l'écran garde (§7.5, Q3) ------------ */
+
+/** À placer en tête d'une confirmation qui efface la saisie ; vide si rien ne presse. */
+function avertissementSaisie() {
+    return saisieSeule
+        ? "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. " : "";
+}
+
+function libererSaisie() {
+    saisieSeule = null;
+    majBarreAttente();
 }
 
 /* ---------------- Ce que l'écran dit des bilans (contrat C6-T11) ----------- */
@@ -953,12 +1036,12 @@ function texteRefus(refus) {
     if (copies.length === 1) {
         phrases.push("Le PC a refusé un bilan : " + copies[0].nom + " (" + copies[0].motif
             + "). Il n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de "
-            + "la tablette à la main.");
+            + "la tablette à la main" + auPire(1));
     } else if (copies.length) {
         phrases.push("Le PC a refusé " + copies.length + " bilans : "
             + copies.map(function (r) { return r.nom; }).join(", ")
             + ". Ils ne sont pas sur le PC et ne partiront pas tout seuls : transférez les "
-            + "PDF de la tablette à la main.");
+            + "PDF de la tablette à la main" + auPire(copies.length));
     }
     if (copies.length < refus.length) {
         phrases.push(phraseNullePart(refus.length - copies.length));
@@ -1019,11 +1102,11 @@ function annoncerExport(sort, copie, id) {
     } else if (sort.etat === "refuse") {
         texte = surTablette + ", mais le PC l'a refusé (" + sort.motif + "). Il n'est pas "
             + "sur le PC et ne partira pas tout seul : transférez le PDF de la tablette à "
-            + "la main.";
+            + "la main" + auPire(1);
     } else {
         texte = surTablette + ". Il n'est pas sur le PC et ne partira pas tout seul : "
             + cause.phrase + ". Ne fermez pas cette page. Vérifiez que le PDF s'ouvre sur "
-            + "la tablette, puis transférez-le à la main.";
+            + "la tablette, puis transférez-le à la main" + auPire(1);
         tenu = true;
     }
 
@@ -2216,6 +2299,10 @@ function proposerBrouillon() {
         barre.hidden = false;
 
         document.getElementById("btn-restaurer").addEventListener("click", function () {
+            // Restaurer écrase la saisie, comme « Nouveau bilan » l'efface.
+            if (saisieSeule && !confirm(avertissementSaisie()
+                    + "Restaurer le bilan non terminé à sa place ?")) return;
+            libererSaisie();
             let appliques = 0;
             let interrompue = false;
             // Seconde barrière : relireBrouillon garantit la forme, mais une
@@ -2272,8 +2359,10 @@ function initSauvegarde() {
     const nouveau = document.getElementById("btn-nouveau");
     if (nouveau) {
         nouveau.addEventListener("click", function () {
-            if (confirm("Effacer le bilan en cours et repartir d'une fiche vierge ?")) {
+            if (confirm(avertissementSaisie()
+                    + "Effacer le bilan en cours et repartir d'une fiche vierge ?")) {
                 effacerBilan();
+                libererSaisie();
                 annoncer("Nouvelle fiche vierge.", "succes");
             }
         });

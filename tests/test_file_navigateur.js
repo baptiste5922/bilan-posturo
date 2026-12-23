@@ -18,7 +18,7 @@
  * désigne par BILAN_CHROME, sinon il est cherché à ses emplacements usuels.
  *
  *     node tests/test_file_navigateur.js
- *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11)
+ *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11,\n *                                                        Q1 Q2 Q2s Q3 Q3c)
  */
 
 const assert = require("assert");
@@ -102,7 +102,26 @@ const MUTATIONS = {
     K11: { attendu: "N12", quoi: "la liste d'un autre onglet est ignorée",
            fichier: "formulaire/script.js",
            avant: "window.addEventListener(\"storage\", function (evenement) {",
-           apres: "window.addEventListener(\"rien\", function (evenement) {" }
+           apres: "window.addEventListener(\"rien\", function (evenement) {" },
+    // Après le réaudit : ce que seul un vrai Chrome juge.
+    Q1: { attendu: "N11, N14", quoi: "« C'est fait » acquitte sans demander",
+          fichier: "formulaire/script.js",
+          avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
+    Q2: { attendu: "N15", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
+          fichier: "formulaire/script.js",
+          avant: "inscrireATransferer(cle, entree.nom, copie, entree.date);",
+          apres: "inscrireATransferer(cle, entree.nom, copie, entree.date);\n"
+               + "            await retirerDeLaFile(entree.id);" },
+    Q2s: { attendu: "N16", quoi: "le refusé quitte la file sans inscription écrite",
+           fichier: "formulaire/script.js",
+           avant: "if (!listeNonEcrite) await retirerDeLaFile(entree.id);",
+           apres: "await retirerDeLaFile(entree.id);" },
+    Q3: { attendu: "N11, N13, N17", quoi: "la barre tait que la saisie est la seule trace",
+          fichier: "formulaire/script.js",
+          avant: "if (saisieSeule) phrases.push(", apres: "if (false) phrases.push(" },
+    Q3c: { attendu: "N17", quoi: "les confirmations n'avertissent plus",
+           fichier: "formulaire/script.js",
+           avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " }
 };
 
 /** Remplace un motif présent exactement une fois : sinon la mutation ne dirait rien. */
@@ -969,7 +988,7 @@ async function n10(s) {
     const vu = await page.exporter("Essai-avorte");
     assert.strictEqual(vu.message, NULLE_PART_SUR_LE_PC);
     assert.strictEqual(vu.classe, "message erreur");
-    assert.strictEqual(vu.barre, A_TRANSFERER(1));
+    assert.strictEqual(vu.barre, A_TRANSFERER(1) + " " + SAISIE);
     assert.deepStrictEqual(await page.file(), []);
     await s.telecharge(tablette, nomBilan("Essai-avorte"));
     assert.strictEqual(await page.evaluer("mettreEnFile(new Blob(['%PDF']), 'x.pdf')"), null,
@@ -1361,6 +1380,12 @@ async function avecUnRefus(s) {
     return tablette;
 }
 
+/** Tournée après tournée : un appel pendant une tournée en cours n'en lance pas. */
+const vider = (page) => attendre("la file se vide", async () => {
+    await page.evaluer("ecoulerFile().then(() => true)");
+    return page.file();
+}, (f) => f.length === 0);
+
 const laListe = (page) => page.evaluer("localStorage.getItem('" + CLE_LISTE + "')");
 
 /** Q1 : « C'est fait » ne retire rien sans un oui. */
@@ -1393,8 +1418,7 @@ async function n15(s) {
     const reprise = await s.ouvrir({ reprendre: tablette });
     await reprise.page.charger(s.base);
     await barreDe(reprise.page, A_TRANSFERER(1));
-    await reprise.page.evaluer("ecoulerFile()");
-    await attendre("la file se vide", () => reprise.page.file(), (f) => f.length === 0);
+    await vider(reprise.page);
     assert.strictEqual((await reprise.page.etat()).barre, A_TRANSFERER(1));
     assert.strictEqual(JSON.parse(await laListe(reprise.page)).length, 1);
 }
@@ -1427,8 +1451,7 @@ async function n16(s) {
     await page.evaluer("localStorage.clear()");
     await page.recharger();
     await barreDe(page, A_TRANSFERER(1));
-    await page.evaluer("ecoulerFile().then(() => true)");
-    await attendre("la file se vide", () => page.file(), (f) => f.length === 0);
+    await vider(page);
     assert.strictEqual(JSON.parse(await laListe(page)).length, 1);
 }
 

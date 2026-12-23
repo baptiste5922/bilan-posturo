@@ -96,10 +96,10 @@ Un bandeau de couleur dit ensuite où est le bilan :
 - **Rouge** — lire le message, il dit quoi faire :
   - « le PC l'a refusé » ou « Le PC a refusé un bilan » : ce bilan n'est pas sur
     le PC et ne partira pas tout seul. Transférer à la main le PDF gardé sur la
-    tablette.
+    tablette ; s'il n'y est pas, refaire le bilan.
   - « Il n'est pas sur le PC et ne partira pas tout seul » : ne pas fermer la
     page, vérifier que le PDF s'ouvre sur la tablette, puis le transférer à la
-    main.
+    main ; s'il n'y est pas, refaire le bilan.
   - « Il est gardé dans la tablette : fermez complètement le navigateur » : la
     tablette n'arrive plus à relire ses bilans en attente. Fermer Chrome
     entièrement, puis rouvrir le formulaire.
@@ -116,11 +116,18 @@ demande quelque chose. Il ne nomme personne.
   **Réessayer maintenant** force une tentative sans attendre.
 - « … ne partira pas tout seul : transférez le PDF de la tablette à la main » :
   un geste est nécessaire. **Voir lesquels** affiche les noms (après un
-  rechargement, seulement la date et l'heure). Une fois les PDF copiés sur le PC,
-  toucher **C'est fait** : seuls les bilans affichés sont retirés. Exporter de
-  nouveau le même patient ne les retire pas.
+  rechargement, seulement la date et l'heure) ; la liste se referme seule au bout
+  de 30 secondes, sans rien retirer. Une fois les PDF copiés sur le PC, toucher
+  **C'est fait** et confirmer : seuls les bilans affichés sont retirés. Exporter
+  de nouveau le même patient ne les retire pas. **Si un PDF n'est pas sur la
+  tablette, refaire le bilan.**
 - « … n'est enregistré nulle part » : ni le PC ni la tablette n'ont le PDF.
-  Prévenir le support ; si la saisie est encore à l'écran, ne pas fermer la page.
+  Prévenir le support.
+- « Ne fermez pas cette page : la saisie y est encore » : ce qui est à l'écran
+  est la seule trace sûre d'un bilan. Ne pas fermer ni recharger la page.
+  « Nouveau bilan » et « Restaurer » préviennent avant d'effacer cette saisie.
+- Pour envoyer une capture d'écran au support, **capturer le bandeau des bilans,
+  pas la liste** : la liste porte des noms de patients.
 - « liste illisible » : fermer entièrement Chrome puis rouvrir le formulaire ;
   si cela revient, prévenir le support.
 
