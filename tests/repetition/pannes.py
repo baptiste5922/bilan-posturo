@@ -79,14 +79,14 @@ def sauvegarde_incomplete(seance):
     e, _, _, d = seance.jouer("5.3 (incomplète)", a, seance.bloc("5.3"))
     nombres = re.findall(r"^(\d+)\s*$", e, re.M)
     R.juger("panne", "sauvegarde à laquelle manque un bilan : le §5.3 la montre", "deux nombres différents",
-            nombres, len(nombres) == 2 and nombres[0] != nombres[1], d)
+            nombres, len(nombres) == 3 and nombres[0] != nombres[1], d)
     with open(victime, "wb") as f:
         f.write(contenu[:len(contenu) // 2])
     e, _, _, d = seance.jouer("5.3 (tronquée)", a, seance.bloc("5.3"))
     nombres = re.findall(r"^(\d+)\s*$", e, re.M)
-    vu = len(nombres) == 2 and nombres[0] == nombres[1] and "SideIndicator" not in e
-    R.juger("panne", "sauvegarde au bilan tronqué : le §5.3 la montre", "un écart",
-            "rien (comptes égaux, cinq fichiers seuls comparés)" if vu else "un écart", not vu, d)
+    montre = len(nombres) == 3 and nombres[2] == "1"
+    R.juger("panne", "sauvegarde au bilan tronqué : le §5.3 la montre", "un fichier différent",
+            nombres, montre, d)
     with open(victime, "wb") as f:
         f.write(contenu)
 
@@ -205,7 +205,8 @@ def scenario_variante_b(blocs, paquets):
     e, _, _, d = seance.jouer("5.3", c, seance.bloc("5.3"))
     nombres = re.findall(r"^(\d+)\s*$", e, re.M)
     R.juger("5.3", "comptes et empreintes", "égaux, muet", nombres,
-            len(nombres) == 2 and nombres[0] == nombres[1] and "SideIndicator" not in e, d)
+            len(nombres) == 3 and nombres[0] == nombres[1] and nombres[2] == "0"
+            and "SideIndicator" not in e, d)
     seance.racine_du_bloc = None
     c.fermer()
     c = seance.console(False)

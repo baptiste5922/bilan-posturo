@@ -597,9 +597,11 @@ PC**. On ne l'ouvre pas.
 (Get-ChildItem $racine -Recurse -File -Force).Count
 (Get-ChildItem $sauvegarde -Recurse -File -Force).Count
 Compare-Object (Get-FileHash $copies).Hash (Get-FileHash $donnees).Hash
+@(Get-ChildItem $racine -Recurse -File -Force | Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath ($sauvegarde + $_.FullName.Substring($racine.Length)) -ErrorAction SilentlyContinue).Hash }).Count
 ```
 
-Attendu : deux nombres égaux, `Compare-Object` **muet**. La copie vérifiée devient la
+Attendu : deux nombres égaux, `Compare-Object` **muet**, puis **0** : chaque fichier, bilans
+compris, a son jumeau à l'octet dans la copie. La copie vérifiée devient la
 référence des données : le §6 compare à elle, dans n'importe quelle console.
 
 ---

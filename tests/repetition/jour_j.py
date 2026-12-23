@@ -640,9 +640,9 @@ class Seance(object):
         console = self.ordinaire
         e, _, _, d = self.jouer("5.3", console, self.bloc("5.3"))
         nombres = re.findall(r"^(\d+)\s*$", e, re.M)
-        ok = len(nombres) == 2 and nombres[0] == nombres[1] and "SideIndicator" not in e \
-            and "CategoryInfo" not in e
-        R.juger("5.3", "comptes et empreintes de la sauvegarde", "deux nombres égaux, Compare muet",
+        ok = len(nombres) == 3 and nombres[0] == nombres[1] and nombres[2] == "0" \
+            and "SideIndicator" not in e and "CategoryInfo" not in e
+        R.juger("5.3", "comptes et empreintes de la sauvegarde", "deux nombres égaux, Compare muet, 0",
                 "{} ; {}".format(nombres, "muet" if "SideIndicator" not in e else "écarts"), ok, d)
 
     def pose(self):
@@ -1004,7 +1004,7 @@ def seconde_mise_a_niveau(seance, serveur):
     seance.copie("5.2", seance.bloc("5.2"), "sauvegarde, seconde tentative")
     e, _, _, d = seance.jouer("5.3", c, seance.bloc("5.3"))
     nombres = re.findall(r"^(\d+)\s*$", e, re.M)
-    ok = len(nombres) == 2 and nombres[0] == nombres[1] and "SideIndicator" not in e
+    ok = len(nombres) == 3 and nombres[0] == nombres[1] and nombres[2] == "0" and "SideIndicator" not in e
     R.juger("12.6", "§5.3, seconde tentative", "comptes égaux, Compare muet", nombres, ok, d)
     seance.pose()
     seance.configuration()
