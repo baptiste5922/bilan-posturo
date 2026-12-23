@@ -19,7 +19,7 @@
  *
  *     node tests/test_file_navigateur.js
  *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11,
- *                                                        Q1 Q2 Q2s Q3 Q3c, S1)
+ *                                                        Q1 Q2 Q2s Q3 Q3c, S1, H1)
  */
 
 const assert = require("assert");
@@ -110,19 +110,21 @@ const MUTATIONS = {
           avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
     Q2: { attendu: "N15", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
           fichier: "formulaire/script.js",
-          avant: "inscrireATransferer(cle, entree.nom, copie, entree.date);",
-          apres: "inscrireATransferer(cle, entree.nom, copie, entree.date);\n"
+          avant: "inscrireATransferer(cle, nom, copie, entree.date);",
+          apres: "inscrireATransferer(cle, nom, copie, entree.date);\n"
                + "            await retirerDeLaFile(entree.id);" },
     Q2s: { attendu: "N16", quoi: "le refusé quitte la file sans inscription écrite",
            fichier: "formulaire/script.js",
-           avant: "if (!listeNonEcrite) await retirerDeLaFile(entree.id);",
-           apres: "await retirerDeLaFile(entree.id);" },
+           avant: "!listeNonEcrite && Date.now()", apres: "Date.now()" },
     Q3: { attendu: "N11, N13, N17", quoi: "la barre tait que la saisie est la seule trace",
           fichier: "formulaire/script.js",
-          avant: "if (saisieSeule) phrases.push(", apres: "if (false) phrases.push(" },
+          avant: "if (saisieSeule || saisieDeCote) phrases.push(", apres: "if (false) phrases.push(" },
     Q3c: { attendu: "N17", quoi: "les confirmations n'avertissent plus",
            fichier: "formulaire/script.js",
            avant: "return saisieSeule\n        ? ", apres: "return false\n        ? " },
+    H1: { attendu: "N19", quoi: "le refusé quitte la file sans délai",
+          fichier: "formulaire/script.js",
+          avant: "Date.now() - refusConnus.get(cle) >= DELAI_RETRAIT_REFUS", apres: "true" },
     // Le serveur (C6-T11 e2). La perte du refus n'est à coup sûr que sous Windows.
     S1: { attendu: "P10 (sous Windows)", quoi: "le corps d'un refus n'est plus lu",
           fichier: "serveur/serveur.py",
@@ -415,8 +417,8 @@ class Page {
         assert.strictEqual(etat.largeur, LARGEUR, "largeur relue dans la page");
     }
 
-    async charger(base) {
-        assert.strictEqual(await this.aller(base + "/index.html"), null);
+    async charger(base, fichier = "index.html") {
+        assert.strictEqual(await this.aller(base + "/" + fichier), null);
         await this.pret();
     }
 
@@ -1190,52 +1192,104 @@ async function n8(s) {
     assert.deepStrictEqual(lu.dessins, reference.dessins);
 }
 
-// CONSTAT C6-T10, à inverser quand il sera corrigé : ce qui efface ou écrase
-// encore un brouillon. `sauvegarder()` est appelée au lieu d'attendre les 15 s
-// du filet.
+const CLE_DE_COTE = "bilan-posturo-brouillons-de-cote";
+const SANS_CORRESPONDANCE = "Ce brouillon ne correspond pas à ce formulaire : rien n'a été restauré.";
+const NOM_STOCKE = "(JSON.parse(" + LIRE_BROUILLON + " || '{\"valeurs\":{}}').valeurs.nom || null)";
+
+const deCote = (page) => page.evaluer("JSON.parse(localStorage.getItem('" + CLE_DE_COTE
+    + "') || '{\"bilans\":[]}').bilans.map((e) => e.brut)");
+
+/** Un bouton de la barre du brouillon, inactif une seconde quand le bilan montré change. */
+async function cliquerActif(page, selecteur) {
+    await attendre(selecteur + " est actif", () => page.evaluer(
+        "!document.querySelector('" + selecteur + "').disabled"));
+    await page.cliquer(selecteur);
+}
+
+/** Les quatre pertes de C6-T10, sur la page et sur la fiche de secours. */
 async function n9(s) {
     const reference = fs.readFileSync(REFERENCE, "utf8");
-    const nomStocke = "(JSON.parse(" + LIRE_BROUILLON + " || '{\"valeurs\":{}}').valeurs.nom || null)";
+    for (const fichier of ["index.html", "index-v1.html"]) {
+        // Une saisie met le proposé de côté ; « Ignorer » ne touche pas à la saisie.
+        let page = (await s.ouvrir()).page;
+        await page.charger(s.base, fichier);
+        await page.recharger(POSER_BROUILLON(reference));
+        assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
+        await page.saisir("nom", "Essai-saisie");
+        await attendre("la saisie est écrite",
+                       () => page.evaluer(NOM_STOCKE), (n) => n === "Essai-saisie");
+        assert.deepStrictEqual(await deCote(page), [reference], fichier);
+        await cliquerActif(page, "#btn-abandonner");
+        assert.deepStrictEqual(await deCote(page), []);
+        assert.strictEqual(await page.evaluer(NOM_STOCKE), "Essai-saisie");
+        assert.strictEqual((await formulaire(page)).nom, "Essai-saisie");
+        assert.strictEqual((await formulaire(page)).reprise, null);
 
-    // Une saisie écrase le brouillon proposé ; « Ignorer » efface alors la saisie.
-    let page = (await s.ouvrir()).page;
+        // « Restaurer » sur une clé connue mais vide : rien ne bouge.
+        page = (await s.ouvrir()).page;
+        await page.charger(s.base, fichier);
+        const vide = JSON.stringify({ version: 1, date: new Date().toISOString(),
+            valeurs: { nom: "", "cle-disparue": "contenu" }, coches: {}, dessins: [] });
+        await page.recharger(POSER_BROUILLON(vide));
+        await page.cliquer("#btn-restaurer");
+        await page.attendreMessage(SANS_CORRESPONDANCE);
+        assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), vide, fichier);
+        assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
+
+        // Un onglet vide, ouvert avant, ne touche pas au brouillon écrit dans un autre.
+        const tablette = await s.ouvrir();
+        page = tablette.page;
+        await page.charger(s.base, fichier);
+        const autre = await s.onglet(tablette);
+        await autre.charger(s.base, fichier);
+        await autre.saisir("nom", "Essai-autre-onglet");
+        await attendre("le brouillon de l'autre onglet est écrit",
+                       () => page.evaluer(NOM_STOCKE), (n) => n === "Essai-autre-onglet");
+        assert.strictEqual((await formulaire(page)).nom, "");
+        assert.strictEqual(await page.evaluer("sauvegarder(); " + NOM_STOCKE),
+                           "Essai-autre-onglet", fichier);
+    }
+}
+
+/** Ce que Chrome a écrit du localStorage sur le disque, tel quel. */
+function disque(profil) {
+    const dossier = path.join(profil, "Default", "Local Storage", "leveldb");
+    return fs.readdirSync(dossier).filter((f) => f.endsWith(".log"))
+        .map((f) => fs.readFileSync(path.join(dossier, f), "latin1")).join("");
+}
+
+/** Proposé, saisie avec un trait, Chrome tué : les deux reviennent. */
+async function n18(s) {
+    const reference = fs.readFileSync(REFERENCE, "utf8");
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
     await page.charger(s.base);
     await page.recharger(POSER_BROUILLON(reference));
-    assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
-    assert.strictEqual(await page.evaluer(nomStocke), JSON.parse(reference).valeurs.nom);
     await page.saisir("nom", "Essai-saisie");
-    await attendre("la saisie a écrasé le brouillon proposé",
-                   () => page.evaluer(nomStocke), (n) => n === "Essai-saisie");
-    await page.cliquer("#btn-abandonner");
-    assert.strictEqual(await page.evaluer(LIRE_BROUILLON), null);
-    assert.strictEqual((await formulaire(page)).nom, "Essai-saisie");
-    // Jusqu'à la sauvegarde suivante, qui réécrit la saisie à l'écran.
-    assert.strictEqual(await page.evaluer("sauvegarder(); " + nomStocke), "Essai-saisie");
+    await tracer(page);
+    await attendre("la saisie et son trait sont écrits",
+        () => page.evaluer("JSON.parse(" + LIRE_BROUILLON + " || 'null')"),
+        (b) => !!b && b.valeurs.nom === "Essai-saisie" && b.dessins[0].length === 1);
+    const saisie = await page.evaluer(LIRE_BROUILLON);
+    // Chrome écrit sur le disque avec retard : on l'y attend avant de le tuer.
+    await attendre("les deux écritures sont sur le disque", () => disque(tablette.profil),
+        (d) => /"nom":"Essai-saisie"(?:(?!"dessins")[^])*"dessins":\[\[\{"points"/.test(d)
+               && d.includes(CLE_DE_COTE), 90000);
+    tablette.processus.kill("SIGKILL");
+    await attendreSortie(tablette.processus, 10000);
 
-    // « Restaurer » sur une clé connue mais vide lève la protection.
-    page = (await s.ouvrir()).page;
-    await page.charger(s.base);
-    await page.recharger(POSER_BROUILLON(JSON.stringify({
-        version: 1, date: new Date().toISOString(),
-        valeurs: { nom: "", "cle-disparue": "contenu" }, coches: {}, dessins: [] })));
-    assert.match((await formulaire(page)).reprise, TEXTE_REPRISE);
-    assert.notStrictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null,
-                          "témoin : proposé, le brouillon est protégé");
-    await page.cliquer("#btn-restaurer");
-    await page.attendreMessage("Bilan restauré.");
-    assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null);
-
-    // Un onglet vide, ouvert avant, efface le brouillon écrit dans un autre.
-    const tablette = await s.ouvrir();
-    page = tablette.page;
-    await page.charger(s.base);
-    const autre = await s.onglet(tablette);
-    await autre.charger(s.base);
-    await autre.saisir("nom", "Essai-autre-onglet");
-    await attendre("le brouillon de l'autre onglet est écrit",
-                   () => page.evaluer(nomStocke), (n) => n === "Essai-autre-onglet");
-    assert.strictEqual((await formulaire(page)).nom, "");
-    assert.strictEqual(await page.evaluer("sauvegarder(); " + LIRE_BROUILLON), null);
+    const reprise = (await s.ouvrir({ reprendre: tablette })).page;
+    await reprise.charger(s.base);
+    assert.ok((await formulaire(reprise)).reprise.endsWith(" Un autre attend ensuite."));
+    assert.strictEqual(await reprise.evaluer(LIRE_BROUILLON), saisie);
+    assert.deepStrictEqual(await deCote(reprise), [reference]);
+    await reprise.cliquer("#btn-restaurer");
+    await reprise.attendreMessage("Bilan restauré.");
+    assert.strictEqual((await formulaire(reprise)).nom, "Essai-saisie");
+    assert.strictEqual((await formulaire(reprise)).traits[0].length, 1);
+    await cliquerActif(reprise, "#btn-restaurer");
+    await attendre("le proposé d'avant revient", () => formulaire(reprise),
+                   (f) => f.nom === JSON.parse(reference).valeurs.nom);
 }
 
 /* ------------------------------------------- la liste « à transférer » (§7.5) */
@@ -1459,6 +1513,8 @@ async function n16(s) {
     await mettre(page, JSON.stringify(NON_PDF), "Essai-refuse");
     await page.retrouverLeReseau();
     await page.attendreMessage(R3_UN(nomBilan("Essai-refuse")));
+    // Le délai d'un refusé passé, seule l'écriture manquante le retient.
+    await page.evaluer("Date.now = ((avant) => () => avant() + 11000)(Date.now), true");
     for (let i = 0; i < 3; i += 1) await page.evaluer("ecoulerFile().then(() => true)");
     assert.strictEqual(await laListe(page), null, "le stockage n'était pas plein");
     assert.strictEqual(page.depots, 1, "le refusé a été renvoyé");
@@ -1493,23 +1549,74 @@ async function n17(s) {
         + SAISIE;
     assert.strictEqual(vu.barre, attendue);
 
+    const nom = () => page.evaluer("document.getElementById('nom').value");
+    const question = (n) => attendre("la question " + n, () => page.questions.length,
+                                     (q) => q === n);
     page.confirmer = false;
-    await page.cliquer("#btn-restaurer");
-    await attendre("la question", () => page.questions.length, (n) => n === 1);
     await page.cliquer("#btn-nouveau");
-    await attendre("la question", () => page.questions.length, (n) => n === 2);
-    assert.deepStrictEqual(page.questions, [
-        SAISIE_PERDUE + "Restaurer le bilan non terminé à sa place ?",
-        SAISIE_PERDUE + "Effacer le bilan en cours et repartir d'une fiche vierge ?"]);
-    assert.strictEqual(await page.evaluer("document.getElementById('nom').value"), "Essai-ecran");
+    await question(1);
+    // « Restaurer » ne demande rien : la saisie passe de côté.
+    await cliquerActif(page, "#btn-restaurer");
+    await attendre("le proposé est à l'écran", nom,
+                   (v) => v === JSON.parse(fs.readFileSync(REFERENCE, "utf8")).valeurs.nom);
     assert.strictEqual((await page.etat()).barre, attendue);
-
-    page.confirmer = true;
+    await cliquerActif(page, "#btn-abandonner");
+    await question(2);
     await page.cliquer("#btn-nouveau");
-    await attendre("la fiche est vierge", () => page.evaluer(
-        "document.getElementById('nom').value"), (v) => v === "");
+    await question(3);
+    assert.strictEqual((await page.etat()).barre, attendue);
+    // Elle revient à l'écran : « Nouveau bilan » prévient de nouveau.
+    page.confirmer = true;
+    await cliquerActif(page, "#btn-restaurer");
+    await attendre("la saisie est revenue", nom, (v) => v === "Essai-ecran");
+    assert.strictEqual(page.questions.length, 3);
+    await page.cliquer("#btn-nouveau");
+    await attendre("la fiche est vierge", nom, (v) => v === "");
+    const effacer = "Effacer le bilan en cours et repartir d'une fiche vierge ?";
+    assert.deepStrictEqual(page.questions, [SAISIE_PERDUE + effacer,
+        SAISIE_PERDUE + "Ignorer ce bilan ?", effacer, SAISIE_PERDUE + effacer]);
     assert.strictEqual((await page.etat()).barre,
         "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette.");
+}
+
+// Ce que Chrome rend d'un nom pris, par un fichier ou par un dossier.
+const DOSSIER_OPFS = "(await navigator.storage.getDirectory())"
+    + ".getDirectoryHandle('Bilans', { create: true })";
+
+/** Un nom libre dans un vrai dossier de Chrome ; puis un refus, et l'arrêt. */
+async function n19(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    const nom = nomBilan("Essai-dossier");
+    const suivi = (rang) => nom.replace(".pdf", "-" + rang + ".pdf");
+    // Le dossier privé du navigateur tient lieu de celui que la personne choisit.
+    await page.evaluer("(async () => { const d = await " + DOSSIER_OPFS + ";"
+        + " const f = await (await d.getFileHandle(" + JSON.stringify(nom)
+        + ", { create: true })).createWritable();"
+        + " await f.write('ancien'); await f.close();"
+        + " await d.getDirectoryHandle(" + JSON.stringify(suivi(2)) + ", { create: true });"
+        + " await ecrireReglage('dossier-bilans', d); return true; })()");
+    assert.strictEqual((await page.exporter("Essai-dossier")).message,
+        "Bilan enregistré dans le dossier « Bilans » sous le nom « " + suivi(3)
+        + " » et déposé sur le PC : " + nom);
+    const [ancien, nouveau] = await page.evaluer("(async () => { const d = await "
+        + DOSSIER_OPFS + "; const lire = async (n) =>"
+        + " (await (await d.getFileHandle(n)).getFile()).text(); return [await lire("
+        + JSON.stringify(nom) + "), (await lire(" + JSON.stringify(suivi(3))
+        + ")).slice(0, 5)]; })()");
+    assert.deepStrictEqual([ancien, nouveau], ["ancien", "%PDF-"]);
+
+    // Refus, tournée, Chrome tué avant que la liste soit sur le disque.
+    await mettre(page, JSON.stringify(NON_PDF), "Essai-perdu");
+    await page.retrouverLeReseau();
+    await page.attendreMessage(R3_UN(nomBilan("Essai-perdu")));
+    await page.evaluer("ecoulerFile().then(() => true)");
+    tablette.processus.kill("SIGKILL");
+    await attendreSortie(tablette.processus, 10000);
+    const reprise = (await s.ouvrir({ reprendre: tablette })).page;
+    await reprise.charger(s.base);
+    await barreDe(reprise, A_TRANSFERER(1));
 }
 
 const CAS = [
@@ -1522,7 +1629,7 @@ const CAS = [
     ["N6 concurrence", n6],
     ["N7 authentification", n7],
     ["N8 brouillon", n8],
-    ["N9 CONSTAT C6-T10", n9],
+    ["N9 brouillon protégé", n9],
     ["N10 transaction abandonnée", n10],
     ["N11 liste à transférer et rechargement", n11],
     ["N12 liste à transférer et deux onglets", n12],
@@ -1531,6 +1638,8 @@ const CAS = [
     ["N15 Chrome tué juste après le refus", n15],
     ["N16 stockage plein puis rechargement", n16],
     ["N17 la saisie qui n'existe qu'à l'écran", n17],
+    ["N18 Chrome tué devant un proposé", n18],
+    ["N19 nom libre dans le dossier, refus gardé", n19],
     ["P5 file illisible", p5],
     ["P10 refus reçu", p10]
 ];

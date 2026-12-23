@@ -25,6 +25,7 @@
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { faireIndexedDB } = require("./outils/faux_indexeddb.js");
 
 const RACINE = path.join(__dirname, "..");
 const SCRIPT = path.join(RACINE, "formulaire", "script.js");
@@ -35,6 +36,8 @@ const REFERENCE_JSON = path.join(RACINE, "docs", "references-visuelles", "bilan-
 // pas : un brouillon commencé sur d43350a doit toujours se rouvrir.
 const REFERENCE_PRODUCTION = "d43350a0cf20fef5672eadc7bcb6f67e156dc977";
 
+const CLE = "bilan-posturo-brouillon";
+const CLE_COTE = "bilan-posturo-brouillons-de-cote";
 const COULEUR_PAR_DEFAUT = "#B03A2E";
 const EPAISSEUR_PAR_DEFAUT = 2.5;
 
@@ -44,6 +47,89 @@ const MESSAGE_ECHEC = "La restauration du brouillon a échoué : la saisie peut 
 const TEXTE_SANS_DATE = "Un bilan non terminé a été retrouvé.";
 
 /* ================================= Outillage ================================= */
+
+const SOURCE = fs.readFileSync(SCRIPT, "utf8");
+
+// Chaque mutation défait une promesse du contrat C6-T10 dans la source chargée en
+// mémoire, jamais sur le disque : la suite doit alors rougir sur le cas annoncé.
+const MUTATIONS = {
+    G1: { attendu: "B1, B12", quoi: "rien n'est mis de côté",
+          avant: "if (relu.ok && bilanNonVide(relu.bilan) && contenuDe(relu.bilan) !== contenu) {",
+          apres: "if (false) {" },
+    G2: { attendu: "B2", quoi: "« Ignorer » efface la clé sans la comparer",
+          avant: "if (localStorage.getItem(CLE_BROUILLON) === brut) {", apres: "if (true) {" },
+    G3: { attendu: "B7", quoi: "écran vide : la clé est effacée sans la comparer",
+          avant: "if (localStorage.getItem(CLE_BROUILLON) === ecrit) {", apres: "if (true) {" },
+    G4: { attendu: "B3", quoi: "« Restaurer » ne rend pas la photo de l'écran étrangère",
+          avant: "ecrit = null;          //", apres: "//" },
+    G5: { attendu: "B4", quoi: "une clé commune vide compte comme une place",
+          avant: ".filter(function (cle) { return bilan.valeurs[cle].trim() !== \"\"; })",
+          apres: ".filter(function () { return true; })" },
+    G6: { attendu: "B6", quoi: "« Nouveau bilan » efface la clé d'office",
+          avant: "viderEcran();\n    sauvegarder();\n}",
+          apres: "viderEcran();\n    sauvegarder();\n    localStorage.removeItem(CLE_BROUILLON);\n}" },
+    G7: { attendu: "B10", quoi: "aucune purge",
+          avant: "return Date.now() - e.depuis < DUREE_DE_COTE && !(ouverture && e.surLePC);",
+          apres: "return true;" },
+    G8: { attendu: "B9", quoi: "tout bilan est noté sur le PC, déposé ou non",
+          avant: "if (sort.etat === \"depose\" && photo)", apres: "if (photo)" },
+    G9: { attendu: "B13", quoi: "l'écran n'est pas vidé avant de restaurer",
+          avant: "viderEcran();\n        restaurerBilan(relu.bilan);",
+          apres: "restaurerBilan(relu.bilan);" },
+    // Après l'audit et la revue.
+    R1: { attendu: "B20", quoi: "« Restaurer » reste actif pendant l'export",
+          avant: "!exportEnCours && minuterieBoutons === null", apres: "minuterieBoutons === null" },
+    R2: { attendu: "B25", quoi: "une photo déjà de côté n'est pas marquée au dépôt",
+          avant: "if (relu.ok && relu.bilan.date === date) e.surLePC = true;", apres: "" },
+    R3: { attendu: "B9", quoi: "la barre oublie la marque au second export",
+          avant: "surLePC: e.surLePC || (", apres: "surLePC: (" },
+    R4: { attendu: "B9", quoi: "la purge horaire efface le déposé page ouverte",
+          avant: "purgerDeCote(false);", apres: "purgerDeCote(true);" },
+    R7: { attendu: "B21", quoi: "un même contenu s'empile de côté",
+          avant: "&& !(relu.ok && contenuDe(relu.bilan) === contenu)) return true;",
+          apres: ") return true;" },
+    R8: { attendu: "B23", quoi: "à plein, le déposé ne cède pas sa place",
+          avant: "ecrireLaCle(brut, contenu, true);", apres: "throw erreur;" },
+    R9: { attendu: "B22", quoi: "la restauration partielle répétée s'empile",
+          avant: "retirerDeCote([photoEcran]);", apres: "" },
+    R10: { attendu: "B8", quoi: "écran vide : le message demande d'exporter",
+          avant: "occupe ? MESSAGE_PAS_DE_COTE : MESSAGE_PAS_RESTAURE", apres: "MESSAGE_PAS_DE_COTE" },
+    R11: { attendu: "B24", quoi: "personne n'écoute les autres onglets",
+          avant: "if (ecriture.key === CLE_BROUILLON) reprendreLaCle();", apres: "" },
+    R12: { attendu: "B24b", quoi: "deux écrans égaux se renvoient la clé",
+          avant: "|| estGarde(ecritContenu)", apres: "" },
+    R13: { attendu: "B25", quoi: "le départ par la file n'est pas noté",
+          avant: "if (photo) photosExportees.set(cle, photo);", apres: "" },
+    // Après le second audit.
+    R16: { attendu: "B26", quoi: "la photo restaurée ne compte que par son contenu relu",
+          avant: "return brut === ecrit || (", apres: "return (" },
+    R17: { attendu: "B27, B28", quoi: "la fonction des boutons du stylet est redéclarée",
+          avant: "function activerBouton(id, actif) {",
+          apres: "function majBoutons() {}\nfunction activerBouton(id, actif) {" }
+};
+
+/** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
+function lireSource() {
+    const [option, nom] = process.argv.slice(2);
+    if (option === undefined) return SOURCE;
+    const mutation = MUTATIONS[nom];
+    if (option !== "--mutation" || !mutation) {
+        console.log("Usage : node tests/test_brouillon.js [--mutation "
+                  + Object.keys(MUTATIONS).join("|") + "]");
+        process.exit(2);
+    }
+    const morceaux = SOURCE.split(mutation.avant);
+    if (morceaux.length !== 2) {
+        console.log("Mutation inapplicable : le motif figure " + (morceaux.length - 1) + " fois.");
+        process.exit(2);
+    }
+    console.log("MUTATION " + nom + " : " + mutation.quoi + " (doit rougir : "
+              + mutation.attendu + ")");
+    return morceaux.join(mutation.apres);
+}
+
+const SOURCE_EPROUVEE = lireSource();
+const SCRIPT_COMPILE = new vm.Script(SOURCE_EPROUVEE);
 
 const resultats = [];
 
@@ -56,6 +142,18 @@ function cas(nom, corps) {
         resultats.push({ nom: nom, ok: false });
         console.log("ECHEC  " + nom + "\n         " + String(erreur && erreur.message).split("\n").join("\n         "));
     }
+}
+
+// Les cas qui attendent un export se jouent après les autres, un à un.
+const differes = [];
+function casAsync(nom, corps) {
+    differes.push({ nom: nom, corps: corps });
+}
+
+function rouge(nom, erreur) {
+    resultats.push({ nom: nom, ok: false });
+    console.log("ECHEC  " + nom + "\n         "
+        + String(erreur && erreur.message).split("\n").join("\n         "));
 }
 
 /**
@@ -84,8 +182,46 @@ function zoneDouble() {
 }
 
 /**
+ * Le `localStorage` d'une tablette : une vraie table, que ses onglets partagent,
+ * et son horloge. `contenu` est la clé commune du brouillon, seule comptée dans
+ * `ecritures` et `retraits`. `plein` borne la taille : tout ce qui la ferait
+ * croître au-delà est refusé, comme un quota.
+ */
+function faireStockage(brouillon) {
+    const stockage = {
+        valeurs: new Map(), retraits: 0, ecritures: 0, plein: null,
+        temps: Date.parse("2030-01-15T10:00:00.000Z"),
+        base: faireIndexedDB(),
+        onglets: [],
+        recus: [],          // le corps de chaque PDF que le PC a accepté
+        /** L'évènement `storage` des autres onglets : en boîte jusqu'à `recevoir()`. */
+        prevenir(source, cle, valeur) {
+            stockage.onglets.forEach(function (onglet) {
+                if (onglet !== source) onglet.boite.push({ key: cle, newValue: valeur });
+            });
+        },
+        get contenu() { return stockage.valeurs.has(CLE) ? stockage.valeurs.get(CLE) : null; },
+        set contenu(valeur) {
+            if (valeur === null) stockage.valeurs.delete(CLE);
+            else stockage.valeurs.set(CLE, valeur);
+        },
+        taille() {
+            let total = 0;
+            stockage.valeurs.forEach(function (valeur) { total += valeur.length; });
+            return total;
+        }
+    };
+    if (brouillon !== undefined) stockage.contenu = brouillon;
+    return stockage;
+}
+
+/**
  * Contexte vm chargé avec script.js. Options :
  *   brouillon  — ce que getItem rend pour CLE_BROUILLON (chaîne ou null) ;
+ *   cote       — le texte de la seconde clé ;
+ *   stockage   — celui d'un autre onglet de la même tablette, ou d'avant un
+ *                rechargement ;
+ *   source     — un script.js muté, pour le témoin du tirage ;
  *   champs     — les champs que querySelectorAll rend pour #form-bilan ;
  *   zones      — nombre de zones de dessin ;
  *   getItemLeve — getItem lève (stockage désactivé) ;
@@ -100,14 +236,34 @@ function charger(options) {
     options = options || {};
     const elements = {};
     const element = (id) => (elements[id] = elements[id] || {
-        id, value: "", hidden: true, textContent: "", className: "",
+        id, value: "", hidden: true, textContent: "", className: "", disabled: false, complete: true,
         style: {}, classList: { contains: () => false },
         ecouteurs: {},
-        addEventListener(type, f) { this.ecouteurs[type] = f; }
+        addEventListener(type, f) { this.ecouteurs[type] = f; },
+        appendChild(enfant) { this.textContent += enfant.textContent || ""; },
+        getBoundingClientRect: () => ({ top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100 }),
+        querySelectorAll(selecteur) { return selecteur === ".bloc" ? [this] : []; }
     });
-    const stockage = {
-        contenu: options.brouillon === undefined ? null : options.brouillon,
-        retraits: 0, ecritures: 0
+    const stockage = options.stockage || faireStockage(options.brouillon);
+    if (options.cote !== undefined) stockage.valeurs.set(CLE_COTE, options.cote);
+    const canvas = () => ({
+        width: 100, height: 100,
+        getContext: () => ({ fillStyle: "", fillRect() {}, drawImage() {} }),
+        toDataURL: () => "data:image/jpeg;base64,"
+    });
+    const onglet = { ecouteurs: [], boite: [] };
+    stockage.onglets.push(onglet);
+    // Le PC : /depot accepte, sauf si `pc.eteint` ; `pc.retenue` retarde son accusé.
+    const pc = { eteint: false };
+    const reponse = (corps) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(corps) });
+    const fetch_ = (url, requete) => {
+        if (pc.eteint || url === "/licence") return Promise.reject(new TypeError("Failed to fetch"));
+        if (url === "/cabinet") return reponse({ praticien: "Praticien fictif" });
+        if (url === "/depot" && pc.retenue) {
+            return pc.retenue.then(() => reponse({ ok: true, fichier: "Bilan.pdf" }));
+        }
+        if (url === "/depot") stockage.recus.push(String(requete.body));
+        return reponse({ ok: true, fichier: "Bilan.pdf" });
     };
     const console_ = { appels: [] };
     ["log", "error", "warn", "info"].forEach(function (niveau) {
@@ -124,35 +280,79 @@ function charger(options) {
         // Sans horloge, le filet ne tourne jamais : les cas qui le jouent la demandent.
         setInterval: horloge ? horloge.setInterval : () => 0,
         AbortController: class { constructor() { this.signal = {}; } abort() {} },
-        fetch: () => Promise.reject(new Error("fetch non simulé")),
+        fetch: fetch_,
+        indexedDB: stockage.base,
+        getComputedStyle: () => ({ getPropertyValue: () => "#FFFFFF", backgroundColor: "#FFFFFF" }),
+        html2canvas: () => Promise.resolve(canvas()),
+        btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+        unescape, encodeURIComponent,
         document: {
             addEventListener() {},
             getElementById: (id) => (options.sansBarre && id === "barre-brouillon" ? null : element(id)),
-            querySelectorAll: () => champs, querySelector: () => null
+            querySelectorAll: () => champs, querySelector: () => null,
+            createElement: (nom) => (nom === "canvas" ? canvas() : element("cree-" + nom)),
+            documentElement: {}, body: {}
         },
-        window: { addEventListener() {} },
+        window: {
+            addEventListener(type, f) { if (type === "storage") onglet.ecouteurs.push(f); },
+            jspdf: { jsPDF: function () {
+                return {
+                    addPage() {}, setFillColor() {}, rect() {}, addImage() {}, setFontSize() {},
+                    setTextColor() {}, text() {}, output: () => "%PDF-" + (pc.marque || ""), save() {}
+                };
+            } }
+        },
         navigator: { onLine: true },
-        confirm: () => true,
+        confirm: (question) => { questions.push(question); return env.confirmer; },
         localStorage: {
             getItem(cle) {
                 if (options.getItemLeve) throw new Error("stockage désactivé");
-                return cle === "bilan-posturo-brouillon" ? stockage.contenu : null;
+                return stockage.valeurs.has(cle) ? stockage.valeurs.get(cle) : null;
             },
-            setItem(cle, valeur) { stockage.contenu = valeur; stockage.ecritures += 1; },
-            removeItem() { stockage.contenu = null; stockage.retraits += 1; }
+            setItem(cle, valeur) {
+                const avant = stockage.valeurs.has(cle) ? stockage.valeurs.get(cle).length : 0;
+                if (stockage.plein !== null
+                        && stockage.taille() - avant + valeur.length > stockage.plein) {
+                    throw new Error("QuotaExceededError");
+                }
+                const change = stockage.valeurs.get(cle) !== String(valeur);
+                stockage.valeurs.set(cle, String(valeur));
+                if (cle === CLE) stockage.ecritures += 1;
+                // Comme le navigateur : une valeur inchangée n'émet rien.
+                if (change) stockage.prevenir(onglet, cle, String(valeur));
+            },
+            removeItem(cle) {
+                if (stockage.valeurs.delete(cle)) stockage.prevenir(onglet, cle, null);
+                if (cle === CLE) stockage.retraits += 1;
+            }
         }
     };
+    const questions = [];
     vm.createContext(contexte);
-    vm.runInContext(fs.readFileSync(SCRIPT, "utf8"), contexte);
+    // L'heure est celle de la tablette : avancée à la main, et jamais deux fois la
+    // même, pour que deux photos n'aient pas la même date.
+    contexte.tablette = stockage;
+    vm.runInContext("(function (t) { const D = Date; Date = class extends D {"
+        + " constructor(...a) { if (a.length) super(...a); else super(Date.now()); }"
+        + " static now() { t.temps += 1; return t.temps; } }; })(tablette)", contexte);
+    (options.source ? new vm.Script(options.source) : SCRIPT_COMPILE).runInContext(contexte);
 
     // zonesDessin est un `const` du script : seul le contexte le voit.
     const zones = vm.runInContext("zonesDessin", contexte);
     for (let i = 0; i < (options.zones || 0); i += 1) zones.push(zoneDouble());
 
-    return {
+    const env = {
         c: contexte, elements: elements, stockage: stockage, console: console_, zones: zones, champs: champs,
-        avancer: horloge ? horloge.avancer : null
+        avancer: horloge ? horloge.avancer : null,
+        pc: pc, questions: questions, confirmer: true,
+        recevoir() {
+            while (onglet.boite.length) {
+                const evenement = onglet.boite.shift();
+                onglet.ecouteurs.forEach((f) => f(evenement));
+            }
+        }
     };
+    return env;
 }
 
 /**
@@ -204,7 +404,7 @@ function horlogeSimulee() {
  * navigateur : le contenu des champs ne survit pas à un rechargement.
  */
 function recharger(env, options) {
-    const neuf = charger(Object.assign({ horloge: true }, options || {}, { brouillon: env.stockage.contenu }));
+    const neuf = charger(Object.assign({ horloge: true }, options || {}, { stockage: env.stockage }));
     neuf.c.initSauvegarde();
     return neuf;
 }
@@ -664,7 +864,7 @@ cas("T7 restaurer un brouillon partiel : champs valides posés, « sauf N » exa
     const champs = [nom, prenom, c1, radioOui];
     const env = ouvrirProposition({
         version: 1, date: "2026-08-22T09:30:00.000Z",
-        valeurs: { nom: "Dupont", prenom: {}, inconnu: "x" },
+        valeurs: { nom: "Dupont", prenom: {} },
         coches: { c1: true, "mdc#oui": "vrai" },
         dessins: [[traitValide(), traitValide({ points: "abc" })], "zz"]
     }, champs);
@@ -674,13 +874,14 @@ cas("T7 restaurer un brouillon partiel : champs valides posés, « sauf N » exa
 
     assert.strictEqual(nom.value, "Dupont");
     assert.strictEqual(c1.checked, true);
-    assert.strictEqual(prenom.value, "avant", "une valeur illisible laisse le champ intact");
+    assert.strictEqual(prenom.value, "", "le formulaire est vidé : rien d'un autre patient");
     assert.strictEqual(radioOui.checked, false);
     assert.strictEqual(env.zones[0].traits.length, 1, "le trait valide est restauré");
-    assert.strictEqual(env.elements["barre-brouillon"].hidden, true, "barre cachée");
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "l'écran d'avant y est");
     const zone = env.elements["zone-messages"];
     // prenom, mdc#oui, un trait, dessins[1] : quatre éléments ignorés.
-    assert.strictEqual(zone.textContent, "Bilan restauré, sauf 4 éléments illisibles, ignorés.");
+    assert.strictEqual(zone.textContent, "Bilan restauré, sauf 4 éléments illisibles, ignorés."
+        + " Celui qui était à l'écran est gardé : touchez « Restaurer » pour y revenir.");
     assert.ok(/erreur/.test(zone.className), zone.className);
 });
 
@@ -708,7 +909,7 @@ cas("T8 aucune clé ne correspond : message « ne correspond pas »", () => {
     cliquerRestaurer(env);
     assert.strictEqual(env.elements["zone-messages"].textContent, MESSAGE_SANS_CORRESPONDANCE);
     assert.ok(/erreur/.test(env.elements["zone-messages"].className));
-    assert.strictEqual(env.elements["barre-brouillon"].hidden, true);
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false);
     assert.strictEqual(nom.value, "");
 });
 
@@ -843,6 +1044,9 @@ cas("T12-0 témoin : le filet tourne sur l'horloge simulée", () => {
     env.avancer(1);
     assert.strictEqual(env.stockage.ecritures, 1, "le filet a écrit à 15 s");
     env.avancer(15000);
+    assert.strictEqual(env.stockage.ecritures, 1, "rien n'a changé : rien n'est réécrit");
+    nom.value = "autre";
+    env.avancer(15000);
     assert.strictEqual(env.stockage.ecritures, 2, "et il se répète");
 });
 
@@ -902,12 +1106,13 @@ cas("T12f une saisie réelle est écrite, et reprend la main : revenue au vide, 
     assert.notStrictEqual(env.stockage.contenu, brut, "le brouillon proposé est remplacé par la saisie");
     assert.strictEqual(JSON.parse(env.stockage.contenu).valeurs.prenom, VALEUR_SAISIE_T12);
     assert.strictEqual(env.stockage.ecritures, 1);
-    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "la barre n'est pas touchée par une saisie");
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "le proposé est de côté");
 
     champs[1].value = "";
     formulaire.ecouteurs.input();
     env.avancer(1200);
-    assert.strictEqual(env.stockage.contenu, null, "plus rien n'est proposé : la sévérité d'avant revient");
+    assert.strictEqual(env.stockage.contenu, null, "la saisie vidée s'efface");
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false, "le proposé reste de côté");
 });
 
 cas("T12g « Ignorer » efface, et plus rien au rechargement", () => {
@@ -921,16 +1126,15 @@ cas("T12g « Ignorer » efface, et plus rien au rechargement", () => {
     assert.strictEqual(barreVisible(neuf), false, "aucune proposition");
 });
 
-cas("T12h « Nouveau bilan » confirmé efface tout de suite, et plus rien au rechargement", () => {
-    const { env } = ouvrirProposeT12();
+cas("T12h « Nouveau bilan » confirmé laisse le proposé intact", () => {
+    const { env, brut } = ouvrirProposeT12();
     env.c.confirm = () => true;
     env.elements["btn-nouveau"].ecouteurs.click();
-    assert.strictEqual(env.stockage.contenu, null, "effacé sans attendre le filet");
     env.avancer(15000);
-    assert.strictEqual(env.stockage.contenu, null);
+    assertIntact(env, brut, "confirmation donnée");
     const neuf = recharger(env);
     environnementsT12.push(neuf);
-    assert.strictEqual(barreVisible(neuf), false, "aucune proposition");
+    assert.strictEqual(barreVisible(neuf), true, "toujours proposé");
 });
 
 cas("T12h2 « Nouveau bilan » annulé laisse le brouillon proposé intact", () => {
@@ -958,14 +1162,10 @@ cas("T12j « Restaurer » sans correspondance ne lève pas la protection", () =>
     assertIntact(env, brut, "rien n'a été restauré");
 });
 
-cas("T12l sans barre, le brouillon n'est pas protégé : il ne serait jamais levé", () => {
-    // D5. Sans barre, aucun geste ne pourrait lever la protection : le brouillon
-    // deviendrait éternel. Vert avant comme après ; ne mord que si le drapeau
-    // est posé avant la garde `!barre || !texte`.
-    const { env } = ouvrirProposeT12({ sansBarre: true });
+cas("T12l sans barre, le brouillon reste : un formulaire vide n'efface rien", () => {
+    const { env, brut } = ouvrirProposeT12({ sansBarre: true });
     env.avancer(15000);
-    assert.strictEqual(env.stockage.contenu, null);
-    assert.strictEqual(env.stockage.retraits, 1);
+    assertIntact(env, brut, "page sans barre");
 });
 
 cas("T12m un setItem qui lève laisse la protection en place", () => {
@@ -1033,13 +1233,13 @@ cas("D7 un brouillon vide ou absent ne fait rien", () => {
     });
 });
 
-cas("D7 restaurer qui lève malgré tout : barre cachée, message d'échec, nom d'exception seul", () => {
+cas("D7 restaurer qui lève malgré tout : barre gardée, message d'échec, nom d'exception seul", () => {
     const nom = champ("text", "nom");
     const env = ouvrirProposition(brouillonDe(), [nom]);
     // Seconde barrière : une exception imprévue dans restaurerBilan.
     env.c.redessiner = function () { throw new RangeError("détail avec Dupont"); };
     cliquerRestaurer(env);
-    assert.strictEqual(env.elements["barre-brouillon"].hidden, true);
+    assert.strictEqual(env.elements["barre-brouillon"].hidden, false);
     assert.strictEqual(env.elements["zone-messages"].textContent, MESSAGE_ECHEC);
     assert.ok(/erreur/.test(env.elements["zone-messages"].className));
     const journal = JSON.stringify(env.console.appels);
@@ -1103,11 +1303,981 @@ cas("la console ne reçoit jamais une valeur du brouillon", () => {
     });
 });
 
+/* ===================== C6-T10 : un brouillon qui ne se perd pas ================== */
+
+/*
+ * Les lignes du §4.1 du contrat et leurs cas : attendre T12a, T12b, T12d ; saisir
+ * devant un proposé B1, sinon B17 ; vider à la main B15 ; « Ignorer » B2, B1, T10b ;
+ * « Restaurer » B3, B4, B5, B13 et B18 ; « Nouveau bilan » B6, T12h, T12h2 ; export
+ * B9 ; rechargement B1 ; onglets B7 ; stockage plein B8 ; 30 jours B10 ; saisie S
+ * B14 (test_file_depots.js).
+ */
+
+// Les textes du contrat §7.2, comparés en entier.
+const JOUR_MS = 24 * 3600 * 1000;
+const quand = (brut) => {
+    const date = new Date(JSON.parse(brut).date);
+    return " du " + date.toLocaleDateString("fr-FR") + " à "
+        + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+};
+const REPRISE = (brut) => "Un bilan non terminé" + quand(brut) + " a été retrouvé.";
+const DEJA_DEPOSE = (brut) => "Un bilan" + quand(brut)
+    + " a été retrouvé. Il a déjà été déposé sur le PC.";
+const EFFACE_LE = (depuis) => " Il sera effacé le "
+    + new Date(depuis + 30 * JOUR_MS).toLocaleDateString("fr-FR") + ".";
+const UN_AUTRE = " Un autre attend ensuite.";
+const RESTAURE = "Bilan restauré.";
+const GARDE = " Celui qui était à l'écran est gardé : touchez « Restaurer » pour y revenir.";
+const EN_PARTIE = "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases. L'original "
+    + "reste proposé en haut de la page.";
+const PAS_DE_COTE = "Le bilan à l'écran n'a pas pu être mis de côté : rien n'a été restauré. "
+    + "Exportez-le, puis touchez « Nouveau bilan ».";
+const PAS_RESTAURE = "La sauvegarde sur la tablette ne fonctionne pas : rien n'a été restauré.";
+const SAUVEGARDE_IMPOSSIBLE = "La sauvegarde automatique ne fonctionne pas sur cet appareil. "
+    + "Exportez régulièrement.";
+
+const troisChamps = () => [champ("text", "nom"), champ("text", "prenom"), champ("checkbox", "c1")];
+const photo = (valeurs, extra) => JSON.stringify(brouillonDe(
+    Object.assign({ valeurs: valeurs, coches: {}, dessins: [] }, extra || {})));
+const ANCIEN = photo({ nom: "Ancien" }, { date: "2026-08-22T09:30:00.000Z" });
+
+/** Une page ouverte sur la tablette `stockage`, deux planches, horloge simulée. */
+function ouvrir(stockage, champs, nbZones) {
+    const env = charger({ stockage: stockage, champs: champs || troisChamps(),
+                          zones: nbZones === undefined ? 2 : nbZones, horloge: true });
+    env.c.initSauvegarde();
+    return env;
+}
+const champDe = (env, id) => env.champs.find((c) => c.id === id);
+/** Une frappe : le champ, l'événement, et la seconde qui suit sauf `sansAttendre`. */
+function saisir(env, id, valeur, sansAttendre) {
+    champDe(env, id).value = valeur;
+    env.elements["form-bilan"].ecouteurs.input();
+    if (!sansAttendre) env.avancer(1200);
+}
+const coteEntier = (stockage) => JSON.parse(stockage.valeurs.get(CLE_COTE)
+                                            || "{\"surLePC\":null,\"bilans\":[]}");
+const cote = (env) => coteEntier(env.stockage).bilans.map((e) => e.brut);
+const nomDans = (brut) => (brut === null ? null : JSON.parse(brut).valeurs.nom);
+const barreTexte = (env) => (barreVisible(env) ? env.elements["texte-brouillon"].textContent : null);
+const dit = (env) => {
+    const zone = env.elements["zone-messages"];
+    return !zone || zone.hidden ? null : zone.textContent;
+};
+/** Un toucher sur un bouton de la barre : rien s'il est inactif, comme au navigateur. */
+function toucher(env, id) {
+    const bouton = env.elements[id];
+    if (bouton.disabled) return false;
+    bouton.ecouteurs.click();
+    return true;
+}
+const restaurer = (env) => toucher(env, "btn-restaurer");
+const ignorer = (env) => toucher(env, "btn-abandonner");
+const nouveauBilan = (env) => toucher(env, "btn-nouveau");
+
+cas("B1 saisir devant un proposé : il passe de côté ; au rechargement la saisie d'abord, "
+        + "puis l'ancien à l'octet", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    assert.strictEqual(barreTexte(a), REPRISE(ANCIEN));
+    saisir(a, "nom", "Saisie");
+    const saisie = a.stockage.contenu;
+    assert.strictEqual(nomDans(saisie), "Saisie");
+    assert.deepStrictEqual(cote(a), [ANCIEN]);
+    const depuis = coteEntier(a.stockage).bilans[0].depuis;
+    assert.strictEqual(barreTexte(a), REPRISE(ANCIEN) + EFFACE_LE(depuis));
+
+    const b = ouvrir(a.stockage);
+    assert.strictEqual(barreTexte(b), REPRISE(saisie) + UN_AUTRE);
+    ignorer(b);
+    assert.strictEqual(b.stockage.contenu, null);
+    assert.deepStrictEqual(cote(b), [ANCIEN]);
+    assert.strictEqual(barreTexte(b), REPRISE(ANCIEN) + EFFACE_LE(depuis));
+    b.avancer(1000);
+    restaurer(b);
+    assert.strictEqual(champDe(b, "nom").value, "Ancien");
+    assert.strictEqual(b.stockage.contenu, ANCIEN);
+});
+
+cas("B2 « Ignorer » le proposé pendant une saisie : la clé porte la saisie aussitôt", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    saisir(a, "nom", "Saisie");
+    ignorer(a);
+    assert.strictEqual(nomDans(a.stockage.contenu), "Saisie");
+    assert.deepStrictEqual(cote(a), []);
+    assert.strictEqual(barreVisible(a), false);
+
+    // Un onglet vide ignore le bilan de côté : la clé d'un autre onglet n'est pas touchée.
+    const tablette = faireStockage(ANCIEN);
+    const vide = ouvrir(tablette), plein = ouvrir(tablette);
+    saisir(plein, "nom", "Autre");
+    ignorer(vide);
+    assert.strictEqual(nomDans(tablette.contenu), "Autre");
+});
+
+cas("B3 « Restaurer » sur une saisie : échange, et retour, traits compris", () => {
+    for (const sansAttendre of [false, true]) {
+        const proposee = photo({ nom: "Ancien" }, { dessins: [[traitValide()]] });
+        const a = ouvrir(faireStockage(proposee));
+        const trait = traitValide({ couleur: "#1F5C8B" });
+        champDe(a, "c1").checked = true;
+        a.zones[0].traits = [trait];
+        a.zones[1].traits = [trait];
+        saisir(a, "nom", "Saisie", sansAttendre);
+
+        restaurer(a);
+        assert.strictEqual(dit(a), RESTAURE + GARDE, "saisie " + sansAttendre);
+        assert.strictEqual(champDe(a, "nom").value, "Ancien");
+        assert.strictEqual(champDe(a, "c1").checked, false);
+        assert.strictEqual(a.zones[1].traits.length, 0, "les traits de la saisie restent à l'écran");
+        assert.strictEqual(a.stockage.contenu, proposee, "sa photo est dans la clé, telle quelle");
+        assert.strictEqual(cote(a).length, 1);
+        const saisie = cote(a)[0];
+        assert.strictEqual(nomDans(saisie), "Saisie");
+        assert.strictEqual(barreTexte(a),
+                           REPRISE(saisie) + EFFACE_LE(coteEntier(a.stockage).bilans[0].depuis));
+        a.avancer(30000);
+        assert.strictEqual(a.stockage.contenu, proposee, "le filet ne la réécrit pas");
+
+        restaurer(a);
+        assert.strictEqual(champDe(a, "nom").value, "Saisie");
+        assert.strictEqual(champDe(a, "c1").checked, true);
+        egalite(a.zones[0].traits, [trait]);
+        egalite(a.zones[1].traits, [trait]);
+        assert.strictEqual(a.stockage.contenu, saisie);
+        assert.deepStrictEqual(cote(a), [proposee]);
+    }
+});
+
+cas("B4 aucune place : rien ne bouge ; une partie sans place : l'original reste proposé", () => {
+    const sansPlace = photo({ nom: "", "cle-disparue": "contenu" });
+    const a = ouvrir(faireStockage(sansPlace));
+    champDe(a, "nom").value = "Saisie";
+    restaurer(a);
+    assert.strictEqual(dit(a), MESSAGE_SANS_CORRESPONDANCE);
+    assert.strictEqual(champDe(a, "nom").value, "Saisie");
+    assert.strictEqual(a.stockage.contenu, sansPlace);
+    assert.strictEqual(a.stockage.ecritures, 0);
+    assert.strictEqual(barreTexte(a), REPRISE(sansPlace));
+
+    for (const extra of [{ valeurs: { nom: "Ancien", "cle-disparue": "contenu" } },
+                         { coches: { "cle-disparue": true } },
+                         { dessins: [[], [], [traitValide()]] },
+                         { valeurs: { nom: "Ancien" }, coches: { nom: true } }]) {
+        const partiel = photo({ nom: "Ancien" }, extra);
+        const b = ouvrir(faireStockage(partiel));
+        restaurer(b);
+        assert.strictEqual(dit(b), EN_PARTIE, JSON.stringify(extra));
+        assert.ok(/erreur/.test(b.elements["zone-messages"].className));
+        b.avancer(10000);
+        assert.strictEqual(dit(b), EN_PARTIE, "le message reste");
+        assert.strictEqual(champDe(b, "nom").value, "Ancien");
+        assert.deepStrictEqual(cote(b), [partiel], JSON.stringify(extra));
+        assert.strictEqual(nomDans(b.stockage.contenu), "Ancien");
+        assert.notStrictEqual(b.stockage.contenu, partiel);
+        b.avancer(30000);
+        assert.deepStrictEqual(cote(b), [partiel]);
+        assert.strictEqual(barreVisible(b), true);
+    }
+});
+
+cas("B5 restauration interrompue, puis filet : l'original est gardé", () => {
+    const proposee = photo({ nom: "Ancien" }, { dessins: [[traitValide()], [traitValide()]] });
+    const a = ouvrir(faireStockage(proposee));
+    a.c.redessiner = function (zone) {
+        if (zone.traits.length) throw new RangeError("panne");
+    };
+    restaurer(a);
+    assert.strictEqual(dit(a), MESSAGE_ECHEC);
+    a.avancer(30000);
+    assert.deepStrictEqual(cote(a), [proposee]);
+    assert.strictEqual(barreVisible(a), true);
+});
+
+cas("B6 « Nouveau bilan » n'efface que la saisie, jamais le proposé", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    nouveauBilan(a);
+    assert.strictEqual(a.stockage.contenu, ANCIEN);
+    assert.strictEqual(a.stockage.retraits, 0);
+    assert.strictEqual(barreTexte(a), REPRISE(ANCIEN));
+
+    // Frappe pas encore écrite : la clé porte toujours le proposé.
+    saisir(a, "nom", "Saisie", true);
+    nouveauBilan(a);
+    a.avancer(30000);
+    assert.strictEqual(a.stockage.contenu, ANCIEN);
+    assert.strictEqual(champDe(a, "nom").value, "");
+
+    saisir(a, "nom", "Saisie");
+    a.confirmer = false;
+    const avant = a.stockage.contenu;
+    nouveauBilan(a);
+    assert.strictEqual(champDe(a, "nom").value, "Saisie");
+    assert.strictEqual(a.stockage.contenu, avant);
+    a.confirmer = true;
+    nouveauBilan(a);
+    assert.strictEqual(champDe(a, "nom").value, "");
+    assert.strictEqual(a.stockage.contenu, null, "la saisie et sa photo seules");
+    assert.deepStrictEqual(cote(a), [ANCIEN]);
+    assert.strictEqual(barreVisible(a), true);
+});
+
+cas("B7 plusieurs onglets : chacun ne touche qu'à sa photo", () => {
+    // Un onglet vide ouvert avant.
+    let tablette = faireStockage();
+    const vide = ouvrir(tablette);
+    const autre = ouvrir(tablette);
+    saisir(autre, "nom", "Autre");
+    const ecrite = tablette.contenu;
+    vide.avancer(60000);
+    assert.strictEqual(tablette.contenu, ecrite);
+
+    // Un onglet vidé à la main après qu'un autre a pris la clé.
+    tablette = faireStockage();
+    const a = ouvrir(tablette), b = ouvrir(tablette);
+    saisir(a, "nom", "A");
+    saisir(b, "nom", "B");
+    assert.strictEqual(nomDans(tablette.contenu), "B");
+    assert.deepStrictEqual(cote(a).map(nomDans), ["A"]);
+
+    // Celui qui dort ne réécrit pas.
+    const cleB = tablette.contenu, coteA = cote(a);
+    a.avancer(60000);
+    b.avancer(60000);
+    assert.strictEqual(tablette.contenu, cleB);
+    assert.deepStrictEqual(cote(a), coteA);
+
+    saisir(a, "nom", "");
+    assert.strictEqual(tablette.contenu, cleB, "la clé de B n'est pas effacée par A vide");
+    assert.deepStrictEqual(cote(a), []);
+
+    // Une seule version par onglet.
+    for (let i = 0; i < 4; i += 1) {
+        saisir(a, "nom", "A" + i);
+        saisir(b, "nom", "B" + i);
+    }
+    assert.strictEqual(nomDans(tablette.contenu), "B3");
+    assert.deepStrictEqual(cote(a).map(nomDans), ["A3"]);
+});
+
+cas("B8 stockage plein : rien n'est écrasé ; « Restaurer » renonce avec X1", () => {
+    // À la saisie : l'ancien reste.
+    const a = ouvrir(faireStockage(ANCIEN));
+    a.stockage.plein = a.stockage.taille();
+    saisir(a, "nom", "Saisie");
+    assert.strictEqual(a.stockage.contenu, ANCIEN);
+    assert.deepStrictEqual(cote(a), []);
+    assert.strictEqual(dit(a), SAUVEGARDE_IMPOSSIBLE);
+
+    // À « Restaurer » : saisie déjà écrite (la mise de côté échoue), ou pas (la sauvegarde échoue).
+    for (const ecrite of [true, false]) {
+        const b = ouvrir(faireStockage(ANCIEN));
+        if (ecrite) saisir(b, "nom", "Saisie");
+        b.stockage.plein = b.stockage.taille();
+        if (!ecrite) champDe(b, "nom").value = "Saisie";
+        const cle = b.stockage.contenu, deCote = cote(b);
+        restaurer(b);
+        assert.strictEqual(dit(b), PAS_DE_COTE, "écrite : " + ecrite);
+        assert.ok(/erreur/.test(b.elements["zone-messages"].className));
+        assert.strictEqual(champDe(b, "nom").value, "Saisie");
+        assert.strictEqual(b.stockage.contenu, cle);
+        assert.deepStrictEqual(cote(b), deCote);
+        // La place revenue, la page sait toujours à qui est la clé.
+        b.stockage.plein = null;
+        saisir(b, "nom", "Saisie2");
+        assert.deepStrictEqual(cote(b), [ANCIEN]);
+        assert.strictEqual(nomDans(b.stockage.contenu), "Saisie2");
+    }
+
+    // Écran vide : il n'y a rien à exporter, le message ne le demande pas.
+    const long = photo({ nom: "Ancien".repeat(20) });
+    const c = ouvrir(faireStockage());
+    c.stockage.valeurs.set(CLE_COTE, JSON.stringify({ surLePC: null,
+        bilans: [{ brut: long, depuis: c.stockage.temps, surLePC: false }] }));
+    c.c.majBarreBrouillon();
+    c.stockage.plein = c.stockage.taille();
+    restaurer(c);
+    assert.strictEqual(dit(c), PAS_RESTAURE);
+    assert.deepStrictEqual(cote(c), [long]);
+    assert.strictEqual(champDe(c, "nom").value, "");
+});
+
+cas("B10 de côté : gardé 29 jours, effacé après 30, au démarrage et page ouverte", () => {
+    const entree = (nom, depuis) => ({ brut: photo({ nom: nom }), depuis: depuis, surLePC: false });
+    const maintenant = faireStockage().temps;
+    const tablette = faireStockage();
+    tablette.valeurs.set(CLE_COTE, JSON.stringify({ surLePC: null, bilans: [
+        entree("Jeune", maintenant - 29 * JOUR_MS), entree("Vieux", maintenant - 31 * JOUR_MS)] }));
+    const a = ouvrir(tablette);
+    assert.deepStrictEqual(cote(a).map(nomDans), ["Jeune"]);
+    assert.strictEqual(barreTexte(a),
+                       REPRISE(cote(a)[0]) + EFFACE_LE(maintenant - 29 * JOUR_MS));
+
+    // Horloge reculée : on garde.
+    tablette.temps -= 40 * JOUR_MS;
+    a.avancer(3600000);
+    assert.strictEqual(cote(a).length, 1);
+    tablette.temps += 40 * JOUR_MS;
+    a.avancer(3600000);
+    assert.strictEqual(cote(a).length, 1);
+    tablette.temps += 2 * JOUR_MS;
+    a.avancer(3600000);
+    assert.deepStrictEqual(cote(a), []);
+    assert.strictEqual(barreVisible(a), false);
+});
+
+cas("B11 un double toucher n'en efface pas deux, ni ne ramène le premier", () => {
+    const deux = JSON.stringify({ surLePC: null, bilans: [
+        { brut: photo({ nom: "Un" }), depuis: faireStockage().temps, surLePC: false },
+        { brut: photo({ nom: "Deux" }), depuis: faireStockage().temps, surLePC: false }] });
+    const a = charger({ cote: deux, champs: troisChamps(), zones: 2, horloge: true });
+    a.c.initSauvegarde();
+    assert.strictEqual(ignorer(a), true);
+    assert.strictEqual(ignorer(a), false, "inactif");
+    assert.strictEqual(a.elements["btn-restaurer"].disabled, true);
+    assert.strictEqual(a.elements["btn-abandonner"].style.opacity, "0.5", "inactif, il se voit");
+    assert.deepStrictEqual(cote(a).map(nomDans), ["Deux"]);
+    a.avancer(999);
+    assert.strictEqual(ignorer(a), false);
+    a.avancer(1);
+    assert.strictEqual(a.elements["btn-restaurer"].disabled, false);
+    assert.strictEqual(a.elements["btn-abandonner"].style.opacity, "");
+    assert.strictEqual(ignorer(a), true);
+    assert.deepStrictEqual(cote(a), []);
+
+    const b = ouvrir(faireStockage(ANCIEN));
+    saisir(b, "nom", "Saisie");
+    assert.strictEqual(restaurer(b), true);
+    assert.strictEqual(restaurer(b), false);
+    assert.strictEqual(champDe(b, "nom").value, "Ancien");
+    b.avancer(1000);
+    assert.strictEqual(restaurer(b), true);
+});
+
+cas("B13 « Restaurer » ne garde pas le champ d'un autre patient", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    champDe(a, "prenom").value = "AutrePatient";
+    champDe(a, "c1").checked = true;
+    a.zones[0].traits = [traitValide()];
+    restaurer(a);
+    assert.strictEqual(champDe(a, "prenom").value, "");
+    assert.strictEqual(champDe(a, "c1").checked, false);
+    assert.strictEqual(a.zones[0].traits.length, 0);
+});
+
+cas("B15 vider les champs à la main : sa photo part, ce qui est de côté reste", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    saisir(a, "nom", "Saisie");
+    saisir(a, "nom", "");
+    assert.strictEqual(a.stockage.contenu, null);
+    assert.deepStrictEqual(cote(a), [ANCIEN]);
+    assert.strictEqual(barreVisible(a), true);
+});
+
+cas("B16 la barre : plusieurs derrière, sans date, et une seconde clé illisible", () => {
+    const t = faireStockage().temps;
+    const bilans = [photo({ nom: "Un" }, { date: null }), photo({ nom: "Deux" }),
+                    photo({ nom: "Trois" })]
+        .map((brut) => ({ brut: brut, depuis: t, surLePC: false }));
+    const a = charger({ cote: JSON.stringify({ surLePC: null, bilans: bilans }), horloge: true });
+    a.c.initSauvegarde();
+    assert.strictEqual(barreTexte(a),
+                       TEXTE_SANS_DATE + EFFACE_LE(t) + " 2 autres attendent ensuite.");
+
+    for (const illisible of ["pas du json", "null", "[]", "{\"bilans\":3}",
+                             "{\"bilans\":[null,{\"brut\":4,\"depuis\":1}]}"]) {
+        const b = charger({ cote: illisible, champs: troisChamps(), horloge: true });
+        b.c.initSauvegarde();
+        assert.strictEqual(barreVisible(b), false, illisible);
+        assert.strictEqual(dit(b), null, illisible);
+    }
+});
+
+cas("B17 une saisie seule : la clé, et rien de côté ; le format de la seconde clé", () => {
+    const a = ouvrir(faireStockage());
+    saisir(a, "nom", "Saisie");
+    saisir(a, "nom", "Saisie2");
+    assert.strictEqual(nomDans(a.stockage.contenu), "Saisie2");
+    assert.deepStrictEqual(cote(a), []);
+    assert.strictEqual(barreVisible(a), false);
+
+    const b = ouvrir(faireStockage(ANCIEN));
+    saisir(b, "nom", "Saisie");
+    const garde = coteEntier(b.stockage);
+    assert.deepStrictEqual(Object.keys(garde).sort(), ["bilans", "surLePC"]);
+    assert.deepStrictEqual(Object.keys(garde.bilans[0]).sort(), ["brut", "depuis", "surLePC"]);
+    assert.strictEqual(garde.surLePC, null);
+    assert.strictEqual(garde.bilans[0].surLePC, false);
+    assert.strictEqual(typeof garde.bilans[0].depuis, "number");
+});
+
+cas("B18 « Restaurer » un brouillon seul : sa photo reste telle quelle", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    restaurer(a);
+    assert.strictEqual(dit(a), RESTAURE);
+    assert.strictEqual(barreVisible(a), false);
+    a.avancer(60000);
+    assert.strictEqual(a.stockage.contenu, ANCIEN);
+    assert.deepStrictEqual(cote(a), []);
+});
+
+cas("B19 une panne de la barre n'est pas une panne de sauvegarde", () => {
+    const a = ouvrir(faireStockage(ANCIEN));
+    a.elements["barre-brouillon"] = null;
+    a.c.document.getElementById = function (id) {
+        if (id === "texte-brouillon") throw new TypeError("barre absente");
+        return { style: {} };
+    };
+    champDe(a, "nom").value = "Saisie";
+    assert.strictEqual(a.c.sauvegarder(), true);
+    assert.strictEqual(nomDans(a.stockage.contenu), "Saisie");
+});
+
+/* ------------------------------------ B9 : « sur le PC » ----------------------------- */
+
+/** Un export réel de la page, jusqu'à la fin ; `eteint` : le PC ne répond pas. */
+async function exporter(env, eteint) {
+    env.pc.eteint = !!eteint;
+    await env.c.chargerCabinet();
+    env.pc.eteint = false;
+    await env.c.chargerCabinet();
+    env.pc.eteint = !!eteint;
+    await env.c.exporterBilanPDF();
+    env.pc.eteint = false;
+    return dit(env);
+}
+
+casAsync("B9 noté sur le PC : le texte, de côté jusqu'au rechargement ; modifié après, gardé",
+         async () => {
+    // Déposé.
+    let a = ouvrir(faireStockage());
+    champDe(a, "nom").value = "Exporte";
+    assert.match(await exporter(a), /déposé sur le PC/);
+    const photoExportee = a.stockage.contenu;
+    assert.strictEqual(nomDans(photoExportee), "Exporte", "la photo est prise avant la capture");
+    let b = ouvrir(a.stockage);
+    assert.strictEqual(barreTexte(b), DEJA_DEPOSE(photoExportee));
+    saisir(b, "nom", "Suivant");
+    assert.strictEqual(barreTexte(b), DEJA_DEPOSE(photoExportee));
+    assert.deepStrictEqual(cote(b), [photoExportee], "de côté jusqu'au rechargement");
+    assert.strictEqual(coteEntier(b.stockage).bilans[0].surLePC, true);
+    b.avancer(3600000);
+    assert.deepStrictEqual(cote(b), [photoExportee], "page ouverte, rien ne l'efface");
+    // Un second export ne fait pas oublier que le premier est sur le PC.
+    b.avancer(1000);
+    await exporter(b);
+    b.c.majBarreBrouillon();
+    assert.ok(barreTexte(b).startsWith(DEJA_DEPOSE(photoExportee)), barreTexte(b));
+    let c = ouvrir(b.stockage);
+    assert.deepStrictEqual(cote(c), [], "effacé à l'ouverture suivante");
+    assert.strictEqual(nomDans(c.stockage.contenu), "Suivant");
+
+    // Pas déposé : la photo n'est pas notée.
+    a = ouvrir(faireStockage());
+    champDe(a, "nom").value = "Exporte";
+    assert.match(await exporter(a, true), /Pas encore sur le PC/);
+    b = ouvrir(a.stockage);
+    assert.strictEqual(barreTexte(b), REPRISE(a.stockage.contenu));
+    saisir(b, "nom", "Suivant");
+    c = ouvrir(b.stockage);
+    assert.strictEqual(cote(c).length, 1);
+
+    // Modifié après l'export : une autre date, gardée.
+    a = ouvrir(faireStockage());
+    champDe(a, "nom").value = "Exporte";
+    await exporter(a);
+    saisir(a, "prenom", "Ajout");
+    b = ouvrir(a.stockage);
+    assert.strictEqual(barreTexte(b), REPRISE(a.stockage.contenu));
+    saisir(b, "nom", "Suivant");
+    c = ouvrir(b.stockage);
+    assert.strictEqual(cote(c).length, 1);
+});
+
+casAsync("B9b un stockage qui lève n'interrompt pas l'export", async () => {
+    for (const panne of ["setItem", "getItem", "removeItem"]) {
+        const a = ouvrir(faireStockage(ANCIEN));
+        champDe(a, "nom").value = "Exporte";
+        a.c.localStorage[panne] = function () { throw new Error("stockage désactivé"); };
+        const message = await exporter(a);
+        assert.ok(/déposé sur le PC/.test(message), panne + " : " + message);
+        const journal = JSON.stringify(a.console.appels);
+        assert.ok(journal.indexOf("Exporte") === -1 && journal.indexOf("Ancien") === -1, panne);
+    }
+});
+
+/* ----------------------------- après l'audit et la revue ----------------------------- */
+
+const BOUTONS_EXPORT = ["btn-restaurer", "btn-nouveau"];
+const inactifs = (env) => BOUTONS_EXPORT.map((id) => !!env.elements[id].disabled);
+
+casAsync("B20 pendant l'export, « Restaurer » et « Nouveau bilan » sont inertes, "
+         + "et rendus à toute sortie", async () => {
+    const issues = {
+        succes: () => {},
+        erreur: (env) => { env.c.html2canvas = () => Promise.reject(new Error("capture")); },
+        refus: (env) => { env.pc.eteint = true; }          // identité jamais reçue : export refusé
+    };
+    for (const issue of Object.keys(issues)) {
+        const a = ouvrir(faireStockage(ANCIEN));
+        saisir(a, "nom", "Exporte");
+        a.avancer(1000);
+        const pendant = [];
+        const regarder = () => {
+            pendant.push(inactifs(a), restaurer(a), nouveauBilan(a),
+                         a.elements["btn-nouveau"].style.opacity);
+        };
+        issues[issue](a);
+        const capture = a.c.html2canvas;
+        a.c.html2canvas = (...args) => { regarder(); return capture(...args); };
+        if (issue === "refus") {
+            const fetch_ = a.c.fetch;
+            a.c.fetch = (url) => { regarder(); return fetch_(url); };
+        } else {
+            await a.c.chargerCabinet();
+        }
+        // Le filet et la seconde d'inactivité passent pendant l'export sans rien rendre.
+        const exporte = a.c.exporterBilanPDF();
+        a.avancer(1000);
+        const encore = inactifs(a);
+        await exporte;
+        assert.deepStrictEqual(pendant.slice(0, 4), [[true, true], false, false, "0.5"], issue);
+        assert.deepStrictEqual(encore, [true, true], issue);
+        assert.deepStrictEqual(inactifs(a), [false, false], issue + " : rendus");
+        assert.strictEqual(a.elements["btn-nouveau"].style.opacity, "", issue);
+        assert.strictEqual(champDe(a, "nom").value, "Exporte", issue);
+    }
+});
+
+cas("B21 un même contenu n'occupe qu'une place de côté", () => {
+    const a = ouvrir(faireStockage());
+    saisir(a, "nom", "Suivant");
+    // Un onglet d'une version d'avant réécrit son bilan, date neuve, toutes les 15 s.
+    const ancienOnglet = (n) => {
+        a.stockage.contenu = photo({ nom: "Ancien" },
+                                   { date: new Date(a.stockage.temps + n).toISOString() });
+    };
+    for (let i = 1; i <= 5; i += 1) {
+        ancienOnglet(i);
+        saisir(a, "nom", "Suivant" + i);
+    }
+    assert.deepStrictEqual(cote(a).map(nomDans), ["Ancien"]);
+
+    // La mention « sur le PC » et la saisie gardée suivent la place.
+    const garde = coteEntier(a.stockage);
+    garde.bilans[0].surLePC = true;
+    a.stockage.valeurs.set(CLE_COTE, JSON.stringify(garde));
+    vm.runInContext("saisieDeCote = { cle: 'c', brut: " + JSON.stringify(cote(a)[0]) + " };", a.c);
+    ancienOnglet(9);
+    saisir(a, "nom", "Fin");
+    assert.strictEqual(coteEntier(a.stockage).bilans[0].surLePC, true);
+    assert.strictEqual(vm.runInContext("saisieDeCote.brut", a.c), cote(a)[0]);
+});
+
+cas("B22 restauration partielle répétée : une seule copie, et aucune promesse fausse", () => {
+    const partiel = photo({ nom: "Ancien", "cle-disparue": "contenu" });
+    const a = ouvrir(faireStockage(partiel));
+    saisir(a, "nom", "Saisie");
+    const tailles = [];
+    for (let i = 0; i < 4; i += 1) {
+        a.avancer(1000);
+        assert.strictEqual(restaurer(a), true);
+        assert.strictEqual(dit(a), EN_PARTIE);
+        tailles.push(cote(a).map(nomDans).sort().join(","));
+    }
+    assert.deepStrictEqual(tailles, Array(4).fill("Ancien,Saisie"));
+    assert.ok(barreTexte(a).endsWith(UN_AUTRE), barreTexte(a));
+
+    // La saisie que seul l'écran gardait, restaurée deux fois, y reste protégée.
+    vm.runInContext("saisieSeule = 'c';", a.c);
+    a.avancer(1000);
+    restaurer(a);
+    assert.strictEqual(vm.runInContext("saisieSeule", a.c), "c");
+    assert.strictEqual(vm.runInContext("saisieDeCote", a.c), null);
+});
+
+cas("B23 la place manque : ce que le PC a déjà la cède, jamais le reste", () => {
+    const t = faireStockage().temps;
+    const entree = (nom, surLePC) => ({ brut: photo({ nom: nom.repeat(30) }), depuis: t,
+                                        surLePC: surLePC });
+    const tablette = faireStockage();
+    tablette.valeurs.set(CLE_COTE, JSON.stringify({ surLePC: null,
+        bilans: [entree("Parti", true), entree("Pas", false)] }));
+    const a = ouvrir(tablette);
+    // La page vient de s'ouvrir : on remet le déposé, arrivé depuis.
+    tablette.valeurs.set(CLE_COTE, JSON.stringify({ surLePC: null,
+        bilans: [entree("Parti", true), entree("Pas", false)] }));
+    saisir(a, "nom", "Un");
+    tablette.plein = tablette.taille();
+    saisir(a, "nom", "Un" + "u".repeat(60));
+    assert.strictEqual(nomDans(tablette.contenu), "Un" + "u".repeat(60));
+    assert.deepStrictEqual(cote(a).map(nomDans), ["Pas".repeat(30)]);
+    assert.strictEqual(dit(a), null);
+
+    // Plus rien qui soit sur le PC : rien n'est retiré, et l'écran le dit.
+    tablette.plein = tablette.taille();
+    saisir(a, "nom", "Un" + "u".repeat(600));
+    assert.strictEqual(dit(a), SAUVEGARDE_IMPOSSIBLE);
+    assert.deepStrictEqual(cote(a).map(nomDans), ["Pas".repeat(30)]);
+
+    // La clé elle-même sur le PC : pas de copie à faire, la saisie prend la place.
+    const depose = photo({ nom: "Parti".repeat(60) });
+    const b = faireStockage(depose);
+    b.valeurs.set(CLE_COTE, JSON.stringify({ surLePC: JSON.parse(depose).date, bilans: [] }));
+    const c = ouvrir(b);
+    b.plein = b.taille() + 100;
+    saisir(c, "nom", "Neuve");
+    assert.strictEqual(nomDans(b.contenu), "Neuve");
+    assert.deepStrictEqual(cote(c), []);
+});
+
+cas("B24 la clé vidée par un autre onglet est récrite aussitôt par qui montre le bilan", () => {
+    const tablette = faireStockage();
+    const a = ouvrir(tablette);
+    saisir(a, "nom", "Commun");
+    const b = ouvrir(tablette);
+    saisir(a, "nom", "", true);
+    restaurer(b);                           // la même photo, avant la seconde de A
+    a.avancer(1200);
+    assert.strictEqual(tablette.contenu, null);
+    b.recevoir();
+    assert.strictEqual(nomDans(tablette.contenu), "Commun");
+
+    // Récrite et non vidée, la clé ne fait rien bouger : pas de va-et-vient.
+    a.recevoir();
+    const ecritures = tablette.ecritures;
+    saisir(a, "nom", "Autre");
+    b.recevoir();
+    a.recevoir();
+    assert.strictEqual(tablette.ecritures, ecritures + 1);
+
+    // À plein, la frappe en cours ne tient pas ; la photo d'avant, elle, avait sa place.
+    const pleine = faireStockage();
+    const c = ouvrir(pleine);
+    saisir(c, "nom", "Commun");
+    const d = ouvrir(pleine);
+    saisir(c, "nom", "", true);
+    restaurer(d);
+    pleine.plein = pleine.taille();
+    champDe(d, "prenom").value = "Ajout".repeat(20);
+    c.avancer(1200);
+    d.recevoir();
+    assert.strictEqual(nomDans(pleine.contenu), "Commun");
+
+    // Gardée de côté, la photo n'est pas reprise dans la clé quand un autre la vide.
+    const deux = faireStockage();
+    const e = ouvrir(deux), f = ouvrir(deux);
+    saisir(e, "nom", "E");
+    saisir(f, "nom", "F");
+    saisir(f, "nom", "");
+    e.recevoir();
+    assert.strictEqual(deux.contenu, null);
+    assert.deepStrictEqual(cote(e).map(nomDans), ["E"]);
+
+    // Recouverte et non retirée : vidée ici, reprise là, puis la saisie suivante ici.
+    const trois = faireStockage();
+    const g = ouvrir(trois);
+    saisir(g, "nom", "Commun");
+    const h = ouvrir(trois);
+    saisir(g, "nom", "", true);
+    restaurer(h);
+    saisir(g, "nom", "Suivant");
+    h.recevoir();
+    g.recevoir();
+    assert.strictEqual(nomDans(trois.contenu), "Commun");
+    assert.deepStrictEqual(cote(g).map(nomDans), ["Suivant"]);
+});
+
+cas("B24b deux écrans au même contenu ne se renvoient pas la clé", () => {
+    const tablette = faireStockage();
+    const a = ouvrir(tablette), b = ouvrir(tablette);
+    saisir(a, "nom", "Pareil");
+    saisir(b, "nom", "Pareil");
+    const ecritures = tablette.ecritures;
+    for (let i = 0; i < 5; i += 1) { a.recevoir(); b.recevoir(); }
+    assert.strictEqual(tablette.ecritures, ecritures);
+});
+
+casAsync("B25 parti par la file après l'export, ou pendant qu'un autre onglet écrit : "
+         + "noté sur le PC", async () => {
+    // Le PC était éteint : la même page envoie ensuite.
+    let a = ouvrir(faireStockage());
+    champDe(a, "nom").value = "Exporte";
+    assert.match(await exporter(a, true), /Pas encore sur le PC/);
+    const exportee = a.stockage.contenu;
+    await a.c.ecoulerFile();
+    assert.strictEqual(barreTexte(ouvrir(a.stockage)), DEJA_DEPOSE(exportee));
+
+    // Accusé retenu, un autre onglet met la photo de côté entre-temps : elle est marquée.
+    a = ouvrir(faireStockage());
+    const autre = ouvrir(a.stockage);
+    champDe(a, "nom").value = "Exporte";
+    let lacher;
+    a.pc.retenue = new Promise((ok) => { lacher = ok; });
+    await a.c.chargerCabinet();
+    const fini = a.c.exporterBilanPDF();
+    for (let i = 0; i < 200 && a.stockage.contenu === null; i += 1) {
+        await new Promise((ok) => setImmediate(ok));
+    }
+    saisir(autre, "nom", "Autre");
+    assert.deepStrictEqual(cote(autre).map(nomDans), ["Exporte"]);
+    lacher();
+    await fini;
+    assert.strictEqual(coteEntier(a.stockage).bilans[0].surLePC, true);
+    assert.deepStrictEqual(cote(ouvrir(a.stockage)), []);
+});
+
+/* ----------------------------------- second audit ------------------------------------ */
+
+cas("B26 un champ ajouté depuis les brouillons : deux onglets ne se renvoient pas la clé", () => {
+    const tablette = faireStockage();
+    const anciens = () => [champ("text", "nom"), champ("text", "prenom")];
+    const neufs = () => anciens().concat(champ("text", "ajout"));
+    saisir(ouvrir(tablette, anciens()), "nom", "X");
+    saisir(ouvrir(tablette, anciens()), "nom", "Y");
+
+    // La version neuve, deux onglets : l'un restaure X, l'autre Y. Plus aucun geste ensuite.
+    const a = ouvrir(tablette, neufs()), b = ouvrir(tablette, neufs());
+    const restaurerJusqua = (env, nom) => {
+        for (let i = 0; i < 4 && champDe(env, "nom").value !== nom; i += 1) {
+            env.avancer(1000);
+            restaurer(env);
+        }
+        assert.strictEqual(champDe(env, "nom").value, nom);
+    };
+    restaurerJusqua(a, "X");
+    restaurerJusqua(b, "Y");
+
+    const ecritures = tablette.ecritures;
+    for (let i = 0; i < 50; i += 1) { a.recevoir(); b.recevoir(); }
+    assert.ok(tablette.ecritures - ecritures <= 2, tablette.ecritures - ecritures + " écritures");
+});
+
+cas("B27 « Annuler » et « Effacer » se grisent sur une planche vide, et se dégrisent", () => {
+    const a = ouvrir(faireStockage());
+    const zone = a.zones[0];
+    zone.boutons = [{ disabled: false, style: {} }, { disabled: false, style: {} }];
+    const etats = () => zone.boutons.map((bouton) => bouton.disabled);
+    a.c.redessiner(zone);
+    assert.deepStrictEqual(etats(), [true, true]);
+    zone.traits = [{ points: [{ x: 0.5, y: 0.5 }], couleur: "#B03A2E", epaisseur: 2 }];
+    a.c.redessiner(zone);
+    assert.deepStrictEqual(etats(), [false, false]);
+    nouveauBilan(a);
+    assert.deepStrictEqual(etats(), [true, true]);
+});
+
+cas("B28 aucune fonction de premier niveau de script.js n'est déclarée deux fois", () => {
+    // La seconde remplace la première, sans un mot.
+    const noms = (SOURCE_EPROUVEE.match(/^(?:async )?function\b[\s*]*[^\s(]+/gm) || [])
+        .map((declaration) => declaration.replace(/^.*function[\s*]*/, ""));
+    assert.ok(noms.length > 50, "déclarations lues : " + noms.length);
+    assert.deepStrictEqual(noms.filter((nom, i) => noms.indexOf(nom) !== i), []);
+});
+
+/* ------------------------------- B12 : le tirage au hasard --------------------------- */
+
+/*
+ * Des gestes tirés au sort à graine fixe, sur jusqu'à trois onglets d'une même
+ * tablette : saisies qui s'ajoutent sans jamais remplacer, traits, « Restaurer »,
+ * « Ignorer », « Nouveau bilan », fiche vidée à la main, export déposé ou non,
+ * Chrome tué, rechargement, stockage plein, jours qui passent, horloge reculée,
+ * formulaire auquel il manque des cases.
+ *
+ * Chaque saisie porte un jeton unique. Un jeton entré dans le stockage ne doit en
+ * sortir que par un geste qui le désigne, par les 30 jours, ou parce que le PC l'a.
+ * BILAN_TIRAGE et BILAN_GRAINE allongent ou déplacent le tirage.
+ */
+const TRENTE_JOURS = 30 * 24 * 3600 * 1000;
+
+function hasard(graine) {
+    let etat = graine >>> 0;
+    return function (n) {
+        etat = (etat + 0x6D2B79F5) >>> 0;
+        let t = etat;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return (((t ^ (t >>> 14)) >>> 0) % n);
+    };
+}
+
+/** Les jetons d'une photo : « tN » dans un champ, x = N et y = -7 dans un trait. */
+function jetons(brut) {
+    if (typeof brut !== "string") return [];
+    return (brut.match(/t\d+;/g) || []).concat(
+        (brut.match(/"x":\d+,"y":-7/g) || []).map((m) => "t" + m.slice(4, -7) + ";"));
+}
+
+/** Une variable de la page, ou null si elle n'existe pas (code d'avant). */
+const lire = (env, nom) => vm.runInContext(
+    "typeof " + nom + " === 'undefined' ? null : " + nom, env.c);
+
+async function tirage(source, scenarios, graine) {
+    const bilan = { pertes: 0, gestes: 0, exemples: [], saisies: 0 };
+    let numero = 0;
+    for (let s = 0; s < scenarios; s += 1) {
+        const tire = hasard(graine + s);
+        const tablette = faireStockage();
+        const onglets = [];
+        const proteges = new Set(), rendus = new Set(), laches = new Set();
+        const journal = [];
+        const ouvrirOnglet = () => {
+            const champs = ["f0", "f1", "f2", "f3"].map((id) => champ("text", id));
+            // Un formulaire sur quatre n'a pas toutes les cases.
+            const reduit = tire(4) === 0;
+            const env = charger({ stockage: tablette, champs: reduit ? champs.slice(0, 3) : champs,
+                                  zones: reduit ? 1 : 2, horloge: true, source: source });
+            env.c.initSauvegarde();
+            onglets.push(env);
+        };
+        const tous = (ms) => onglets.forEach((env) => env.avancer(ms));
+        const ecran = (env) => jetons(JSON.stringify(env.c.collecterBilan()));
+        const entrees = () => coteEntier(tablette).bilans;
+        const stockes = () => jetons(tablette.contenu).concat(...entrees().map((e) => jetons(e.brut)));
+        const lacher = (liste) => liste.forEach((j) => { proteges.delete(j); laches.add(j); });
+        const proteger = (liste) => liste.forEach((j) => { if (!laches.has(j)) proteges.add(j); });
+        const expire = (e) => tablette.temps - e.depuis >= TRENTE_JOURS;
+
+        ouvrirOnglet();
+        const longueur = 8 + tire(40);
+        for (let g = 0; g < longueur; g += 1) {
+            if (!onglets.length) ouvrirOnglet();
+            const env = onglets[tire(onglets.length)];
+            const geste = tire(20);
+            journal.push(onglets.indexOf(env) + ":" + geste);
+            bilan.gestes += 1;
+            const avant = entrees();               // la purge peut retirer pendant le geste
+            if (geste < 6) {                       // saisir, avec ou sans la seconde qui suit
+                numero += 1;
+                bilan.saisies += 1;
+                if (geste === 5 && env.zones.length) {
+                    env.zones[tire(env.zones.length)].traits.push(
+                        { points: [{ x: numero, y: -7 }], couleur: "#B03A2E", epaisseur: 2 });
+                } else {
+                    const c = env.champs[tire(env.champs.length)];
+                    c.value += "t" + numero + ";";
+                }
+                env.elements["form-bilan"].ecouteurs.input();
+                if (tire(3)) tous(1200);
+            } else if (geste === 6) {
+                tous(15000);
+            } else if (geste === 7 || geste === 8) {
+                if (env.elements["btn-restaurer"] && barreVisible(env)) restaurer(env);
+            } else if (geste === 9) {
+                const bouton = env.elements["btn-abandonner"];
+                if (barreVisible(env) && !bouton.disabled) {
+                    // Ce que la barre montre est désigné : on le lit dans son texte.
+                    const vise = jetons(lire(env, "propose"));
+                    ignorer(env);
+                    lacher(vise);
+                }
+            } else if (geste === 10 || geste === 11) {
+                env.confirmer = tire(4) !== 0;
+                const vise = ecran(env).concat(jetons(lire(env, "ecrit")));
+                if (geste === 10) {
+                    nouveauBilan(env);
+                    if (env.confirmer) lacher(vise);
+                } else {
+                    env.champs.forEach((c) => { c.value = ""; });
+                    env.zones.forEach((z) => { z.traits = []; });
+                    lacher(vise);
+                    env.elements["form-bilan"].ecouteurs.input();
+                    if (tire(3)) tous(1200);
+                }
+                env.confirmer = true;
+            } else if (geste === 12) {             // export, déposé ou non
+                const vise = ecran(env);
+                env.pc.marque = vise.join("");     // le PDF porte ce qu'il montre
+                const depose = tire(3) !== 0;
+                const message = await exporter(env, !depose);
+                if (/déposé sur le PC/.test(message || "")) vise.forEach((j) => rendus.add(j));
+            } else if (geste === 13) {             // Chrome tué, ou onglet fermé
+                onglets.splice(onglets.indexOf(env), 1);
+            } else if (geste === 14) {
+                if (onglets.length < 3) ouvrirOnglet();
+            } else if (geste === 15) {             // rechargement
+                onglets.splice(onglets.indexOf(env), 1);
+                ouvrirOnglet();
+            } else if (geste === 16) {
+                tablette.plein = tablette.plein === null ? tablette.taille() + tire(3) * 200 : null;
+            } else if (geste === 17) {
+                if (tire(3) === 0) {
+                    tablette.temps += (tire(2) ? 31 : -40 + tire(70)) * 24 * 3600 * 1000;
+                    env.avancer(3600000);
+                }
+            } else if (geste === 18) {
+                const redessiner = env.c.redessiner;
+                env.c.redessiner = function (zone) {
+                    if (zone.traits.length) throw new Error("panne");
+                    return redessiner(zone);
+                };
+                if (barreVisible(env)) restaurer(env);
+                env.c.redessiner = redessiner;
+            } else {
+                tous(1000);
+            }
+
+            // Chaque onglet encore ouvert apprend ce que les autres ont fait.
+            for (let tour = 0; tour < 3; tour += 1) onglets.forEach((e) => e.recevoir());
+            if (geste === 7 || geste === 8 || geste === 18) ecran(env).forEach((j) => laches.delete(j));
+            // Les 30 jours désignent aussi ; puis rien d'autre ne doit avoir disparu.
+            avant.concat(entrees()).filter(expire).forEach((e) => lacher(jetons(e.brut)));
+            // Ce que la file a envoyé depuis, le PC l'a aussi.
+            tablette.recus.splice(0).forEach((c) => jetons(c).forEach((j) => rendus.add(j)));
+            const presents = new Set(stockes());
+            proteges.forEach(function (j) {
+                if (presents.has(j) || rendus.has(j)) return;
+                proteges.delete(j);
+                bilan.pertes += 1;
+                if (bilan.exemples.length < 3) {
+                    bilan.exemples.push("graine " + (graine + s) + " : " + j + " perdu après "
+                                        + journal.slice(-6).join(" "));
+                }
+            });
+            proteger(jetons(tablette.contenu));
+            entrees().filter((e) => !expire(e)).forEach((e) => proteger(jetons(e.brut)));
+        }
+    }
+    return bilan;
+}
+
+casAsync("B12 tirage au hasard à graine fixe : aucun bilan perdu, et un témoin qui perd", async () => {
+    const scenarios = Number(process.env.BILAN_TIRAGE || 500);
+    const graine = Number(process.env.BILAN_GRAINE || 1);
+    const depart = Date.now();
+    const juste = await tirage(SOURCE_EPROUVEE, scenarios, graine);
+    console.log("       " + scenarios + " scénarios, " + juste.gestes + " gestes, "
+        + juste.saisies + " saisies, " + juste.pertes + " perte(s), "
+        + Math.round((Date.now() - depart) / 1000) + " s");
+    assert.strictEqual(juste.pertes, 0, juste.exemples.join("\n"));
+
+    // Sans la mise de côté, le même tirage doit perdre : sinon il ne juge rien.
+    const morceaux = SOURCE.split(MUTATIONS.G1.avant);
+    assert.strictEqual(morceaux.length, 2, "motif du témoin introuvable");
+    const temoin = await tirage(morceaux.join(MUTATIONS.G1.apres), 60, graine);
+    console.log("       témoin sans mise de côté : " + temoin.pertes + " perte(s) sur 60 scénarios");
+    assert.ok(temoin.pertes > 0, "le témoin ne perd rien");
+});
+
 /* ================================== conclusion =============================== */
 
-const rouges = resultats.filter(function (r) { return !r.ok; });
-console.log("\n" + resultats.length + " cas, " + rouges.length + " en échec");
-if (rouges.length) {
-    rouges.forEach(function (r) { console.log("  rouge : " + r.nom); });
-    process.exit(1);
-}
+// Une promesse restée en suspens laisse Node sortir sans un mot : rouge tant que
+// la conclusion n'est pas atteinte.
+process.exitCode = 1;
+(async function () {
+    for (const differe of differes) {
+        try {
+            await differe.corps();
+            resultats.push({ nom: differe.nom, ok: true });
+            console.log("ok     " + differe.nom);
+        } catch (erreur) {
+            rouge(differe.nom, erreur);
+        }
+    }
+    const rouges = resultats.filter(function (r) { return !r.ok; });
+    console.log("\n" + resultats.length + " cas, " + rouges.length + " en échec");
+    if (rouges.length) {
+        rouges.forEach(function (r) { console.log("  rouge : " + r.nom); });
+        process.exit(1);
+    }
+    process.exitCode = 0;
+})();

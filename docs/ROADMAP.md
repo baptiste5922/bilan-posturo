@@ -2028,10 +2028,41 @@ gratuits.
 
 > **Ouverte le 1er décembre 2026**, par le contrat, l'audit et la revue de C6-T9.
 > Défauts **antérieurs**, présents en production sur `d43350a`, non aggravés par
-> C6-T9. Tâche candidate : à cadrer si la visite C1-T4b ou l'usage les montrent
-> réels.
+> C6-T9.
+>
+> **e1 (brouillon) codée le 23 décembre 2026** sur branche (`c6-t10-brouillon`, à fusionner après
+> le jour J), à auditer : mises en échec `docs/audits/C6-T10-mises-en-echec.md`, preuve au pixel
+> `docs/references-visuelles/CONSTAT-2026-12-23-C6-T10.md`. Essai sur la tablette dû.
+>
+> **e2 (restes de la file, dans la page) codée le 23 décembre 2026** sur la même branche, à
+> auditer : refusé gardé 10 s en file, « C'est fait » pendant la copie, deux onglets à stockage
+> plein, cause redite, nom libre dans le dossier choisi. Dossier Android réel non essayé.
+>
+> **Audit et revue corrigés le 23 décembre 2026** (contrat §13), à relire : nom du PDF et boutons
+> pendant l'export, une place par contenu, place libérée par le déposé, onglets à la même photo,
+> départ par la file noté, fichier vide retiré.
+>
+> **Restent ouverts** : F2 (une horloge avancée efface ce qui est de côté, à trancher avec la règle
+> des 30 jours) ; F3 (marque « sur le PC » non portée par l'entrée) ; O1 (nom du fichier en
+> console) et O2 (message de place toutes les 15 s), antérieurs ; tablette pleine et deux onglets
+> à la même photo. Après fusion avec C9-T4, compléter la phrase « L'adresse du PC a changé » du
+> mode d'emploi : les bilans gardés en haut de la page restent aussi à l'ancienne adresse.
+>
+> **Second audit, 23 décembre** : M3 (deux onglets sans fin) et F7 (boutons du stylet) corrigés ;
+> M4 couverte par une consigne (fermer les onglets avant la version neuve). Restent, sans code :
+> M4 dans le code (la saisie dans un onglet d'avant empile des copies partielles) ; F8 (boutons
+> gris pendant l'envoi sans un mot : annoncer « Export en cours… ») ; F9 (effacement pas encore
+> écrit quand un autre onglet reprend la photo : sauvegarder au passage en arrière-plan) ; F10
+> (`retirerVide` mesure puis retire : intervalle entre les deux).
+>
+> **Cadrage du 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons.
+> Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
+> autres pertes trouvées en décrivant les états. **e1** : le brouillon proposé et la saisie ne
+> partagent plus une place ; une seconde clé garde le premier, 30 jours au plus. **e2** : les
+> restes de C6-T11 dans la page, et un nom libre pour la copie dans le dossier de la tablette.
+> Part de `c6-t11-e2-serveur`, à fusionner après le jour J. Les restes du serveur vont à C6-T12.
 
-- **Effort :** S à M
+- **Effort :** L (e1 : M ; e2 : S à M)
 - **Process :** Allégé + audit — touche à la conservation d'un bilan en cours.
 - **Dépendances :** C6-T9 (livrée)
 - **Périmètre :** `formulaire/script.js` (`sauvegarder`, `proposerBrouillon`)
@@ -2169,7 +2200,7 @@ gratuits.
 **Hors périmètre de C6-T11, à cadrer :**
 
 - la copie dans le dossier choisi sur la tablette remplace un fichier du même nom
-  (deux bilans d'un même patient le même jour) ;
+  (deux bilans d'un même patient le même jour) : cadré par C6-T10, e2 ;
 - un bilan qui échoue toujours (Blob illisible, envoi de plus de 20 s) retient ceux
   qui le suivent dans la file ;
 - `navigator.storage.persist()` contre l'éviction du stockage de la tablette.

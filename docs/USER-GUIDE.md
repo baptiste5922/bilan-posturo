@@ -56,7 +56,12 @@ Fill in the form. Stylus annotations on the skeletal diagrams and the
 footprints are saved into the final PDF.
 
 > **The draft is saved automatically.** If the tablet shuts down or Chrome
-> closes, the entry is offered for recovery at the next launch.
+> closes, the entry is offered at the top of the page at the next launch.
+> **Restaurer** ("restore") puts it back on screen; what was there takes its
+> place at the top. **Ignorer** ("ignore") erases the offered assessment, and
+> only that one. You can start another assessment without choosing: the offered
+> one is then kept for 30 days. If it left for the PC while the page that exported
+> it was still open, it is erased at the next opening.
 >
 > A red message about the **draft** ("Un brouillon illisible a été écarté",
 > "Bilan restauré, sauf …", "Ce brouillon ne correspond pas…", "La
@@ -78,6 +83,9 @@ Tap the PDF generation button at the bottom of the form. Two things happen:
 
 1. The PDF is sent to the PC and lands in `<assessment folder>`
 2. A copy is downloaded onto the tablet
+
+With a chosen folder, a second assessment of the same patient on the same day is
+named "…-2.pdf": the first one stays.
 
 A coloured banner then says where the assessment is (the messages themselves
 are in French):
@@ -121,13 +129,15 @@ assessment needs something. It names nobody.
   30 seconds, without removing anything. Once the PDFs are copied to the PC, tap
   **C'est fait** ("done") and confirm: only the assessments shown are removed.
   Exporting the same patient again does not remove them. **If a PDF is not on the
-  tablet, redo the assessment.**
+  tablet, redo the assessment.** If the tablet is out of space ("La sauvegarde
+  automatique ne fonctionne pas"), this reminder disappears when the page closes:
+  write down the patient's name and tell support beforehand.
 - "… n'est enregistré nulle part" (saved nowhere): neither the PC nor the tablet
   has the PDF. Tell support.
 - "Ne fermez pas cette page : la saisie y est encore" (do not close this page,
-  what you typed is still in it): what is on screen is the only reliable trace of
-  an assessment. Do not close or reload the page. "Nouveau bilan" (new
-  assessment) and "Restaurer" (restore) warn before erasing it.
+  what you typed is still in it): the only reliable trace of an assessment is on
+  screen, or at the top of the page after "Restaurer". Do not close or reload the
+  page. "Nouveau bilan" (new assessment) and "Ignorer" warn before erasing it.
 - To send support a screenshot, **capture the assessment banner, not the list**:
   the list shows patient names.
 - "liste illisible" (unreadable list): close Chrome completely and reopen the
@@ -234,6 +244,10 @@ hour at most). The second **does nothing until an update address is written** in
 `config.json` (no connection at all: see `docs/mise-a-jour.md`, French). It also registers
 the firewall rule. `.\desinstaller-demarrage.ps1` removes the update task first, **refuses**
 while it is running (retry in a few minutes), and reverts to manual start.
+
+**After an update, close every tab of the form on the tablet before opening the new
+version.** A tab left on the old one keeps rewriting its draft: typing in it piles
+assessments up at the top of the page.
 
 **Permissions (C3-T3b).** The task runs `pythonw.exe` and `serveur\serveur.py` as SYSTEM, so
 the installer refuses to register it while an ordinary account can modify the Python it
