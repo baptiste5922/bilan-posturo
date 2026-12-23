@@ -337,10 +337,14 @@ def installer_aout(paquet, version_python, racine=RACINE):
     installe = os.path.join(REP, "python-aout.exe")
     telecharger("https://www.python.org/ftp/python/{0}/python-{0}-amd64.exe".format(version_python),
                 installe)
-    _, processus = consoles.lancer(
-        '"{}" /quiet InstallAllUsers=0 PrependPath=1 Include_test=0 InstallLauncherAllUsers=0'
-        .format(installe), False, REP)
-    consoles.kernel32.WaitForSingleObject(processus, 600000)
+    # Élevé : l'installeur lancé avec le jeton restreint de l'exécuteur s'arrête aussitôt. La
+    # portée « utilisateur seul » est la même (même compte, même profil).
+    code = subprocess.run([installe, "/quiet", "InstallAllUsers=0", "PrependPath=1",
+                           "Include_test=0", "InstallLauncherAllUsers=0"],
+                          stdin=subprocess.DEVNULL, timeout=600).returncode
+    dire("installeur d'août, code", code)
+    R.adapter("Annexe B.1 : Python d'août installé par « /quiet InstallAllUsers=0 » lancé élevé "
+              "(mêmes options que « Install Now » avec « Add python.exe to PATH »).")
     mineur = "".join(version_python.split(".")[:2])
     ancien = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Python", "Python" + mineur)
     R.juger("B.1", "Python {} pour l'utilisateur seul".format(version_python), "sous AppData",
