@@ -221,8 +221,17 @@ tâche (`.\desinstaller-demarrage.ps1`), puis, console administrateur,
 `icacls C:\BilanPosturo /inheritance:e` (l'héritage de `C:\` revient ; `mise-a-jour\`, protégé,
 n'est pas touché). **Ce geste rouvre la faille que cette tranche ferme** : l'héritage de `C:\`
 rend aux utilisateurs authentifiés le droit de modifier `serveur\`, que la tâche SYSTEM exécute,
-tant qu'elle est installée. Relancer `.\installer-demarrage.ps1` dès que la cause est levée. Un
-refus de l'installateur **après** la pose des droits le dit et donne ce même geste.
+tant qu'elle est installée. Relancer `.\installer-demarrage.ps1` dès que la cause est levée.
+
+**Ce premier geste ne suffit pas.** L'installateur réserve à SYSTEM et aux administrateurs la
+configuration et les clés, qui n'héritent donc de rien : `demarrer-serveur.bat` sans élévation ne
+peut plus les lire. Les rouvrir une à une, après le premier geste (noms par défaut, voir
+`config.json`) :
+`icacls C:\BilanPosturo\config.json /reset`, `icacls C:\BilanPosturo\cle.pem /reset`,
+`icacls C:\BilanPosturo\autorite-cle.pem /reset`. **Ce second geste rouvre à tous les comptes du
+PC, en lecture et en écriture,** l'empreinte du mot de passe, l'identité du cabinet et les clés
+privées. Relancer l'installateur les réserve de nouveau. Un refus de l'installateur qui survient
+**après un premier droit posé** le dit et donne ces deux gestes.
 
 Avant une installation à distance, faire passer le contrôle seul : il vérifie
 l'emplacement du script, `config.json`, `pythonw.exe` et ses droits, le dossier des bilans

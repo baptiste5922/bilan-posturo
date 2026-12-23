@@ -705,7 +705,7 @@ class GenerateurEnProcessusAPart(unittest.TestCase):
         # générateur y voyait une autorité « incomplète ». Les deux moitiés, ensemble.
         sain = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
         installation.reserver_les_cles(
-            self.bac, {"cle_privee": "cle.pem"}, lancer=lambda arguments: 0,
+            self.bac, {"cle_privee": "cle.pem"}, creer=lambda chemin: open(chemin, "xb").close(),
             lire=lambda chemin, recursif: [(os.path.basename(chemin), sain)],
             proprietaire=lambda chemin: installation.serveur.SID_ADMINISTRATEURS)
         for nom in ("autorite-cle.pem", "cle.pem"):
@@ -1443,6 +1443,24 @@ class CertificatSousWindows(PosteNu, unittest.TestCase):
         for _, sddl in installation.lire_droits_windows(chemin, False):
             protege, motif = installation.serveur.sddl_est_protege(sddl)
             self.assertTrue(protege, motif)
+
+    def test_une_cle_relue_juste_apres_sa_creation_est_deja_reservee(self):
+        # C3-T3e e3 : AUCUNE autre opération entre la création et la relecture. Sous la racine
+        # protégée, un fichier créé autrement hérite de la lecture des utilisateurs.
+        chemin = self.chemin("essai-nee-reservee.pem")
+        self.addCleanup(lambda: os.path.exists(chemin) and os.remove(chemin))
+        installation.creer_fichier_reserve(chemin)
+        lus = installation.lire_droits_windows(chemin, False)
+        self.assertEqual(len(lus), 1)
+        for _, sddl in lus:
+            protege, motif = installation.serveur.sddl_est_protege(sddl)
+            self.assertTrue(protege, motif)
+        self.assertEqual(installation.serveur.proprietaire_windows(chemin),
+                         serveur_sid_administrateurs())
+        self.assertEqual(os.path.getsize(chemin), 0)
+        # Et le générateur, qui l'ouvre en `O_TRUNC`, en garde les droits.
+        os.close(os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+        self.assertEqual(installation.lire_droits_windows(chemin, False), lus)
 
     def test_le_dossier_pour_la_tablette_ne_porte_que_le_certificat_public(self):
         self.assertEqual(sorted(os.listdir(self.pour_la_tablette)),

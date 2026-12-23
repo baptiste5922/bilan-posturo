@@ -327,6 +327,114 @@ def lire_droits_windows(chemin, recursif=False):
         shutil.rmtree(prive, ignore_errors=True)
 
 
+# --------------------------------------------------------------------------
+# Pose des droits d'un secret, en une seule opération (C3-T3e e3)
+# --------------------------------------------------------------------------
+
+# Propriétaire Administrateurs, liste protégée (aucun héritage), SYSTEM et Administrateurs seuls.
+# `icacls` ne sait l'obtenir qu'en trois appels, dont `/reset`, qui rend pour un instant au fichier
+# les droits hérités de la racine, lisible des utilisateurs : un secret déjà rempli y devenait
+# lisible, et une clé neuve y naissait ouverte.
+SDDL_SECRET = "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)"
+
+
+def _api_des_droits():
+    """(ctypes, advapi32, kernel32, SECURITY_ATTRIBUTES), prototypes déclarés. Chargés à l'appel,
+    jamais à l'import : le module s'importe aussi sous Linux et macOS."""
+    import ctypes
+    pointeur, mot, booleen = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int
+
+    class Attributs(ctypes.Structure):
+        _fields_ = [("nLength", mot), ("lpSecurityDescriptor", pointeur),
+                    ("bInheritHandle", booleen)]
+
+    avance = ctypes.WinDLL("advapi32", use_last_error=True)
+    noyau = ctypes.WinDLL("kernel32", use_last_error=True)
+    avance.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        ctypes.c_wchar_p, mot, ctypes.POINTER(pointeur), ctypes.POINTER(mot)]
+    avance.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = booleen
+    avance.GetSecurityDescriptorOwner.argtypes = [
+        pointeur, ctypes.POINTER(pointeur), ctypes.POINTER(booleen)]
+    avance.GetSecurityDescriptorOwner.restype = booleen
+    avance.GetSecurityDescriptorDacl.argtypes = [
+        pointeur, ctypes.POINTER(booleen), ctypes.POINTER(pointeur), ctypes.POINTER(booleen)]
+    avance.GetSecurityDescriptorDacl.restype = booleen
+    avance.SetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_int, mot, pointeur, pointeur, pointeur, pointeur]
+    avance.SetNamedSecurityInfoW.restype = mot
+    noyau.CreateFileW.argtypes = [
+        ctypes.c_wchar_p, mot, mot, ctypes.POINTER(Attributs), mot, mot, pointeur]
+    noyau.CreateFileW.restype = pointeur
+    noyau.CloseHandle.argtypes = [pointeur]
+    noyau.CloseHandle.restype = booleen
+    noyau.LocalFree.argtypes = [pointeur]
+    noyau.LocalFree.restype = pointeur
+    return ctypes, avance, noyau, Attributs
+
+
+def _echec_windows(fonction, code):
+    # Le nom de l'appel et le code, jamais de chemin : le message finit dans un refus.
+    return OSError("%s a échoué (code %d)" % (fonction, code))
+
+
+def _descripteur_des_secrets(ctypes, avance):
+    """Le descripteur binaire de SDDL_SECRET. Alloué par Windows : à rendre par LocalFree."""
+    descripteur = ctypes.c_void_p()
+    # SDDL_REVISION_1 = 1
+    if not avance.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            SDDL_SECRET, 1, ctypes.byref(descripteur), None):
+        raise _echec_windows("ConvertStringSecurityDescriptorToSecurityDescriptorW",
+                             ctypes.get_last_error())
+    return descripteur
+
+
+def creer_fichier_reserve(chemin):
+    """Crée `chemin` VIDE, SDDL_SECRET posé À LA CRÉATION (`CreateFileW`) : il n'existe à aucun
+    instant sous des droits hérités, et aucun programme ne peut l'avoir ouvert avant qu'il soit
+    réservé. `CREATE_NEW` : un fichier déjà là est un échec, et un lien aussi, jamais suivi
+    (FILE_FLAG_OPEN_REPARSE_POINT). OSError sinon."""
+    ctypes, avance, noyau, Attributs = _api_des_droits()
+    descripteur = _descripteur_des_secrets(ctypes, avance)
+    try:
+        attributs = Attributs(ctypes.sizeof(Attributs), descripteur, 0)
+        # GENERIC_WRITE, aucun partage, CREATE_NEW = 1, NORMAL | OPEN_REPARSE_POINT.
+        poignee = noyau.CreateFileW(chemin, _GENERIC_WRITE, 0, ctypes.byref(attributs), 1,
+                                    0x80 | 0x00200000, None)
+        # INVALID_HANDLE_VALUE vaut -1 sur la largeur d'un pointeur.
+        if poignee is None or poignee == ctypes.c_void_p(-1).value:
+            raise _echec_windows("CreateFileW", ctypes.get_last_error())
+        noyau.CloseHandle(poignee)
+    finally:
+        noyau.LocalFree(descripteur)
+
+
+def reserver_fichier(chemin):
+    """Réserve un fichier EXISTANT : propriétaire, liste et protection en UN appel
+    (`SetNamedSecurityInfoW`), sans instant où il retrouverait les droits hérités. L'appel suit un
+    lien : `proteger_racine` les refuse tous avant. OSError sinon."""
+    ctypes, avance, noyau, _ = _api_des_droits()
+    descripteur = _descripteur_des_secrets(ctypes, avance)
+    try:
+        proprietaire, liste = ctypes.c_void_p(), ctypes.c_void_p()
+        present, defaut = ctypes.c_int(), ctypes.c_int()
+        if not avance.GetSecurityDescriptorOwner(
+                descripteur, ctypes.byref(proprietaire), ctypes.byref(defaut)):
+            raise _echec_windows("GetSecurityDescriptorOwner", ctypes.get_last_error())
+        if not avance.GetSecurityDescriptorDacl(
+                descripteur, ctypes.byref(present), ctypes.byref(liste), ctypes.byref(defaut)):
+            raise _echec_windows("GetSecurityDescriptorDacl", ctypes.get_last_error())
+        # Une liste absente donnerait tout à tous : on ne la pose jamais.
+        if not present.value or not liste.value:
+            raise _echec_windows("GetSecurityDescriptorDacl", 0)
+        # SE_FILE_OBJECT = 1 ; OWNER (0x1), DACL (0x4) et PROTECTED_DACL (0x80000000).
+        code = avance.SetNamedSecurityInfoW(
+            chemin, 1, 0x1 | 0x4 | 0x80000000, proprietaire, None, liste, None)
+        if code != 0:
+            raise _echec_windows("SetNamedSecurityInfoW", code)
+    finally:
+        noyau.LocalFree(descripteur)
+
+
 def _chemin_de_l_entree(demande, nom):
     """Le chemin complet d'une entrée de `icacls /save` : son nom est relatif au
     parent du dossier demandé ; la racine d'un volume a un nom vide."""
@@ -730,18 +838,27 @@ def fichiers_secrets(racine, config):
     return retenus
 
 
-def plan_d_un_secret(fichier, systeme, admins):
-    """Les trois appels qui réservent un fichier à SYSTEM et aux administrateurs. Propriétaire
-    BA comme les autres fichiers : `serveur.py --config` et `generer_autorite.py`, lancés sans
-    élévation, les ont créés au nom du praticien, et la relecture exige un propriétaire sûr
-    (audit C3-T3b). Un seul texte pour la protection de la racine et pour les clés neuves
-    (C3-T3d2), de sorte que l'une ne diverge pas de l'autre."""
-    return [[fichier, "/reset"],
-            [fichier, "/setowner", admins],
-            [fichier, "/inheritance:r", "/grant:r", systeme + ":F", admins + ":F"]]
+def defauts_de_reservation(fichier, lire=None):
+    """Les constats qui disent qu'un secret n'est pas réservé à SYSTEM et aux administrateurs,
+    LECTURE comprise : `defauts_de_droits` ne juge que l'écriture et le propriétaire. Échoue
+    fermé : des droits illisibles sont un constat."""
+    lire = lire or lire_droits_windows
+    constats = []
+    try:
+        for _, sddl in lire(fichier, False):
+            protege, motif = serveur.sddl_est_protege(sddl)
+            if not protege:
+                constats.append("%s : n'est pas réservé à SYSTEM et aux administrateurs (%s)"
+                                % (os.path.basename(fichier), motif))
+    except (OSError, ValueError, subprocess.SubprocessError) as erreur:
+        # Sans chemin : une expiration répète la commande, une erreur système nomme son fichier.
+        motif = (erreur.__class__.__name__ if isinstance(erreur, subprocess.SubprocessError)
+                 else getattr(erreur, "strerror", None) or erreur)
+        constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), motif))
+    return constats
 
 
-def plan_de_protection(racine, fichiers_racine, secrets_, bilans, fournitures=None):
+def plan_de_protection(racine, fichiers_racine, bilans, fournitures=None):
     """Les appels à icacls, dans l'ordre. Pure : rend des listes d'arguments.
 
     La racine d'abord, JAMAIS en récursif : `mise-a-jour\\` est protégé par maj.py et
@@ -751,10 +868,12 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans, fournitures=No
     pour son CRÉATEUR (`OW`, `LA` ou un SID, avec tous les droits) que `/inheritance:r`
     ne retire pas, et la relecture refuserait (relevé en CI, 10 décembre 2026) ; seul
     `/reset` la fait disparaître. Puis serveur\\ et formulaire\\, remis à zéro (ils
-    héritent alors de la racine), les fichiers de la racine un à un, les secrets
-    (remis à zéro puis réservés à SY et BA), enfin le dossier des bilans. `fournitures`
-    (C3-T3d2) : s'il existe, remis à zéro comme `serveur\\` ; `certificat` y lit les roues qu'il
-    exécute en administrateur."""
+    héritent alors de la racine), les fichiers de la racine un à un, enfin le dossier des
+    bilans. `fournitures` (C3-T3d2) : s'il existe, remis à zéro comme `serveur\\` ; `certificat` y
+    lit les roues qu'il exécute en administrateur.
+
+    Les secrets n'y sont pas (C3-T3e e3) : `proteger_racine` les réserve AVANT ce plan, en une
+    opération (`reserver_fichier`), et `fichiers_racine` ne doit pas les contenir."""
     systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
     utilisateurs = _sid(SID_UTILISATEURS)
     plan = [
@@ -773,8 +892,6 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans, fournitures=No
     for fichier in fichiers_racine:
         plan.append([fichier, "/reset"])
         plan.append([fichier, "/setowner", admins])
-    for fichier in secrets_:
-        plan.extend(plan_d_un_secret(fichier, systeme, admins))
     if bilans:
         # Le praticien garde sur ses PDF le geste qu'il a aujourd'hui ; SYSTEM n'y
         # exécute rien.
@@ -782,11 +899,12 @@ def plan_de_protection(racine, fichiers_racine, secrets_, bilans, fournitures=No
     return plan
 
 
-def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
+def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None, reserver=None):
     """Pose les droits du dossier de l'application, puis relit tout : refuse si un
     compte non sûr peut encore écrire. Rend le nombre d'opérations. Lève Refus."""
     refuser_hors_cabinet(racine)
     lancer = lancer or lancer_icacls
+    reserver = reserver or reserver_fichier
     config = lire_config(racine)
     # Avant le moindre effet, même si `controler` a déjà passé : la commande se lance seule.
     controler_parents_de_la_racine(racine, lire, proprietaire)
@@ -824,18 +942,61 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
         if _a_un_lien(chemin):
             raise Refus("%s est un lien ou une jonction : le retirer avant l'installation."
                         % os.path.relpath(chemin, racine))
+    secrets_ = fichiers_secrets(racine, config)
+    for fichier in secrets_:
+        # `reserver_fichier` suit un lien, et un secret peut vivre dans un sous-dossier que les
+        # parcours ci-dessus ne visitent pas.
+        if liens_dans_le_chemin(fichier):
+            raise Refus("%s passe par un lien ou une jonction : le retirer avant l'installation."
+                        % os.path.basename(fichier))
+        # Le `/reset /T` de ces dossiers rouvrirait un secret réservé avant lui.
+        for sous_dossier in ("serveur", "formulaire", DOSSIER_DES_FOURNITURES):
+            if serveur.chemin_contient(
+                    serveur.forme_comparable(os.path.join(racine, sous_dossier)),
+                    serveur.forme_comparable(fichier)):
+                raise Refus("%s est rangé dans %s, dont les droits sont remis à zéro : le placer "
+                            "à la racine du dossier de l'application et corriger config.json."
+                            % (os.path.basename(fichier), sous_dossier))
+        # Un second nom du même fichier (lien dur) n'est ni un lien ni une jonction : le `/reset`
+        # posé sur ce nom rendrait au secret, déjà réservé, les droits hérités de la racine.
+        try:
+            noms = os.stat(fichier).st_nlink
+        except OSError:
+            raise Refus("%s ne peut pas être examiné : vérifier les droits sur ce fichier."
+                        % os.path.basename(fichier))
+        if noms > 1:
+            raise Refus("%s porte un second nom (lien dur), qui le rouvrirait après sa "
+                        "réservation : en console administrateur, fsutil hardlink list <fichier> "
+                        "donne ses noms ; supprimer les autres, puis relancer l'installateur."
+                        % os.path.basename(fichier))
 
     if bilans:
         os.makedirs(bilans, exist_ok=True)
-    secrets_ = fichiers_secrets(racine, config)
-    ordinaires = [f for f in fichiers_racine if f not in secrets_]
-    plan = plan_de_protection(racine, ordinaires, secrets_, bilans, fournitures)
+    # Sur les formes comparables : un secret désigné autrement dans config.json (`./cle.pem`, une
+    # autre casse) passerait pour un fichier ordinaire et serait remis à zéro après sa réservation.
+    formes_des_secrets = {serveur.forme_comparable(f) for f in secrets_}
+    ordinaires = [f for f in fichiers_racine
+                  if serveur.forme_comparable(f) not in formes_des_secrets]
+    plan = plan_de_protection(racine, ordinaires, bilans, fournitures)
     # Dès la première commande, un refus laisse des droits à moitié posés : il le dit, et
     # dit comment revenir en arrière (la racine restreinte gêne `demarrer-serveur.bat`).
     retour = (" Les droits du dossier de l'application ont été modifiés avant ce refus. "
               "Pour revenir en arrière : console administrateur, icacls <dossier> "
-              "/inheritance:e (cela rouvre la faille tant que l'installation n'a pas "
+              "/inheritance:e, puis icacls <fichier> /reset sur config.json et sur les clés, "
+              "réservés en premier (cela rouvre la faille tant que l'installation n'a pas "
               "abouti : relancer l'installateur dès que la cause est levée).")
+    # Les secrets D'ABORD : réservés et protégés, ils n'héritent plus de ce que la racine va
+    # donner aux utilisateurs.
+    for rang, fichier in enumerate(secrets_):
+        try:
+            reserver(fichier)
+        except OSError as erreur:
+            # Au premier, rien n'a été posé : conseiller un `/reset` rouvrirait des secrets qu'une
+            # installation précédente avait réservés.
+            suite = retour if rang else (" Rien d'autre n'a été modifié : relancer "
+                                         "l'installateur dès que la cause est levée.")
+            raise Refus("Les droits de %s n'ont pas pu être posés : %s.%s"
+                        % (os.path.basename(fichier), erreur, suite))
     for arguments in plan:
         cible = "la racine" if arguments[0] == racine else os.path.relpath(arguments[0], racine)
         # Une expiration ou un icacls introuvable après le premier effet doit sortir par le
@@ -857,20 +1018,12 @@ def proteger_racine(racine=RACINE, lancer=None, lire=None, proprietaire=None):
                                       lire, proprietaire)
     if fournitures:
         constats += defauts_de_droits(fournitures, "arbre", True, lire, proprietaire)
-    lire_droits = lire or lire_droits_windows
     for fichier in secrets_:
-        try:
-            for _, sddl in lire_droits(fichier, False):
-                protege, motif = serveur.sddl_est_protege(sddl)
-                if not protege:
-                    constats.append("%s : n'est pas réservé à SYSTEM et aux administrateurs (%s)"
-                                    % (os.path.basename(fichier), motif))
-        except (OSError, ValueError, subprocess.SubprocessError) as erreur:
-            constats.append("%s : droits illisibles (%s)" % (os.path.basename(fichier), erreur))
+        constats += defauts_de_reservation(fichier, lire)
     if constats:
         raise Refus("Les droits posés ne sont pas ceux attendus (%s%s).%s"
                     % (" ; ".join(constats[:3]), " ; …" if len(constats) > 3 else "", retour))
-    return len(plan)
+    return len(secrets_) + len(plan)
 
 
 # --------------------------------------------------------------------------
@@ -1123,27 +1276,20 @@ def certificat_deja_en_place(adresse, racine, config, maintenant=None):
         return False
 
 
-def reserver_les_cles(racine, config, lancer=None, lire=None, proprietaire=None):
-    """Crée VIDES, et réserve à SYSTEM et aux administrateurs, les deux clés que le générateur
-    va écrire, AVANT qu'il n'y mette un octet.
+def reserver_les_cles(racine, config, creer=None, lire=None, proprietaire=None):
+    """Crée VIDES, et déjà réservées à SYSTEM et aux administrateurs, les deux clés que le
+    générateur va écrire, AVANT qu'il n'y mette un octet.
 
     Après `proteger-racine`, la racine donne la lecture aux utilisateurs par héritage, et le
     `0o600` d'`ecrire_cle` ne veut rien dire sous Windows : une clé écrite d'abord serait
     lisible de tout compte local jusqu'à la seconde protection, et un descripteur ouvert dans
-    l'intervalle le resterait. Le générateur ouvre ces fichiers en `O_TRUNC` : il en garde les
-    droits. La clé de l'autorité n'est préparée que si l'autorité est à créer (ni `autorite.crt`
-    ni sa clé n'existent) : un fichier de clé seul ferait refuser le générateur (« autorité
-    incomplète »). Une clé déjà là a été réservée par `proteger-racine`.
-
-    Réserve connue, versée à `docs/ROADMAP.md` (C3-T3d2, « fenêtre du fichier vide ») : jusqu'à la
-    fin de l'appel d'`icacls`, le fichier existe VIDE, avec les droits hérités de la racine. Aucun
-    octet de clé n'y est encore écrit, MAIS un descripteur qu'un programme déjà actif dans une
-    session ordinaire aurait ouvert pendant cet instant resterait valable après la pose des
-    droits, et lirait la clé écrite ensuite : la propriété « une clé n'existe jamais sous un droit
-    plus large » n'est donc tenue qu'à cette réserve près. Rend la liste des fichiers créés ici,
-    que `certificat` retire s'ils sont encore vides quand le générateur refuse."""
-    lancer = lancer or lancer_icacls
-    systeme, admins = _sid(serveur.SID_SYSTEME), _sid(serveur.SID_ADMINISTRATEURS)
+    l'intervalle le resterait. Le fichier naît donc réservé (`creer_fichier_reserve`, C3-T3e e3) :
+    le générateur l'ouvre en `O_TRUNC` et en garde les droits. La clé de l'autorité n'est préparée
+    que si l'autorité est à créer (ni `autorite.crt` ni sa clé n'existent) : un fichier de clé seul
+    ferait refuser le générateur (« autorité incomplète »). Une clé déjà là a été réservée par
+    `proteger-racine`. Rend la liste des fichiers créés ici, que `certificat` retire s'ils sont
+    encore vides quand le générateur refuse."""
+    creer = creer or creer_fichier_reserve
     autorite_cert = os.path.join(racine, serveur.NOM_AUTORITE_CERT)
     autorite_cle = os.path.join(racine, serveur.NOM_AUTORITE_CLE)
     creees = []
@@ -1154,23 +1300,19 @@ def reserver_les_cles(racine, config, lancer=None, lire=None, proprietaire=None)
         if os.path.lexists(chemin):
             continue
         try:
-            os.close(os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-        except OSError:
-            raise Refus("Une clé n'a pas pu être préparée (%s)." % os.path.basename(chemin))
+            creer(chemin)
+        except OSError as erreur:
+            _retirer_les_cles_vides(creees)
+            # Le code de Windows, pas le message d'une autre erreur : il porterait un chemin.
+            raise Refus("Une clé n'a pas pu être créée réservée à SYSTEM et aux administrateurs "
+                        "(%s, %s) : rien n'a été écrit."
+                        % (os.path.basename(chemin), erreur.strerror or erreur))
         creees.append(chemin)
-        for arguments in plan_d_un_secret(chemin, systeme, admins):
-            try:
-                code = lancer(arguments)
-            except (OSError, subprocess.SubprocessError):
-                code = None
-            if code != 0:
-                _retirer_les_cles_vides(creees)
-                raise Refus("Les droits d'une clé n'ont pas pu être posés avant sa création "
-                            "(%s) : rien n'a été écrit." % os.path.basename(chemin))
         defauts = defauts_de_droits(chemin, "arbre", False, lire, proprietaire)
+        defauts += defauts_de_reservation(chemin, lire)
         if defauts:
             _retirer_les_cles_vides(creees)
-            raise Refus("Une clé n'est pas réservée à SYSTEM et aux administrateurs avant sa "
+            raise Refus("Une clé n'est pas réservée à SYSTEM et aux administrateurs à sa "
                         "création (%s) : rien n'a été écrit." % " ; ".join(defauts[:3]))
     return creees
 
@@ -1193,7 +1335,7 @@ def _sans_adresse(texte, adresse):
 
 
 def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=None,
-               maintenant=None, lancer=None):
+               maintenant=None, creer=None):
     """Fabrique l'autorité et le certificat du serveur (`generer_autorite.py`), avec les roues
     épinglées de `fournitures\\roues\\`. Rend le message de réussite. Lève Refus.
 
@@ -1229,7 +1371,7 @@ def certificat(adresse, racine=RACINE, lire=None, proprietaire=None, generateur=
                         % " ; ".join(defauts[:3]))
         for _, octets in roues:
             extraire_une_roue(octets, dossier)
-        creees = reserver_les_cles(racine, config, lancer, lire, proprietaire)
+        creees = reserver_les_cles(racine, config, creer, lire, proprietaire)
         code, sortie = (generateur or lancer_le_generateur)(racine, dossier, adresse)
     except subprocess.TimeoutExpired:
         _retirer_les_cles_vides(creees)
