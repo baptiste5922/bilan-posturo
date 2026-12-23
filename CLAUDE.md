@@ -9,7 +9,7 @@ août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bila
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
 (vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01` (`25364a6`). Attendent sur leur branche,
-relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour` (répétés ensemble, verts), puis `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur` et `c6-t11-e1-navigateur` (avec e2).
+relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`, `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur`, `c6-t11-e1-navigateur`, `c6-t11-e2-serveur` (les onze répétées ensemble, CI verte : `repetition-fusion-finale`), puis `c3-t4-recette`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -45,7 +45,7 @@ relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`,
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | Tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | Tests Python + 20 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -91,13 +91,13 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C0 | Cadre juridique et licence | T1 **livré** ; **T2 rédigée** (modèles dans `docs/juridique/`, ignoré par Git), relecture d'un conseil à faire |
 | C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b, **T7 (un seul espace d'`id`) livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
-| C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`), T3e4 (cartes réseau) sur branche** ; VM à faire ; T3f, T4 |
+| C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`), T3e4 (cartes réseau) sur branche** ; VM à faire ; **T4 (recette) écrite, à éprouver** ; T3f |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate ; **T11 (file d'attente : faux « déposé », doublons, refus perdu) : e1 (écran) sur branche, e2 (serveur) en cours** |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; **T11 (file d'attente : e1 écran, e2 serveur) sur branche** ; T10 (brouillon) et T12 (aucun bilan écrasé) en cadrage |
 | C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI), T3a (file dans un vrai Chrome) sur branche** ; T3 : essai sur la tablette dû |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
-| C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
+| C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) ; **T4 (paquet propre à chaque client) en cadrage** |
 
 **Décisions métier du 3 novembre**, en tête de `docs/ROADMAP.md` : pas de tunnel de support, mises à jour
 tirées et signées, grâce puis export bloqué, révision annuelle incluse, journaux conservés six mois.
@@ -136,8 +136,8 @@ bilans réels : `docs/production/mise-a-niveau-cabinet-01.md`. **Reste la répé
 (annexe B, Baptiste) ; une correction de code déplace l'étiquette et oblige à répéter.
 D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 2 183 Python sur `c7-t4-recette-parc` (sautés sur le Mac : bacs Windows) et 19 suites Node, verts
-au 22 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
+**Tests :** 2 239 Python sur les onze branches réunies (sautés sur le Mac : bacs Windows) et 20 suites Node, verts
+au 23 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.14. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
@@ -157,7 +157,7 @@ au démarrage du PC (C3-T2a). Avant le premier client hors pilote, trancher D-O1
 `docs/schema-formulaire.md`, dont un export d'essai **sur sa tablette** : refusé
 au-delà de 1 192 px ; sous ~735 px, une grille de 20 lignes se coupe en deux pages.
 
-**Avant d'envoyer le paquet au prospect** : fiches `docs/essais/C3-T3a-windows.md`, `C3-T3d-windows.md`
+**Avant d'envoyer le paquet au prospect** : **C9-T4** (il porte encore le mode d'emploi et la fiche de secours du pilote), fiches `docs/essais/C3-T3a-windows.md`, `C3-T3d-windows.md`
 (§6 tablette réelle, §7 VM neuve) et `C3-T3e-windows.md` — **Windows x64 exigé, pas de VM sur le Mac M2**, et R1 à R3 du contrat C3-T3e (Baptiste). Et annoncer à la praticienne
 pilote que l'historique de `journal.log` partira en bloc vers février 2027.
 À la visite, lancer une fois `demarrer-serveur.bat` et lire la sortie : un
@@ -166,6 +166,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-23 — Le PC répond toujours, et n'écrit qu'une fois](docs/resumes/2026-12-23-pc-repond-toujours.md) :
+  C6-T11 e2 livrée sur branche ; onze branches réunies, CI 11/11 ; recette C3-T4 écrite, C9-T4 ouverte.
 - [2026-12-23 — L'écran dit vrai sur chaque bilan](docs/resumes/2026-12-23-ecran-dit-vrai.md) :
   C6-T11 e1 livrée sur branche, conforme sous réserve au troisième passage ; e2 à livrer avec elle.
 - [2026-12-23 — Une carte illisible n'arrête plus l'installation](docs/resumes/2026-12-23-carte-reseau.md) :
@@ -174,8 +176,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   C7-T3a livrée sur branche ; quatorze défauts de la file décrits, correction C6-T11 en cours.
 - [2026-12-22 — Le vrai paquet, sur un Windows neuf, à chaque CI](docs/resumes/2026-12-22-recette-du-parc.md) :
   C7-T4 livrée sur branche ; six fusions répétées sans conflit ; défaut du double-clic (étape 3) corrigé par e4.
-- [2026-12-22 — Désinstaller sans rien perdre](docs/resumes/2026-12-22-retour.md) :
-  C3-T3e e2 livrée sur branche, audit CONFORME au réaudit ; C3-T3e écrite en entier, fiche VM à jouer.
 
 ## Comment on travaille ici
 
