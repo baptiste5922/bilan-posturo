@@ -318,8 +318,8 @@ Deux endroits portent l'essentiel du soin :
 - **`appliquer_trio`** — son `except BaseException` relance le serveur dès
   qu'une demande d'arrêt est **partie sans refus lu** (et pas seulement
   « acceptée » : les deux réponses peuvent se perdre). Sans ce filet, le
-  serveur resterait arrêté, puisqu'il a quitté en code 0 et que la tâche
-  planifiée ne le relancera pas.
+  serveur resterait arrêté jusqu'à la prochaine relance de sa tâche (cinq minutes
+  au plus), ou pour de bon chez un cabinet installé avant C6-T14.
 - **`basculer`** — tout échec, `KeyboardInterrupt` compris, passe par
   `revenir_a_la_sauvegarde`. C'est la promesse « tout ce qui a été touché se
   défait », et elle tient en un seul endroit.

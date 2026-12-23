@@ -47,6 +47,9 @@ if (-not (Get-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue))
     exit 0
 }
 
+# Desactivee d'abord : elle relance le serveur toutes les cinq minutes, et un serveur
+# relance entre l'arret et le retrait survivrait a sa tache.
+Disable-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue | Out-Null
 Stop-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName $NOM_TACHE -Confirm:$false
 

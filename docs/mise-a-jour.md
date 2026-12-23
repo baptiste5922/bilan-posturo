@@ -80,7 +80,7 @@ Ce que fait la commande, dans l'ordre :
    `--calme-minutes`. Refus : code de sortie 3, rien n'a changé, on recommence plus tard. Un dépôt qui ne progresse plus depuis
    deux minutes (tablette éteinte en pleine émission) ne compte plus comme « en
    cours » ; un dépôt lent mais qui avance, si. **Dès que le serveur a accepté**,
-   il quitte (code 0) et la tâche ne le relance pas : quoi qu'il arrive ensuite, le
+   il quitte (code 0), et sa tâche peut attendre cinq minutes : quoi qu'il arrive ensuite, le
    client le relance et vérifie `/sante` avant de rendre la main.
 5. **Bascule** : les fichiers sont remplacés un par un, jamais le dossier entier.
 6. **Contrôle** : la tâche relance le serveur, `/sante` doit répondre dans la
@@ -188,11 +188,12 @@ qui ne se recopient pas sur la racine mais se traitent à part :
   avant cette mise à jour), **effacer** `mise-a-jour\installe.json`. Oublier ce
   geste ferait juger, à la montée suivante, `SCHEMA_MODIFIE_LOCALEMENT` sur un
   schéma que personne n'a retouché, et effacer les fichiers d'une liste périmée ;
-- laisser `etat.json` à `repos` (ou lancer `python serveur\maj.py reprendre`, qui
-  n'a alors rien à faire).
+- effacer `serveur\__pycache__`.
 
-Effacer ensuite `serveur\__pycache__`, redémarrer la tâche, et vérifier `/sante`
-puis `/etat`.
+Ensuite seulement, **réactiver puis démarrer** la tâche, et vérifier `/sante` puis
+`/etat`. Si `etat.json` n'est pas à `repos`, lancer enfin
+`python serveur\maj.py reprendre` : **jamais tant que la tâche est désactivée**, la
+reprise ne pourrait pas relancer le serveur et échouerait.
 
 ## 7. La mise à jour automatique (C5-T2b)
 

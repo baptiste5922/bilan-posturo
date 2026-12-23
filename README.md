@@ -138,7 +138,7 @@ python serveur/serveur.py
 ```
 
 Registers two scheduled tasks, both as SYSTEM: `BilanPosturo` — at system startup,
-restarted up to five times — and `BilanPosturo-MiseAJour` — the update client
+restarted within five minutes — and `BilanPosturo-MiseAJour` — the update client
 (`serveur\maj.py verifier`), run three minutes after startup and then every hour, one
 hour at most, **inactive until an update address is configured**. It also opens the
 firewall port and prints the address to use on the tablet.

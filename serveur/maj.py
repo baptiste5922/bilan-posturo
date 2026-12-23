@@ -1796,7 +1796,7 @@ def demander_arret(racine, port, calme_secondes, demarrage,
     ARRET_SANS_REPONSE, et le serveur tourne peut-être encore : on n'y touche pas.
 
     `acceptation` (un dict) reçoit `accepte = True` dès que le serveur a accepté :
-    à partir de là il quitte avec le code 0, que la tâche planifiée ne relance pas,
+    à partir de là il quitte, sa tâche peut attendre cinq minutes pour le relancer,
     et TOUTE sortie de l'appelant doit passer par `assurer_serveur`."""
     jeton = secrets.token_hex(16)
     demande = chemin_maj(racine, serveur.DEMANDE_ARRET)

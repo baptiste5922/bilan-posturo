@@ -238,7 +238,7 @@ Installed once, as administrator:
 ```
 
 It registers **two** scheduled tasks, both as SYSTEM: `BilanPosturo` (at system
-startup, restarted up to five times) and `BilanPosturo-MiseAJour`, the update client
+startup, restarted within five minutes) and `BilanPosturo-MiseAJour`, the update client
 (`python serveur\maj.py verifier`, three minutes after startup and then every hour, one
 hour at most). The second **does nothing until an update address is written** in
 `config.json` (no connection at all: see `docs/mise-a-jour.md`, French). It also registers

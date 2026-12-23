@@ -2248,6 +2248,9 @@ gratuits.
   mise à jour arrête de force tout serveur relancé pendant la pose des fichiers.
 - **Reste dû :** l'essai après un vrai redémarrage du PC, sur Windows x64. Un cabinet déjà installé
   n'obtient la relance qu'en rejouant l'installateur, le pilote compris.
+- **Restes de l'audit, à cadrer :** `maj.py` devrait refuser une tâche **désactivée** avant tout arrêt du
+  serveur (`existe()` la dit présente, puis `/Run` échoue) ; une tâche oubliée désactivée n'apparaît ni
+  sur `/etat` ni dans `technique.log`.
 
 ---
 

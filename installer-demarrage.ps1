@@ -283,11 +283,18 @@ Write-Host "Dossier des bilans : inscriptible par SYSTEM."
 # l'ancien serveur, d'avant les droits, continuerait de repondre.
 $existante = Get-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue
 if ($existante -and $existante.State -eq 'Running') {
-    Stop-ScheduledTask -TaskName $NOM_TACHE
-    $limiteArret = (Get-Date).AddSeconds(15)
-    while ((Get-Date) -lt $limiteArret -and
-           (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
-        Start-Sleep -Milliseconds 250
+    # Desactivee le temps de l'arret, sinon elle se relancerait pendant l'attente.
+    # Toujours reactivee : desactivee, elle ne demarrerait plus, meme avec le PC.
+    try {
+        Disable-ScheduledTask -TaskName $NOM_TACHE | Out-Null
+        Stop-ScheduledTask -TaskName $NOM_TACHE
+        $limiteArret = (Get-Date).AddSeconds(15)
+        while ((Get-Date) -lt $limiteArret -and
+               (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
+            Start-Sleep -Milliseconds 250
+        }
+    } finally {
+        Enable-ScheduledTask -TaskName $NOM_TACHE | Out-Null
     }
 }
 

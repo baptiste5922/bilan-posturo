@@ -720,6 +720,28 @@ def defauts_de_la_relance(texte):
     return defauts
 
 
+def defauts_de_l_arret(installateur, desinstallateur):
+    """C6-T14, audit F1 : la tâche se relance seule. On la désactive avant de l'arrêter,
+    et l'installateur la réactive dans un `finally` : oubliée désactivée, elle ne
+    démarrerait plus, même avec le PC."""
+    defauts = []
+    installateur = _retirer_commentaires(installateur)
+    desinstallateur = _retirer_commentaires(desinstallateur)
+    if not re.search(r"try\s*\{\s*Disable-ScheduledTask -TaskName \$NOM_TACHE \| Out-Null\s+"
+                     r"Stop-ScheduledTask -TaskName \$NOM_TACHE\s", installateur):
+        defauts.append("installateur : la tâche n'est pas désactivée avant l'arrêt")
+    arret = installateur.find("Stop-ScheduledTask -TaskName $NOM_TACHE")
+    suite = installateur[arret:installateur.find("Register-ScheduledTask -TaskName $NOM_TACHE ")]
+    if not re.search(r"\}\s*finally\s*\{\s*Enable-ScheduledTask -TaskName \$NOM_TACHE \| Out-Null\s*\}",
+                     suite):
+        defauts.append("installateur : la tâche peut rester désactivée")
+    rangs = [desinstallateur.find(v + "-ScheduledTask -TaskName $NOM_TACHE ")
+             for v in ("Disable", "Stop", "Unregister")]
+    if min(rangs) < 0 or rangs != sorted(rangs):
+        defauts.append("désinstallateur : désactiver, arrêter, puis retirer")
+    return defauts
+
+
 def defauts_du_desinstallateur(texte):
     """B14 : retire les deux tâches, celle de mise à jour d'abord, et refuse tant
     qu'elle tourne."""
@@ -772,6 +794,22 @@ class SecondeTache(unittest.TestCase):
 
     def test_la_tache_du_serveur_est_relancee(self):
         self.assertEqual(defauts_de_la_relance(self.installateur), [])
+
+    def test_la_tache_est_desactivee_le_temps_de_l_arret(self):
+        i, d = self.installateur, self.desinstallateur
+        self.assertEqual(defauts_de_l_arret(i, d), [])
+        cas = {
+            "installateur sans désactivation": (self.muter(
+                i, "Disable-ScheduledTask -TaskName $NOM_TACHE | Out-Null", ""), d),
+            "jamais réactivée": (self.muter(
+                i, "Enable-ScheduledTask -TaskName $NOM_TACHE | Out-Null", ""), d),
+            "réactivée hors du finally": (self.muter(i, "    } finally {\r\n        Enable-", "    }\r\n    if ($true) {\r\n        Enable-"), d),
+            "désinstallateur sans désactivation": (i, self.muter(
+                d, "Disable-ScheduledTask -TaskName $NOM_TACHE ", "Get-ScheduledTask -TaskName $NOM_TACHE ")),
+        }
+        for nom, (installateur, desinstallateur) in cas.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_de_l_arret(installateur, desinstallateur), nom)
 
     def test_la_garde_de_la_relance_mord(self):
         t = self.installateur
@@ -2036,7 +2074,8 @@ class DroitsDeLInstallateur(unittest.TestCase):
             "sonde non retirée dans un finally": self.muter(
                 t, "} finally {\n    Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false -ErrorAction SilentlyContinue\n}",
                 "} finally {\n    Write-Host 'fin'\n}"),
-            "sonde sans finally": self.muter(t, "} finally {", "}\nif ($true) {"),
+            "sonde sans finally": self.muter(
+                t, "} finally {\n    Unregister-", "}\nif ($true) {\n    Unregister-"),
             "sonde orpheline non retirée": self.muter(
                 t, "Unregister-ScheduledTask -TaskName $NOM_TACHE_SONDE -Confirm:$false -ErrorAction SilentlyContinue\n$resultatSonde = $null",
                 "$resultatSonde = $null"),
