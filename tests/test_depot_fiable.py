@@ -20,7 +20,6 @@ du dépôt. Seul le redémarrage (V1) lance un vrai processus.
 import ast
 import base64
 import http.client
-import io
 import json
 import os
 import re
