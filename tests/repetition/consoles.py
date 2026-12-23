@@ -332,5 +332,5 @@ class Console(object):
         if kernel32.WaitForSingleObject(self.processus, 8000) != 0x102:
             return "fermée par sa croix"
         subprocess.run(["taskkill", "/PID", str(self.pid), "/T", "/F"],
-                       capture_output=True, creationflags=SANS_FENETRE)
+                       capture_output=True, stdin=subprocess.DEVNULL, creationflags=SANS_FENETRE)
         return "arbre de processus terminé"

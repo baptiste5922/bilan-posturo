@@ -11,17 +11,19 @@ permissions:
   contents: read
 
 jobs:
-  sonde:
+  nominal:
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-2025
             embarque: amd64
+            python_aout: "3.14.7"
           - os: windows-11-arm
             embarque: arm64
+            python_aout: "3.14.7"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Python embarqué du pilote (hors PATH et hors registre)
         shell: pwsh
@@ -34,6 +36,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Sonde
+      - name: Répétition
         shell: pwsh
-        run: C:\rep\py\pilote.exe -u tests\repetition\sonde.py
+        run: C:\rep\py\pilote.exe -u tests\repetition\jour_j.py --python-aout ${{ matrix.python_aout }}
