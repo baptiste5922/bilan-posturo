@@ -2651,6 +2651,30 @@ détermine le prix du setup **et** le plafond de croissance.
   révision annuelle.
 - **Critères d'acceptation :** la réponse est écrite dans les CGV et tarifée.
 
+### C9-T4 — Le paquet d'un client ne porte rien d'un autre, et dit vrai
+
+> **État : cadrée le 23 décembre 2026** (contrat `docs/contrats/C9-T4.md`, branche
+> `c9-t4-paquet-propre`), rien n'est écrit. Deux livraisons : **e1** (page de secours
+> selon le client, mode d'emploi du praticien, partie technique hors du paquet,
+> `docs/PAQUET.txt`, garde dérivée du paquet fabriqué) et **e2** (dérogation de
+> chiffrement reconduite au double-clic, sur un mot tapé et consigné).
+> **Préalable à l'envoi au premier client hors pilote**, avec D-O1 et D-O2.
+
+- **Effort :** M (e1 : M ; e2 : S)
+- **Process :** Complet — textes et code installés chez un client.
+- **Dépendances :** C3-T3e, C3-T4, C9-T2
+- **Périmètre :** `outils/faire-paquet.sh`, `outils/paquet/`, `docs/Mode_emploi.md`,
+  `docs/LISEZMOI.txt`, `docs/exploitation.md`, `installer-poste.ps1`, trois messages
+  du formulaire
+- **Travail :** retirer du paquet les valeurs, le formulaire de secours et les
+  consignes du cabinet pilote ; ne donner au praticien que des gestes possibles sur un
+  PC sans Python ; dire quel paquet est posé. Le pilote garde sa fiche de secours à
+  l'octet, et `maj.py` ne change pas.
+- **Critères d'acceptation :** le paquet d'un client fictif ne contient aucune valeur
+  du pilote, lue dans le commit en production et jamais écrite dans le test ; les
+  versions installées acceptent le paquet neuf ; un PC en dérogation se réinstalle au
+  double-clic, avec une ligne consignée de plus.
+
 ---
 
 ## C10 — Hors périmètre V2
@@ -2685,6 +2709,7 @@ C3-T2 certificat ──► C3-T3 installateur ──► C3-T4 recette
 C5-T1 signature ──► C5-T2 client de MAJ ──► C5-T3 publication
 C8-T1a licence signée ──► C8-T1b renouvellement (après C5-T3, D9, D-M3)
 C9-T1 feuille de route ──► C9-T2 atelier ──► C9-T3 politique
+C3-T4 recette ──► C9-T4 paquet propre ──► premier client hors pilote
 C6, C7 au fil de l'eau, chaque tâche avec ses tests
 ```
 
