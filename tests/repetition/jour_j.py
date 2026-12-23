@@ -42,7 +42,7 @@ CANDIDAT = "25364a6a0c5ef764b765e89654df090cb20822b4"
 REP = r"C:\rep"
 RACINE = r"C:\BilanPosturo"
 GIT = r"C:\Program Files\Git\bin\git.exe"
-SH = r"C:\Program Files\Git\usr\bin\sh.exe"
+SH = r"C:\Program Files\Git\bin\bash.exe"
 PROFIL = os.environ["USERPROFILE"]
 TELECH = os.path.join(PROFIL, "Downloads")
 UTILISATEUR = "cabinet"
@@ -178,10 +178,14 @@ def telecharger(url, destination):
         shutil.copyfileobj(r, f)
 
 
+# L'autorité d'août, là où elle a été créée (variante B : hors de la racine finale).
+AUTORITE = [os.path.join(RACINE, "autorite.crt")]
+
+
 def requete(chemin, hote="localhost", auth=True, methode="GET", corps=None, entetes=None,
             delai=15):
     """Une requête HTTPS jugée avec la seule autorité créée en août."""
-    contexte = ssl.create_default_context(cafile=os.path.join(RACINE, "autorite.crt"))
+    contexte = ssl.create_default_context(cafile=AUTORITE[0])
     # Un navigateur n'applique pas le mode strict que Python 3.13 ajoute par défaut.
     contexte.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
     liaison = http.client.HTTPSConnection(hote, 8000, context=contexte, timeout=delai)
@@ -234,13 +238,17 @@ def processus_serveur():
 
 def preparer_le_poste():
     debut = time.time()
-    ps(r"""
+    dire(ps(r"""
 $cles = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
-foreach ($p in (Get-ItemProperty $cles | Where-Object { $_.DisplayName -match '^Python' })) {
-    if ($p.PSChildName -like '{*}') {
-        Start-Process msiexec -ArgumentList '/x', $p.PSChildName, '/qn', '/norestart' -Wait
+foreach ($passe in 1..5) {
+    foreach ($p in (Get-ItemProperty $cles | Where-Object { $_.DisplayName -match '^Python' })) {
+        if ($p.PSChildName -like '{*}') {
+            $r = Start-Process msiexec -ArgumentList '/x', $p.PSChildName, '/qn', '/norestart' -Wait -PassThru
+            if ($r.ExitCode -ne 0) { "msiexec {0} : {1}" -f $p.DisplayName, $r.ExitCode }
+        }
     }
+    Start-Sleep -Seconds 5
 }
 Remove-Item HKLM:\SOFTWARE\Python, HKLM:\SOFTWARE\WOW6432Node\Python, HKCU:\SOFTWARE\Python -Recurse -Force -ErrorAction SilentlyContinue
 foreach ($portee in 'Machine', 'User') {
@@ -249,7 +257,7 @@ foreach ($portee in 'Machine', 'User') {
     [Environment]::SetEnvironmentVariable('Path', ($chemins -join ';'), $portee)
 }
 Set-ExecutionPolicy Restricted -Scope LocalMachine -Force -ErrorAction SilentlyContinue
-""", delai=900)
+""", delai=1800))
     reste = ps("(Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* "
                "| Where-Object DisplayName -match '^Python').DisplayName")
     R.adapter("Poste : les Python préinstallés de l'exécuteur sont désinstallés et retirés du "
@@ -275,7 +283,7 @@ def construire_les_paquets():
     with io.open(os.path.join(outils, "zip"), "w", encoding="ascii", newline="\n") as f:
         f.write("#!/bin/sh\nexec /c/rep/py/pilote.exe 'C:\\rep\\outils\\zipper.py' \"$@\"\n")
     env = dict(os.environ)
-    env["PATH"] = ";".join([outils, os.path.dirname(SH), r"C:\Windows\System32"])
+    env["PATH"] = ";".join([outils, r"C:\Program Files\Git\usr\bin", r"C:\Windows\System32"])
     resultat = {}
     for nom, commit, arguments in (("aout", AOUT, []), ("candidat", CANDIDAT, ["cabinet-01"])):
         bac = os.path.join(REP, "bac-" + nom)
@@ -284,20 +292,26 @@ def construire_les_paquets():
                         "--format=tar", "-o", archive, commit], check=True,
                        stdin=subprocess.DEVNULL)
         with tarfile.open(archive) as t:
-            t.extractall(bac)
+            t.extractall(bac, filter="data")
         r = subprocess.run([SH, "outils/faire-paquet.sh"] + arguments, cwd=bac, env=env,
                            capture_output=True, stdin=subprocess.DEVNULL)
         sortie = r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
         zips = [n for n in os.listdir(bac) if n.startswith("BilanPosturo-") and n.endswith(".zip")]
         R.juger("0.2", "faire-paquet.sh ({})".format(commit[:7]), "Archive créée",
                 zips[0] if zips else sortie[-600:], r.returncode == 0 and len(zips) == 1)
+        if not zips:
+            dire(sortie)
+            d = subprocess.run([SH, "-c", "command -v zip unzip find awk; ls bac 2>/dev/null; unzip -v | head -1"],
+                               cwd=bac, env=env, capture_output=True, stdin=subprocess.DEVNULL)
+            dire(d.stdout.decode("utf-8", "replace") + d.stderr.decode("utf-8", "replace"))
+            raise RuntimeError("paquet non construit")
         resultat[nom] = os.path.join(bac, zips[0])
     R.adapter("§0.2 : paquets fabriqués sur l'exécuteur (et non sur le Mac), « zip » remplacé par "
               "un équivalent Python ; l'empreinte de l'archive n'est donc pas celle du jour J.")
     return resultat
 
 
-def installer_aout(paquet, version_python):
+def installer_aout(paquet, version_python, racine=RACINE):
     debut = time.time()
     installe = os.path.join(REP, "python-aout.exe")
     telecharger("https://www.python.org/ftp/python/{0}/python-{0}-amd64.exe".format(version_python),
@@ -317,25 +331,25 @@ def installer_aout(paquet, version_python):
     nom = os.path.basename(paquet)
     c = consoles.Console("installation d'août", admin=False)
     etapes = [
-        ('Expand-Archive "{0}\\{1}" "{0}\\aout"\nCopy-Item "{0}\\aout\\{2}" {3} -Recurse\n'
-         'Remove-Item "{0}\\aout", "{0}\\{1}" -Recurse -Force'.format(TELECH, nom, nom[:-4], RACINE), ()),
-        ("cd {}\npython --version\npython -m pip install --quiet cryptography".format(RACINE), ()),
+        ('Expand-Archive "{0}\\{1}" "{0}\\aout"\nCopy-Item "{0}\\aout\\{2}" "{3}" -Recurse\n'
+         'Remove-Item "{0}\\aout", "{0}\\{1}" -Recurse -Force'.format(TELECH, nom, nom[:-4], racine), ()),
+        ("cd '{}'\npython --version\npython -m pip install --quiet cryptography".format(racine), ()),
         ("python serveur/serveur.py --config", [(r"Identifiant \[", ""), (r"Mot de passe", MOT_DE_PASSE),
                                                 (r"Confirmation", MOT_DE_PASSE)]),
         ("python serveur/generer_autorite.py " + adresse, ()),
         ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("
          "'Desktop') + '\\{}')\n$s.TargetPath = '{}\\demarrer-serveur.bat'\n$s.WorkingDirectory = "
-         "'{}'\n$s.Save()".format(RACCOURCI, RACINE, RACINE), ()),
+         "'{}'\n$s.Save()".format(RACCOURCI, racine, racine), ()),
     ]
     for bloc, reponses in etapes:
         texte, code, _ = c.executer(bloc, delai=420, reponses=reponses)
         dire(texte)
     c.fermer()
-    ps("Import-Certificate -FilePath {}\\autorite.crt -CertStoreLocation "
-       "Cert:\\LocalMachine\\Root | Out-Null".format(RACINE))
+    ps("Import-Certificate -FilePath '{}\\autorite.crt' -CertStoreLocation "
+       "Cert:\\LocalMachine\\Root | Out-Null".format(racine))
     R.adapter("Annexe B.1 : autorité importée dans Cert:\\LocalMachine\\Root (l'import dans "
               "CurrentUser ouvre une fenêtre de confirmation).")
-    serveur = lancer_serveur_d_aout()
+    serveur = lancer_serveur_d_aout(racine)
     bilans = []
     for i in range(1, 4):
         ok, depose = deposer("Fictif-Aout-{}".format(i))
@@ -345,11 +359,12 @@ def installer_aout(paquet, version_python):
     return serveur, ancien, adresse
 
 
-def lancer_serveur_d_aout():
+def lancer_serveur_d_aout(racine=RACINE):
     """Le double-clic sur demarrer-serveur.bat : console ordinaire neuve."""
     c = consoles.Console("serveur d'août", admin=False,
-                         commande='cmd.exe /c ""{}\\demarrer-serveur.bat""'.format(RACINE),
-                         dossier=RACINE)
+                         commande='cmd.exe /c ""{}\\demarrer-serveur.bat""'.format(racine),
+                         dossier=racine)
+    AUTORITE[0] = os.path.join(racine, "autorite.crt")
     statut, _ = joindre("/index.html", delai=60)
     if statut != 200:
         dire("\n".join(c.lignes()[-30:]))
@@ -361,7 +376,9 @@ def lancer_serveur_d_aout():
 # --------------------------------------------------------------------------
 
 class Seance(object):
-    def __init__(self, blocs, paquet, ancien_python, adresse):
+    def __init__(self, blocs, paquet, ancien_python, adresse, ancienne=None):
+        self.ancienne = ancienne
+        self.racine_du_bloc = None
         self.blocs = blocs
         self.paquet = paquet
         self.nom_paquet = os.path.basename(paquet)[:-4]
@@ -382,6 +399,11 @@ class Seance(object):
                              ("AAAAMMJJ\"", self.jour + "\""),
                              ("<dossier relevé ci-dessus>", TELECH)):
             b = fiche.adapter(b, avant, apres)
+        if self.ancienne:
+            b = fiche.adapter(b, '$ancienne     = ""', '$ancienne     = "{}"'.format(self.ancienne))
+        if self.racine_du_bloc:
+            b = fiche.adapter(b, '"C:\\BilanPosturo"                    #',
+                              '"{}"  #'.format(self.racine_du_bloc))
         return b
 
     def jouer(self, section, console, texte, delai=180, reponses=(), montrer=True):

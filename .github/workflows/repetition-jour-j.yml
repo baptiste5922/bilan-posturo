@@ -39,3 +39,26 @@ jobs:
       - name: Répétition
         shell: pwsh
         run: C:\rep\py\pilote.exe -u tests\repetition\jour_j.py --python-aout ${{ matrix.python_aout }}
+
+  pannes:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [pannes, variante-b]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Python embarqué du pilote (hors PATH et hors registre)
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          New-Item -ItemType Directory C:\rep\py | Out-Null
+          Invoke-WebRequest https://www.python.org/ftp/python/3.13.9/python-3.13.9-embed-amd64.zip -OutFile C:\rep\embarque.zip
+          Expand-Archive C:\rep\embarque.zip C:\rep\py
+          Rename-Item C:\rep\py\python.exe pilote.exe
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pannes et variante B
+        shell: pwsh
+        run: C:\rep\py\pilote.exe -u tests\repetition\pannes.py --scenario ${{ matrix.scenario }}
