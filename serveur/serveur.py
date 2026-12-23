@@ -1526,17 +1526,60 @@ def journaliser(ligne):
 # Journal technique (C4-T1) — non identifiant, conçu pour circuler
 # --------------------------------------------------------------------------
 
+def _der_du_pem(texte):
+    """Le DER du SEUL bloc `CERTIFICATE` de ce texte, ou None. Ne lève jamais.
+
+    Pendant de `certificat.der_unique`, mêmes règles de cadre et de base64 : une
+    ligne BEGIN et une ligne END exactes, rien d'autre que des espaces hors du
+    bloc, un corps non vide en base64 strict (donc aucune ligne `-----` dedans). Le DER
+    n'est PAS validé : l'empreinte d'un DER que le parseur ne sait pas lire doit
+    survivre (`charger_certificat`).
+
+    Écrite ici plutôt que importée : `certificat` est chargé paresseusement, pour
+    qu'un module absent ou cassé coûte la réémission et jamais le démarrage. Le
+    test `test_le_serveur_lit_ce_que_lit_la_reemission` garde l'accord des deux.
+    Le décodeur laxiste de la bibliothèque `ssl` n'est plus employé : il s'arrête
+    au premier `=` de bourrage et ignore les caractères hors alphabet, de sorte
+    qu'un PEM écrit deux fois rendait le premier certificat, ou rien, selon la
+    longueur du DER modulo 3 (C7-T8).
+    """
+    debut = "-----BEGIN CERTIFICATE-----"
+    fin = "-----END CERTIFICATE-----"
+    try:
+        etat = 0                      # 0 avant, 1 dans le bloc, 2 après
+        corps = []
+        for ligne in texte.split("\n"):
+            ligne = ligne.strip(" \t\r")
+            if ligne == debut and etat == 0:
+                etat = 1
+            elif ligne == fin and etat == 1:
+                etat = 2
+            elif etat == 1:
+                # Une ligne `-----…` dans le bloc (second bloc, autre type) tombe
+                # sur le base64 strict : le tiret n'est pas de l'alphabet.
+                corps.append(ligne)
+            elif ligne:
+                return None           # du texte hors du bloc, second BEGIN compris
+        corps = "".join(corps)
+        if etat != 2 or not corps:
+            return None
+        return base64.b64decode(corps, validate=True)
+    except (ValueError, AttributeError):
+        return None
+
+
 def _der_du_fichier(chemin):
     """Le DER du certificat que contient ce fichier PEM, ou None s'il est absent,
-    illisible, hors ASCII ou mal encadré. Le fichier n'est ouvert qu'une fois, et
+    illisible, hors ASCII, mal encadré ou s'il contient autre chose qu'UN bloc
+    `CERTIFICATE` au base64 strict. Le fichier n'est ouvert qu'une fois, et
     c'est le SEUL endroit qui l'ouvre : `charger_certificat` en tire trois réponses
     d'une même lecture, jamais d'un état hybride (C3-T3c, R5)."""
     try:
         with open(chemin, encoding="ascii") as f:
             pem = f.read()
-        return ssl.PEM_cert_to_DER_cert(pem)
-    except (OSError, ValueError, ssl.SSLError):
+    except (OSError, ValueError):
         return None
+    return _der_du_pem(pem)
 
 
 def _empreinte_der(der):

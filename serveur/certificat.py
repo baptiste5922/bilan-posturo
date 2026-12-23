@@ -241,8 +241,9 @@ def der_unique(pem_texte, type_attendu, etape="lecture"):
 
     Exige : une ligne `-----BEGIN <type>-----` et une ligne `-----END <type>-----`,
     exactement, rien d'autre que des espaces hors du bloc, un corps en base64
-    strict. Une chaîne de deux certificats est refusée : c'est le point que
-    `lire_certificat` de serveur.py, totale par conception, laisse passer.
+    strict. Une chaîne de deux certificats est refusée. `serveur._der_du_pem` applique
+    les mêmes règles de cadre (C7-T8) : deux définitions, car `serveur.py` ne doit pas
+    importer ce module au démarrage, gardées par un test qui compare les deux lecteurs.
 
     Le DER est ensuite lu jusqu'au bout : un seul élément racine, sans reste.
     `etape` nomme ce que le refus désigne (le certificat, l'autorité, la clé).

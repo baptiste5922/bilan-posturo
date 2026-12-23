@@ -164,7 +164,10 @@ de `_reemettre_certificat`, **avant** la décision d'échéance, recharge ce fic
 remplacé à la main suit le chemin ordinaire (`fichier-change`). **R5** :
 `_der_du_fichier` est le seul lecteur du fichier ; `lire_certificat`,
 `lire_debut_certificat` et `empreinte_certificat` en sont des enveloppes, et
-`charger_certificat` l'ouvre **une** fois. **R2** est décrit, non corrigé : voir le
+`charger_certificat` l'ouvre **une** fois. Il ne lit qu'**un seul** bloc
+`CERTIFICATE` au base64 strict (`_der_du_pem`, C7-T8), les mêmes règles de cadre que
+`certificat.der_unique` : un PEM écrit deux fois ne se lit jamais ; l'accord des deux
+lecteurs est gardé par `LecturePemStricte`. **R2** est décrit, non corrigé : voir le
 guide (`horloge`) et `docs/contrats/C3-T3c.md` §7 D-C2.
 
 **Licence d'abonnement (C8-T1a).** Le serveur ne fait que **lire et dire** :

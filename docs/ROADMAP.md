@@ -2174,6 +2174,27 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 - **Critères d'acceptation :** un PEM doublé, quel que soit son reste modulo 3, rend
   `None` pour les trois lecteurs (`lire_debut_certificat`, `lire_certificat`,
   `charger_certificat`) ; aucun certificat valide du corpus n'est refusé.
+- **Contrat :** `docs/contrats/C7-T8.md`. **Mises en échec :**
+  `docs/audits/C7-T8-mises-en-echec.md`.
+- **Fait le 20 décembre 2026** sur la branche `c7-t8-pem-strict`, **non fusionnée** : gel
+  jusqu'à la mise à niveau du pilote (C1-T4b), critère A13. CI verte, sept jobs, run
+  50655072269 (commit `619900e`).
+  - [x] `_der_du_pem` (`serveur/serveur.py`) : un seul bloc `CERTIFICATE`, base64 strict,
+        mêmes règles de cadre que `certificat.der_unique`, sans valider le DER ; plus aucun
+        appel au décodeur laxiste de `ssl` dans `serveur/`.
+  - [x] `LecturePemStricte` (`tests/test_serveur.py`) : trois restes modulo 3 ancrés, LF et
+        CRLF, formes légitimes et fautives, accord des deux lecteurs sur le même corpus.
+  - [x] Mises en échec M1 à M7 (3.9 et 3.14, avec et sans `-O`) ; M3c écartée, équivalente.
+  - [x] `certificat.py` : commentaire seul. Aucune dépendance ajoutée.
+  - Hors périmètre consigné : un fichier doublé reste servi par OpenSSL
+    (`load_cert_chain`) alors que le lecteur Python le dit « inconnu ».
+  - [x] Audit **CONFORME** (`docs/audits/C7-T8.md`, 0 constat, 3 observations) ; garde de
+        confidentialité rejouée sur la branche avec la fiche du prospect (aucun saut).
+  - [ ] Fusion dans `main` **après** la mise à niveau du pilote, puis CI de `main`.
+  - Relevé en passant, préexistant sur `main` : sous le Python 3.9.6 du Mac,
+    `test_liens_servis.ConfinementServi.test_u8_jonction_simulee_invisible_a_islink` et
+    `test_logo.ConfinementLogo.test_jonction_invisible_a_islink` échouent (simulation de
+    jonction Windows) ; verts en CI 3.9. À ouvrir en tâche C7 si cela se confirme.
 
 ---
 
