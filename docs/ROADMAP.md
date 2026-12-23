@@ -2011,6 +2011,16 @@ gratuits.
 > auditer : refusé gardé 10 s en file, « C'est fait » pendant la copie, deux onglets à stockage
 > plein, cause redite, nom libre dans le dossier choisi. Dossier Android réel non essayé.
 >
+> **Audit et revue corrigés le 23 décembre 2026** (contrat §13), à relire : nom du PDF et boutons
+> pendant l'export, une place par contenu, place libérée par le déposé, onglets à la même photo,
+> départ par la file noté, fichier vide retiré.
+>
+> **Restent ouverts** : F2 (une horloge avancée efface ce qui est de côté, à trancher avec la règle
+> des 30 jours) ; F3 (marque « sur le PC » non portée par l'entrée) ; O1 (nom du fichier en
+> console) et O2 (message de place toutes les 15 s), antérieurs ; tablette pleine et deux onglets
+> à la même photo. Après fusion avec C9-T4, compléter la phrase « L'adresse du PC a changé » du
+> mode d'emploi : les bilans gardés en haut de la page restent aussi à l'ancienne adresse.
+>
 > **Cadrage du 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons.
 > Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
 > autres pertes trouvées en décrivant les états. **e1** : le brouillon proposé et la saisie ne

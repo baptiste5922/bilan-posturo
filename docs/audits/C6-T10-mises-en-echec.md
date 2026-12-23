@@ -36,18 +36,29 @@ allumé ou éteint, rechargement, arrêt brutal, attente, horloge avancée, stoc
 brouillon déjà présent, sur jusqu'à trois onglets. Une saisie est perdue si elle a été écrite
 dans le stockage et n'y est plus sans geste qui la désigne.
 
-- Forme gardée dans la suite : graine fixe, 500 scénarios, 13 654 gestes, 4 116 saisies,
+- Forme gardée dans la suite : graine fixe (1), 500 scénarios, 13 654 gestes, 4 129 saisies,
   **0 perte**, environ 13 s.
-- Forme longue, autre graine (`BILAN_TIRAGE=2600 BILAN_GRAINE=100000`) : 70 793 gestes,
-  21 141 saisies, **0 perte**, 61 s.
-- Témoin sans mise de côté : 167 pertes sur 60 scénarios (157 avec la seconde graine).
+- Forme longue (`BILAN_TIRAGE=2600 BILAN_GRAINE=100000`) : 70 793 gestes, 21 107 saisies,
+  **0 perte**, 61 s.
+- Témoin sans mise de côté : 130 pertes sur 60 scénarios.
 
-**Ce que le tirage a d'abord trouvé, et comment il a été réglé.** 56 « pertes » venaient de
-l'oracle (la purge horaire retirait une entrée périmée pendant le geste). Six autres, à la
-graine 359, forment un cas réel et étroit : une fiche vidée à la main dans un onglet, un autre
-onglet qui restaure la même photo avant la fin du délai de 1,2 s, stockage plein : la clé est
-alors retirée. Le tirage attend désormais ces 1,2 s après avoir vidé une fiche ; le cas
-demande deux onglets, le stockage plein et deux gestes en 1,2 s. Il n'est pas corrigé.
+**Correction d'une affirmation fausse.** La première version de cette note disait que les six
+« pertes » de la graine 359 demandaient un stockage plein : c'est faux (audit F1, revue M4). Le
+cas demandait deux onglets tenant la même photo. L'écouteur `storage` le ferme, et le tirage
+n'attend plus 1,2 s après avoir vidé une fiche.
+
+**Ce qui reste, sur d'autres graines** (`2000` à 1, `1500` à 200000 et 300000, `3000` à 400000 :
+quelques pertes pour plus de 200 000 gestes). Deux formes, lues dans les traces :
+
+- tablette pleine : l'onglet qui montre le bilan ne trouve pas la place de le remettre ; l'écran
+  le garde et dit que la sauvegarde ne fonctionne pas ;
+- tablette non pleine (300883, 401763) : une fiche vidée à la main dont l'écriture d'une seconde
+  n'est pas partie, la même photo reprise ailleurs, puis d'autres gestes. Dans le tirage un geste
+  ne prend aucun temps : à la tablette, il les faudrait tous dans la seconde.
+
+**Angle mort** (revue M4) : ce qu'un geste « désigne » est lu dans les variables du script
+(`propose`, `ecrit`) ; une erreur sur elles serait absoute par l'oracle. Ce que la file envoie au
+PC est lu, lui, dans le double du PC.
 
 ### 4. Les mutations de C6-T11
 
@@ -106,3 +117,31 @@ Dans le vrai Chrome (`test_file_navigateur.js`, 22 cas), témoin vert avant et a
 fait que relire. Deux onglets, le premier sur un stockage resté plein : si le second inscrit un
 bilan sans copie puis le corrige (copie faite), le premier garde « sans copie » et dit « nulle
 part » d'un bilan dont la tablette a le PDF. L'erreur va dans le sens de l'alerte.
+
+## Après l'audit et la revue
+
+Cas écrits d'abord, vus rouges sur le script fusionné (`4227b03`) : B8, B11, B20 à B25 et B12
+dans `test_brouillon.js`, e2-L8 dans `test_file_depots.js`.
+
+| Id | Mutation | Attendu | Rougit |
+|---|---|---|---|
+| témoin | aucune | vert | aucun (66 cas) |
+| R1 | « Restaurer » reste actif pendant l'export | B20 | B20 |
+| R2 | une photo déjà de côté n'est pas marquée au dépôt | B25 | B25 |
+| R3 | la barre oublie la marque au second export | B9 | B9 |
+| R4 | la purge horaire efface le déposé page ouverte | B9 | B9 |
+| R5 | « C'est fait » ne libère pas la saisie de côté | Q3c | Q3c |
+| R6 | la file ne libère pas la saisie de côté | Q3c | Q3c |
+| R7 | un même contenu s'empile de côté | B21 | B21 |
+| R8 | à plein, le déposé ne cède pas sa place | B23 | B23 |
+| R9 | la restauration partielle répétée s'empile | B22 | B22 |
+| R10 | écran vide : le message demande d'exporter | B8 | B8 |
+| R11 | personne n'écoute les autres onglets | B24 | B24, B12 |
+| R12 | deux écrans égaux se renvoient la clé | B24b | B24, B24b |
+| R13 | le départ par la file n'est pas noté | B25 | B25 |
+| R14 | le fichier vide reste sous le nom du bilan | e2-L8 | e2-L8 |
+| R15 | le fichier d'un autre est retiré avec | e2-L8 | e2-L8 |
+
+G1 à G9 et les 46 mutations de `test_file_depots.js` rougissent toutes. Le motif de K11 exige
+un seul écouteur écrit de cette façon : celui du brouillon nomme son paramètre `ecriture`.
+

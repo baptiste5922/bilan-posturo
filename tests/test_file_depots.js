@@ -9,7 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
- *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c, E2d, H1 à H7)
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c, E2d, H1 à H7, R5, R6, R14, R15)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -127,7 +127,15 @@ const MUTATIONS = {
     H6: { attendu: "e2-L6", quoi: "toute réponse du dossier vaut « libre »",
           avant: "if (erreur.name === \"NotFoundError\") return nom;", apres: "return nom;" },
     H7: { attendu: "e2-L7", quoi: "c'est le nom de la file qui est cité",
-          avant: "const nom = nomsConnus.get(cle) || entree.nom;", apres: "const nom = entree.nom;" }
+          avant: "const nom = nomsConnus.get(cle) || entree.nom;", apres: "const nom = entree.nom;" },
+    R5: { attendu: "Q3c", quoi: "« C'est fait » ne libère pas la saisie de côté",
+          avant: "saisieSeule = saisieDeCote = null;", apres: "saisieSeule = null;" },
+    R6: { attendu: "Q3c", quoi: "la file ne libère pas la saisie de côté",
+          avant: "if (saisieDeCote && saisieDeCote.cle === cle) saisieDeCote = null;", apres: "" },
+    R14: { attendu: "e2-L8", quoi: "le fichier vide reste sous le nom du bilan",
+          avant: "if (fichier) await retirerVide(dossier, nom, fichier, flux);", apres: "" },
+    R15: { attendu: "e2-L8", quoi: "le fichier d'un autre est retiré avec",
+          avant: "(await fichier.getFile()).size === 0", apres: "true" }
 };
 
 /** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
@@ -357,6 +365,7 @@ const reponse = (statut, corps) => Promise.resolve({
 
     await casC6T11();
     await casC6T10();
+    await casApresRevue();
 
     if (echecs.length) throw new Error(echecs.length + " cas en échec : " + echecs.join(" ; "));
     console.log("\nTout est vert.");
@@ -564,12 +573,19 @@ function faireDossier(contenu = {}) {
                 if (!(options && options.create)) throw erreur("NotFoundError");
                 fichiers.set(nom, "");
             }
-            return { createWritable: async () => {
-                if (dossier.attente) await dossier.attente;
-                return { write: async (blob) => { fichiers.set(nom, String(blob)); },
-                         close: async () => {} };
-            } };
-        }
+            return {
+                getFile: async () => ({ size: fichiers.get(nom).length }),
+                createWritable: async () => {
+                    if (dossier.attente) await dossier.attente;
+                    return { write: async (blob) => {
+                                 if (dossier.pleine) throw erreur("QuotaExceededError");
+                                 fichiers.set(nom, String(blob));
+                             },
+                             close: async () => {}, abort: async () => {} };
+                }
+            };
+        },
+        async removeEntry(nom) { fichiers.delete(nom); }
     };
     return dossier;
 }
@@ -1628,6 +1644,34 @@ async function casApresReaudit() {
         ignorer(suite.c);
         assert.deepStrictEqual(suite.c._tablette.questions, [IGNORER]);
         assert.deepStrictEqual(suite.deCote(), ["Jour"]);
+
+        // « C'est fait » la libère aussi : ni phrase, ni question.
+        const faite = await poser();
+        restaurer(faite.c);
+        toucherListe(faite.c);
+        toucherListe(faite.c);
+        assert.strictEqual(barre(faite.c), null);
+        faite.c._tablette.questions.length = 0;
+        ignorer(faite.c);
+        assert.deepStrictEqual(faite.c._tablette.questions, []);
+
+        // Partie par la file, elle n'a plus à être gardée.
+        const file = await demarrer(await poste());
+        const champ = file.c.document.getElementById("nom");
+        file.c.document.querySelectorAll = () => [champ];
+        file.stockage.valeurs.set("bilan-posturo-brouillon", BROUILLON);
+        file.c.initSauvegarde();
+        file.c._tablette.echec = true;
+        file.pc.eteindre();
+        await exporter(file.c, "Jour");
+        restaurer(file.c);
+        assert.strictEqual(barre(file.c), EN_ATTENTE(1) + " " + SAISIE);
+        file.pc.allumer();
+        await file.c.ecoulerFile();
+        assert.strictEqual(barre(file.c), null);
+        file.c._tablette.questions.length = 0;
+        ignorer(file.c);
+        assert.deepStrictEqual(file.c._tablette.questions, []);
     });
 
     await cas("Q3d la phrase tombe quand la saisie n'est plus seule, et pas avant", async () => {
@@ -1957,5 +2001,28 @@ async function casC6T10() {
         assert.strictEqual(barre(c), A_TRANSFERER(1));
         toucherListe(c);
         attendu(c, LISTE(second), "erreur");
+    });
+}
+
+async function casApresRevue() {
+    await cas("e2-L8 une écriture ratée ne laisse pas un fichier vide sous le nom du bilan", async () => {
+        const nom = nomDe("Jour");
+        const { c } = await demarrer(await poste());
+        const dossier = faireDossier();
+        dossier.pleine = true;
+        await choisirDossier(c, dossier);
+        await exporter(c, "Jour");
+        attendu(c, E1(nom), "succes");
+        assert.deepStrictEqual([...dossier.fichiers], []);
+        assert.deepStrictEqual(c._tablette.telecharges, [nom]);
+
+        // Rempli entre-temps par un autre : on n'y touche pas.
+        dossier.pleine = false;
+        dossier.attente = { then(ok, non) {
+            dossier.fichiers.set(nom, "d'un autre onglet");
+            non(new Error("refus"));
+        } };
+        await exporter(c, "Jour");
+        assert.strictEqual(dossier.fichiers.get(nom), "d'un autre onglet");
     });
 }

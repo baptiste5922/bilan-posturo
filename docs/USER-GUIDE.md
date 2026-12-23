@@ -59,7 +59,8 @@ footprints are saved into the final PDF.
 > **Restaurer** ("restore") puts it back on screen; what was there takes its
 > place at the top. **Ignorer** ("ignore") erases the offered assessment, and
 > only that one. You can start another assessment without choosing: the offered
-> one is kept for 30 days, or until the next opening if it is already on the PC.
+> one is then kept for 30 days. If it left for the PC while the page that exported
+> it was still open, it is erased at the next opening.
 >
 > A red message about the **draft** ("Un brouillon illisible a été écarté",
 > "Bilan restauré, sauf …", "Ce brouillon ne correspond pas…", "La
@@ -127,15 +128,15 @@ assessment needs something. It names nobody.
   30 seconds, without removing anything. Once the PDFs are copied to the PC, tap
   **C'est fait** ("done") and confirm: only the assessments shown are removed.
   Exporting the same patient again does not remove them. **If a PDF is not on the
-  tablet, redo the assessment.**
+  tablet, redo the assessment.** If the tablet is out of space ("La sauvegarde
+  automatique ne fonctionne pas"), this reminder disappears when the page closes:
+  write down the patient's name and tell support beforehand.
 - "… n'est enregistré nulle part" (saved nowhere): neither the PC nor the tablet
   has the PDF. Tell support.
 - "Ne fermez pas cette page : la saisie y est encore" (do not close this page,
-  what you typed is still in it): what is on screen is the only reliable trace of
-  an assessment. Do not close or reload the page. "Nouveau bilan" (new
-  assessment) warns before erasing it. If the tablet is out of space, this
-  reminder disappears when the page closes: write down the patient's name and
-  tell support before closing it.
+  what you typed is still in it): the only reliable trace of an assessment is on
+  screen, or at the top of the page after "Restaurer". Do not close or reload the
+  page. "Nouveau bilan" (new assessment) and "Ignorer" warn before erasing it.
 - To send support a screenshot, **capture the assessment banner, not the list**:
   the list shows patient names.
 - "liste illisible" (unreadable list): close Chrome completely and reopen the

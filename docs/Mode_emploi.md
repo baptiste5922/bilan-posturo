@@ -57,8 +57,9 @@ et les empreintes sont enregistrées dans le PDF final.
 > que Chrome se ferme, la saisie est proposée en haut de la page au lancement
 > suivant. **Restaurer** la remet à l'écran ; ce qui s'y trouvait prend sa place
 > en haut. **Ignorer** efface le bilan proposé, et lui seul. On peut commencer
-> un autre bilan sans choisir : le bilan proposé est gardé 30 jours, ou jusqu'à
-> la prochaine ouverture s'il est déjà sur le PC.
+> un autre bilan sans choisir : le bilan proposé est alors gardé 30 jours. S'il
+> est parti sur le PC sans que la page de son export ait été fermée, il s'efface
+> à la prochaine ouverture.
 >
 > Un message rouge qui parle du **brouillon** (« Un brouillon illisible a été
 > écarté », « Bilan restauré, sauf … », « Ce brouillon ne correspond pas… »,
@@ -126,14 +127,15 @@ demande quelque chose. Il ne nomme personne.
   de 30 secondes, sans rien retirer. Une fois les PDF copiés sur le PC, toucher
   **C'est fait** et confirmer : seuls les bilans affichés sont retirés. Exporter
   de nouveau le même patient ne les retire pas. **Si un PDF n'est pas sur la
-  tablette, refaire le bilan.**
+  tablette, refaire le bilan.** Si la tablette n'a plus de place (« La
+  sauvegarde automatique ne fonctionne pas »), ce rappel disparaît quand la page
+  se ferme : noter le nom du patient et prévenir le support avant.
 - « … n'est enregistré nulle part » : ni le PC ni la tablette n'ont le PDF.
   Prévenir le support.
-- « Ne fermez pas cette page : la saisie y est encore » : ce qui est à l'écran
-  est la seule trace sûre d'un bilan. Ne pas fermer ni recharger la page.
-  « Nouveau bilan » prévient avant d'effacer cette saisie. Si la tablette n'a
-  plus de place, ce rappel disparaît quand la page se ferme : noter le nom du
-  patient et prévenir le support avant de la fermer.
+- « Ne fermez pas cette page : la saisie y est encore » : la seule trace sûre
+  d'un bilan est à l'écran, ou en haut de la page après « Restaurer ». Ne pas
+  fermer ni recharger la page. « Nouveau bilan » et « Ignorer » préviennent
+  avant d'effacer cette saisie.
 - Pour envoyer une capture d'écran au support, **capturer le bandeau des bilans,
   pas la liste** : la liste porte des noms de patients.
 - « liste illisible » : fermer entièrement Chrome puis rouvrir le formulaire ;

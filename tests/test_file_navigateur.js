@@ -19,7 +19,7 @@
  *
  *     node tests/test_file_navigateur.js
  *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11,
- *                                                        Q1 Q2 Q2s Q3 Q3c, S1)
+ *                                                        Q1 Q2 Q2s Q3 Q3c, S1, H1)
  */
 
 const assert = require("assert");
