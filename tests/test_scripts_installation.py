@@ -1270,13 +1270,23 @@ ECRITURES_HORS_DU_PYTHON = re.compile(
     r"|Register-ScheduledTask|New-NetFirewall\w*|Set-NetFirewall\w*)(?![\w-])", re.IGNORECASE)
 
 
-ETAPES_DE_LA_PREPARATION = (0, 1, 2, 3, 5, 6, 7, 8, 9)
+ETAPES_DE_LA_PREPARATION = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 APPEL_DE_LA_PROTECTION = "$installationPy proteger-racine"
 APPEL_DU_CERTIFICAT = "$installationPy certificat --adresse $adressePc"
 APPEL_DE_LA_PROTECTION_PS = "& $pythonConsole -B $installationPy proteger-racine"
 # Une valeur de l'étape 3 (adresse, MAC, passerelle) dans un message de refus : elle finirait dans
 # une capture d'écran envoyée au support (D-d11 : à l'écran seulement, jamais dans un refus).
 VARIABLES_DE_L_ADRESSE = re.compile(r"\$(?:adresse|adressePc|mac|passerelle|octets|choix)\b", re.IGNORECASE)
+# Une valeur de l'identité (C3-T3d d3) dans un message : même raison, une capture d'écran la porterait
+# au support. `$fichierIdentite` (un chemin) n'en est pas une.
+VARIABLES_DE_L_IDENTITE = re.compile(
+    r"\$(?:identite|logo|nomLogo|sourceLogo|dossierLogo)\b", re.IGNORECASE)
+# Le mot de passe n'a AUCUNE entrée dans ce script : ni paramètre, ni variable d'environnement, ni
+# chaîne sécurisée, ni identifiants PowerShell. Il se tape dans `getpass`, au clavier (D6).
+SECRETS_INTERDITS_A_LA_PREPARATION = re.compile(
+    r"SecureString|Get-Credential|-AsPlainText|\$env:\w*(?:mot|pass|ident|pwd)"
+    r"|--(?:mot|pass|identifiant|password)", re.IGNORECASE)
+APPEL_DE_L_IMPORT = "& $pythonConsole -B $serveurPy --config --identite $fichierIdentite"
 
 
 def defauts_de_l_adresse_et_du_certificat(code, controle):
@@ -1302,13 +1312,19 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
     # Rien n'écrit entre l'étape 3 et la protection : c'est ce qui borne la fenêtre où un compte
     # ordinaire peut encore remplacer ce que SYSTEM exécutera (audit C3-T3d1, observation 1).
     # L'étape 4 (d3) créera config.json et sera la seule écriture admise dans cet intervalle.
+    # L'étape 4 (d3) est la SEULE à écrire dans cet intervalle, et deux écritures seulement y sont
+    # admises : `serveur.py --config` (qui crée config.json) et la copie du logo sous
+    # `$dossierLogo` (formulaire\\images\\cabinet) ; tout le reste rougit.
     fin_etape_3 = code.find("Arreter-Si 3")
     if protections and fin_etape_3 >= 0:
         entre = code[fin_etape_3:protections[0]]
         for m in ECRITURES_HORS_DU_PYTHON.finditer(entre):
-            if "--config" not in m.group(0):
-                defauts.append("écriture « %s » entre l'étape 3 et la protection de la racine"
-                               % m.group(0))
+            ligne = entre[entre.rfind("\n", 0, m.start()) + 1:entre.find("\n", m.start())]
+            if "--config" in m.group(0) or (m.group(0).lower() == "copy-item"
+                                            and "$dossierLogo" in ligne):
+                continue
+            defauts.append("écriture « %s » entre l'étape 3 et la protection de la racine"
+                           % m.group(0))
     # La réservation est confirmée par le praticien ou déclarée par la CI, jamais supposée.
     if not re.search(r'if \(\$ReservationFaite\) \{[^}]*\} else \{\s*\$reponse = Read-Host[^}]*'
                      r'-ne "oui"\)\s*\{\s*throw', code):
@@ -1345,6 +1361,65 @@ def defauts_de_l_adresse_et_du_certificat(code, controle):
     return defauts
 
 
+def defauts_de_l_identite(code):
+    """Les règles de l'étape 4 et du récapitulatif (C3-T3d d3), jugées sur `code` (commentaires
+    retirés). Chacune a sa mutation dans `PreparationDuPoste`."""
+    defauts = []
+    debut = code.find('Write-Host "Etape 4 :')
+    fin = code.find('Write-Host "Etape 5 :')
+    if debut < 0 or fin < debut:
+        return ["l'étape 4 est absente ou hors de sa place"]
+    bloc = code[debut:fin]
+    appel = bloc.find(APPEL_DE_L_IMPORT)
+    # L'identité s'importe, au premier plan, par le serveur lui-même : le script ne la lit que
+    # pour le logo, et ne la recopie jamais dans config.json.
+    if bloc.count(APPEL_DE_L_IMPORT) != 1:
+        defauts.append("l'identité n'est pas importée par serveur.py --config --identite")
+    # Un config.json qui porte déjà un mot de passe est CONSERVÉ : l'appel est dans la branche
+    # `else`, jamais dans la première (M-d3.5 : sinon un rejeu écraserait le mot de passe).
+    saut = re.search(r'if \(\$identifiantsPoses\) \{\s*Write-Host "[^"]*conserve[^"]*"\s*\} else \{', bloc)
+    if saut is None or appel < saut.end():
+        defauts.append("un config.json qui porte un mot de passe n'est pas conservé")
+    # Un mot de passe VIDE n'est pas un mot de passe : la chaîne doit avoir un contenu.
+    if not re.search(r"\$configLue\.mot_de_passe -is \[string\]\) -and \$configLue\.mot_de_passe\.Trim\(\)", bloc):
+        defauts.append("la présence d'un mot de passe n'est pas lue dans config.json")
+    if not re.search(r"catch \{\s*throw \"config\.json est illisible", bloc):
+        defauts.append("un config.json illisible peut être écrasé en silence")
+    if not re.search(r"if \(-not \(Test-Path -LiteralPath \$fichierIdentite\)\) \{\s*throw", bloc):
+        defauts.append("une identité absente du paquet n'est pas refusée")
+    if appel >= 0 and not re.search(r"\$LASTEXITCODE -ne 0\) \{\s*throw", bloc[appel:]):
+        defauts.append("le code de sortie de l'import n'est pas jugé")
+    if appel >= 0 and not re.search(
+            r"-not \(Test-Path -LiteralPath \$fichierConfig\)\) \{\s*throw", bloc[appel:]):
+        defauts.append("config.json n'est pas relu après l'import")
+    # Le logo : sa forme est jugée AVANT la copie, et la destination est sous formulaire\\images\\cabinet.
+    copie = bloc.find("Copy-Item")
+    forme = bloc.find("-notmatch '^images/cabinet/")
+    if copie < 0 or forme < 0 or forme > copie:
+        defauts.append("la forme du logo n'est pas jugée avant sa copie")
+    if "formulaire\\images\\cabinet" not in bloc:
+        defauts.append("le logo n'est pas copié sous formulaire\\images\\cabinet")
+    # Aucune entrée pour un secret, aucune valeur d'identité dans un message.
+    for m in SECRETS_INTERDITS_A_LA_PREPARATION.finditer(code):
+        defauts.append("un secret a une entrée dans le script : « %s »" % m.group(0))
+    for ligne in code.split("\n"):
+        if re.match(r"\s*(?:throw|Write-Host|Write-Warning)\b", ligne) \
+                and VARIABLES_DE_L_IDENTITE.search(ligne):
+            defauts.append("une valeur de l'identité dans un message : " + ligne.strip()[:60])
+    # L'étape 5 suit l'import IMMÉDIATEMENT : entre l'appel et la protection, rien n'écrit.
+    protection = code.find(APPEL_DE_LA_PROTECTION)
+    if appel >= 0 and protection >= 0:
+        apres = code[debut + appel + len(APPEL_DE_L_IMPORT):protection]
+        for m in ECRITURES_HORS_DU_PYTHON.finditer(apres):
+            defauts.append("écriture « %s » entre l'import de l'identité et la protection"
+                           % m.group(0))
+    # Le récapitulatif donne la commande EXACTE de l'installateur, avec le Python embarqué.
+    if 'Write-Host "Etape 10 :' not in code or \
+            'Write-Host "    .\\installer-demarrage.ps1 -Python `\"$pythonw`\""' not in code:
+        defauts.append("le récapitulatif ne donne pas la commande d'installer-demarrage.ps1")
+    return defauts
+
+
 def defauts_de_la_preparation(brut):
     """Les défauts de `preparer-poste.ps1` (octets), liste vide si tout va bien.
 
@@ -1371,7 +1446,6 @@ def defauts_de_la_preparation(brut):
     code = _retirer_commentaires(texte)
     for m in APPELS_INTERDITS_A_LA_PREPARATION.finditer(code):
         defauts.append("appel interdit « %s »" % m.group(0))
-    # L'étape 4 (identité) est livrée par d3 : elle prendra sa place entre la 3 et la 5.
     etapes = [code.find("Etape %d :" % n) for n in ETAPES_DE_LA_PREPARATION]
     if -1 in etapes or etapes != sorted(etapes):
         defauts.append("les étapes %s ne se suivent pas dans l'ordre"
@@ -1384,6 +1458,7 @@ def defauts_de_la_preparation(brut):
         if controle < 0 or m.start() < controle:
             defauts.append("écriture « %s » avant l'étape 2" % m.group(0))
     defauts += defauts_de_l_adresse_et_du_certificat(code, controle)
+    defauts += defauts_de_l_identite(code)
     # L'empreinte de l'archive est recalculée, comparée à l'épinglée, et refusée si elle
     # diffère : tout cela AVANT d'extraire.
     empreinte = code.find("Get-FileHash")
@@ -1589,6 +1664,85 @@ class PreparationDuPoste(unittest.TestCase):
                 trouves = defauts_de_la_preparation(octets)
                 self.assertTrue(any(fragment in d for d in trouves),
                                 "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
+
+    def test_chaque_regle_de_l_identite_rougit_pour_sa_raison(self):
+        """C3-T3d d3 : chaque mutation de l'étape 4 ou du récapitulatif fait apparaître le défaut
+        QUI LUI correspond (M-d3.5 : un config.json existant réécrit)."""
+        crlf = "\r\n"
+        mutations = {
+            "M-d3.5 le saut du config.json existant est retiré": (self.muter(
+                "if ($identifiantsPoses) {", "if ($false) {"), "n'est pas conservé"),
+            "l'import n'est plus celui de l'atelier": (self.muter(
+                "--config --identite $fichierIdentite", "--config"), "n'est pas importée"),
+            "l'import est joué deux fois": (self.muter(
+                "Arreter-Si 4" + crlf, APPEL_DE_L_IMPORT + crlf + "Arreter-Si 4" + crlf),
+                "n'est pas importée"),
+            "la lecture du mot de passe existant est retirée": (self.muter(
+                "$configLue.mot_de_passe.Trim()", "$true"), "n'est pas lue"),
+            "un config.json illisible est écrasé en silence": (self.muter(
+                'throw "config.json est illisible', 'throw "config illisible'), "écrasé"),
+            "une identité absente n'est plus refusée": (self.muter(
+                "if (-not (Test-Path -LiteralPath $fichierIdentite)) {", "if ($false) {"),
+                "identité absente"),
+            "le code de sortie de l'import n'est plus jugé": (self.muter(
+                "    if ($LASTEXITCODE -ne 0) {" + crlf + '        throw "La saisie',
+                "    if ($false) {" + crlf + '        throw "La saisie'), "code de sortie"),
+            "config.json n'est plus relu": (self.muter(
+                "-not (Test-Path -LiteralPath $fichierConfig)) {", "$false) {"), "relu"),
+            "la forme du logo n'est plus jugée": (self.muter(
+                "-notmatch '^images/cabinet/", "-notmatch '^x/"), "forme du logo"),
+            "le logo sort de formulaire\\images\\cabinet": (self.muter(
+                'Join-Path $racine "formulaire\\images\\cabinet"', 'Join-Path $racine "formulaire"'),
+                "sous formulaire"),
+            "le logo est copié ailleurs": (self.muter(
+                "-Destination (Join-Path $dossierLogo $nomLogo)",
+                "-Destination (Join-Path $racine $nomLogo)"), "entre l'étape 3"),
+            "une écriture après l'import": (self.muter(
+                "Arreter-Si 4" + crlf, "Set-Content x y" + crlf + "Arreter-Si 4" + crlf),
+                "entre l'import de l'identité"),
+            "une valeur d'identité dans un refus": (self.muter(
+                'throw "Le logo de l\'identite n\'a pas la forme attendue.',
+                'throw "Le logo $logo de l\'identite n\'a pas la forme attendue.'),
+                "valeur de l'identité"),
+            "le nom du logo dans un refus": (self.muter(
+                'throw "Le logo designe par l\'identite est absent',
+                'throw "Le logo $nomLogo designe par l\'identite est absent'),
+                "valeur de l'identité"),
+            "un mot de passe en chaîne sécurisée": (self.muter(
+                "Arreter-Si 4" + crlf, "$m = ConvertTo-SecureString x" + crlf + "Arreter-Si 4" + crlf),
+                "secret"),
+            "un mot de passe en variable d'environnement": (self.muter(
+                "Arreter-Si 4" + crlf, "$m = $env:MOT_DE_PASSE" + crlf + "Arreter-Si 4" + crlf),
+                "secret"),
+            "le récapitulatif ne donne plus la commande": (self.muter(
+                "Write-Host \"    .\\installer-demarrage.ps1 -Python", "Write-Host \"    installer"),
+                "récapitulatif"),
+            "le Python de la commande n'est plus passé": (self.muter(
+                "-Python `\"$pythonw`\"\"", "`\"\""), "récapitulatif"),
+        }
+        for nom, (octets, fragment) in mutations.items():
+            with self.subTest(nom):
+                trouves = defauts_de_la_preparation(octets)
+                self.assertTrue(any(fragment in d for d in trouves),
+                                "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
+
+    def test_un_mot_de_passe_en_parametre_rougit(self):
+        # Le mot de passe n'a aucune entrée non interactive (D6) : la signature du script est gardée.
+        for ajout in ("[string]$MotDePasse = \"\"", "[string]$Identifiant = \"\""):
+            with self.subTest(ajout):
+                octets = self.muter("[switch]$ReservationFaite)", "[switch]$ReservationFaite, " + ajout + ")")
+                self.assertTrue(defauts_de_la_preparation(octets))
+
+    def test_la_forme_du_logo_du_script_est_celle_du_serveur(self):
+        # La forme jugée par le script n'est pas une liste tenue à la main : elle se compare, à
+        # l'octet, au motif du serveur (`FORME_LOGO_CLIENT`), ancré en fin de chaîne par `\\z`
+        # (le `$` de .NET accepterait un saut de ligne final).
+        trouve = re.search(r"-notmatch '(\^images/cabinet/[^']*)'", self.texte)
+        self.assertIsNotNone(trouve, "la forme du logo est introuvable dans le script")
+        self.assertEqual(trouve.group(1), "^" + serveur.FORME_LOGO_CLIENT.pattern + "\\z")
+        prefixe = re.search(r'StartsWith\("([^"]*)"\)', self.texte)
+        self.assertIsNotNone(prefixe)
+        self.assertTrue(serveur.FORME_LOGO_CLIENT.pattern.startswith(prefixe.group(1)))
 
     def test_une_etape_avant_les_prealables_ou_dans_le_desordre_rougit(self):
         # Les étapes se lisent dans l'ordre du fichier : 1 avant 0 est un défaut.
