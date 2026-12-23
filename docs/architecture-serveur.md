@@ -91,7 +91,8 @@ sécurité**. Chercher « confinement » n'y mène pas ; chercher
 **En-tête et constantes.** C'est la section la plus importante du fichier pour
 qui veut comprendre le reste, parce que **les tests s'en dérivent au lieu de
 recopier des listes** : `EVENEMENTS_TECHNIQUES`, `ROUTES_TECHNIQUES`,
-`MOTIFS_REFUS_DEPOT`, `MOTIFS_REFUS_LOGO`, `MOTIFS_REFUS_DEMARRAGE`,
+`MOTIFS_REFUS_DEPOT`, `MOTIFS_REFUS_LOGO`, `MOTIFS_REFUS_DEMARRAGE` (dont
+`MOTIFS_REFUS_RACINE_WEB`),
 `CLES_ETAT`, `ECHEANCES_CERTIFICAT`, `JETONS_ADRESSE`, `ETAPES_MAJ`,
 `RESULTATS_MAJ`, `RESULTATS_REEMISSION`, `EXTENSIONS_SERVIES`. Modifier un
 de ces ensembles modifie du même geste ce que les tests exigent.

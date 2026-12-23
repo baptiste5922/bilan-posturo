@@ -168,6 +168,9 @@ def ecrire_l_atelier(dossier):
     os.makedirs(dossier)
     _ecrire(os.path.join(dossier, "identite-cabinet.json"),
             json.dumps(identite_fictive(), indent=2, ensure_ascii=False).encode("utf-8"))
+    # Le paquet porte le schéma de son client, posé dans l'atelier (C9-T4).
+    shutil.copy(os.path.join(RACINE_DEPOT, "clients", CLIENT, "schema.json"),
+                os.path.join(dossier, "schema.json"))
 
 
 def faire_paquet(copie, *options):

@@ -635,10 +635,13 @@ def _liaison_possible(famille, port):
 
 
 def port_est_libre(port):
-    """Le port est-il libre pour le serveur ? On essaie les DEUX familles, sans le
-    repli du serveur : `ServeurBilan` retombe en IPv4 quand la liaison double pile
-    échoue ; sous Windows, ce repli a paru libre un port qu'un autre programme tenait
-    déjà (relevé en CI, 10 décembre 2026 : `port_est_libre` rendait vrai)."""
+    """Le port est-il libre pour le serveur ? On essaie les DEUX familles, sans repli,
+    et tout refus de liaison compte : sous Windows, un repli en IPv4 a paru libre un
+    port qu'un autre programme tenait déjà (relevé en CI, 10 décembre 2026).
+
+    `ServeurBilan` est moins strict (C6-T13) : sous Windows, il refuse de démarrer sur
+    `EADDRINUSE`, à l'essai IPv4 comme à la double pile, et garde le repli en IPv4 pour
+    toute autre erreur."""
     return (_liaison_possible(socket.AF_INET6, port)
             and _liaison_possible(socket.AF_INET, port))
 

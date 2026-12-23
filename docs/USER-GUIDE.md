@@ -37,7 +37,7 @@ server then runs in a visible window.
 
 | Message | What to do |
 |---|---|
-| `Port 8000 indisponible` | The server is already running; nothing to do. |
+| `Port 8000 indisponible` | The server is already running: if the form opens, nothing to do; otherwise close the other server window and start again. |
 | `certificat.pem introuvable` | See the Maintenance section. |
 | `config.json absent` | See the Maintenance section. |
 | `Refus de démarrer : le dossier formulaire mène…` ("Refusing to start: the formulaire folder leads…") | See the Maintenance section; do not move the `formulaire` folder or replace it with a shortcut. |
@@ -333,6 +333,7 @@ the paths involved; `demarrer-serveur.bat` prints the same message on screen.
 | `racine-cabinet` | the `formulaire` folder is a shortcut, link or junction leading to the installation folder or above it: `config.json` and the logs would be served to the tablet | delete that `formulaire`, then copy the `formulaire` folder back from the kept package: a real folder |
 | `dossier-pdf` | `dossier_pdf` points to a folder inside `formulaire`: the assessments would be served to the tablet | in `config.json`, set `"dossier_pdf": "bilans"` again (or another path outside `formulaire`) |
 | `indetermine` | the location of `formulaire` could not be checked | check the permissions on the installation folder; failing that, copy back `serveur/serveur.py` from the previous version's kept package |
+| `port-indisponible` | the port is already taken: the server is already running, or another program holds it (one double-click too many also leaves this line) | if the form opens, nothing to do; otherwise close the other server window and start again |
 
 Then `Start-ScheduledTask -TaskName BilanPosturo`, and check that
 `https://<address>:8000/sante` answers. Assessments made during the outage

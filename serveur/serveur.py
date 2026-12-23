@@ -69,6 +69,7 @@ import base64
 import binascii
 import ctypes
 import datetime
+import errno
 import getpass
 import hashlib
 import hmac
@@ -600,12 +601,13 @@ MOTIFS_REFUS_LOGO = frozenset({
     "absent", "trop-volumineux", "illisible",
 })
 
-# Motifs de refus de démarrer quand la racine web englobe le cabinet (C6-T7),
-# fermés comme MOTIFS_REFUS_LOGO : seules valeurs qui atteignent technique.log,
-# les chemins de l'installation n'y entrent jamais.
-MOTIFS_REFUS_DEMARRAGE = frozenset({
+# Motifs de refus de démarrer : la racine web englobe le cabinet (C6-T7), ou le
+# port est déjà tenu (C6-T13). Fermés comme MOTIFS_REFUS_LOGO : seules valeurs qui
+# atteignent technique.log, les chemins de l'installation n'y entrent jamais.
+MOTIFS_REFUS_RACINE_WEB = frozenset({
     "racine-cabinet", "dossier-pdf", "indetermine",
 })
+MOTIFS_REFUS_DEMARRAGE = MOTIFS_REFUS_RACINE_WEB | {"port-indisponible"}
 
 CONFIG_DEFAUT = {
     "port": 8000,
@@ -926,7 +928,7 @@ def forme_non_resolue(chemin):
 
 def motif_refus_racine_web(racine_web, racine_cabinet, dossier_pdf):
     """None si la racine web résolue ne contient ni la racine du cabinet ni le
-    dossier des bilans ; sinon un motif de MOTIFS_REFUS_DEMARRAGE. Jamais de
+    dossier des bilans ; sinon un motif de MOTIFS_REFUS_RACINE_WEB. Jamais de
     levée.
 
     Le confinement des fichiers servis (D2 de C6-T6) accepte une racine web
@@ -3582,6 +3584,10 @@ class ServeurBilan(ThreadingHTTPServer):
     on retombe entièrement en IPv4 : mieux vaut perdre l'accès par ::1 que
     d'écouter en IPv6 pur, ce qui rendrait la tablette incapable de se
     connecter tout en laissant croire que le serveur tourne.
+
+    Sauf, sous Windows, si le port est déjà tenu (C6-T13) : le repli y réussit à
+    côté d'un serveur en double pile, et deux serveurs répondent. Toute autre
+    erreur garde le repli.
     """
 
     address_family = socket.AF_INET6
@@ -3601,11 +3607,23 @@ class ServeurBilan(ThreadingHTTPServer):
     # NEUF, affecté d'un bloc. None tant qu'aucun n'a été posé.
     contexte_tls = None
 
+    # Windows seulement : ailleurs le repli échoue déjà sur un port tenu.
+    refuse_port_tenu = (os.name == "nt")
+
     def __init__(self, adresse, gestionnaire):
+        if self.refuse_port_tenu:
+            # Windows accepte la double pile par-dessus un serveur en IPv4 seul.
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as essai:
+                    essai.bind(adresse)
+            except OSError as erreur:
+                if erreur.errno == errno.EADDRINUSE:
+                    raise
         try:
             super().__init__(adresse, gestionnaire)
-        except OSError:
-            if self.address_family != socket.AF_INET6:
+        except OSError as erreur:
+            if self.address_family != socket.AF_INET6 or (
+                    self.refuse_port_tenu and erreur.errno == errno.EADDRINUSE):
                 raise
             self.address_family = socket.AF_INET
             super().__init__(adresse, gestionnaire)
@@ -4421,6 +4439,12 @@ def demarrer():
     except OSError as erreur:
         print("Port {} indisponible : {}".format(config["port"], erreur))
         print("Une autre instance du serveur tourne probablement déjà.")
+        # Sous la tâche planifiée il n'y a pas de console : sans trace, rien.
+        journaliser("{} DEMARRAGE refusé motif=port-indisponible port={} errno={}\n"
+                    .format(datetime.datetime.now().isoformat(timespec="seconds"),
+                            config["port"], erreur.errno))
+        journaliser_technique("DEMARRAGE_REFUSE",
+                              detail_refus_demarrage("port-indisponible"))
         return 1
 
     # Sans négociation à l'acceptation : elle a lieu dans le fil de chaque
