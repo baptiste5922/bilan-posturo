@@ -74,9 +74,10 @@ def decrire(fenetre):
     return "\n".join(lignes)
 
 
-def _trouver(fenetre, debut, classe="Button"):
+def _trouver(fenetre, debut, classe="Button", exact=False):
     for hwnd, cl, texte, actif, coche in controles(fenetre):
-        if cl == classe and texte.strip().lower().startswith(debut.lower()):
+        t = texte.strip().lower()
+        if cl == classe and (t == debut.lower() if exact else t.startswith(debut.lower())):
             return hwnd, texte, actif, coche
     return None
 
@@ -148,7 +149,8 @@ def suivre_la_fiche(executable, dire, mineur="3.14"):
         champ = next((t for _, c, t, _, _ in controles(fenetre) if c == "Edit" and "\\" in t), None)
         resultat["chemin"] = champ
         dire("Chemin affiché par l'installeur : {}".format(champ))
-        _cliquer(_trouver(fenetre, "Install")[0] if _trouver(fenetre, "Install") else 0)
+        # « Install » exactement : la case « Install Python … for all users » commence de même.
+        _cliquer(_trouver(fenetre, "Install", exact=True)[0])
         fini = _attendre(lambda: _trouver(fenetre, "Close"), 420)
         dire("Écran de fin :\n" + decrire(fenetre))
         if fini is None:

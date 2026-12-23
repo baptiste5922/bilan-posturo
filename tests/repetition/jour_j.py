@@ -588,7 +588,7 @@ class Seance(object):
         comment = serveur_d_aout.fermer()
         R.adapter("§5.1 : la fenêtre noire du serveur d'août est fermée par le pilote ({}).".format(comment))
         e, _, _, d = self.jouer("5.1", self.ordinaire, self.bloc("5.1"))
-        libre = not re.search(r"Listen", e.split("\n", 1)[-1])
+        libre = not re.search(r"^(?!PS ).*\bListen\b", e, re.M)
         R.juger("5.1", "port libéré après fermeture de la fenêtre", "rien", "rien" if libre else "tenu",
                 libre, time.time() - debut)
         self.copie("5.2", self.bloc("5.2"), "sauvegarde robocopy")
@@ -767,7 +767,7 @@ class Seance(object):
         visible = re.sub(r"<[^>]+>", " ", page)
         ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", visible)
         vus = {"version": "1.1.0" in page, "inactive": "inactive" in page,
-               "identité": "Praticien" in page, "aucune IP": not ips, "aucun .pdf": ".pdf" not in page}
+               "identité": "renseignée" in page and "non renseignée" not in page, "aucune IP": not ips, "aucun .pdf": ".pdf" not in page}
         R.juger("10.2", "/etat", "version, identité, licence inactive, ni adresse ni nom de fichier",
                 "{} {}".format(statut, {k for k, v in vus.items() if not v} or "conforme"),
                 statut == 200 and all(vus.values()))
@@ -818,13 +818,43 @@ class Seance(object):
 
     # --- §12 ----------------------------------------------------------------
 
-    def retour_arriere(self, avant):
-        a = self.console(True)
+    def paquet_1(self, a, essai=""):
         e, _, _, d = self.jouer("12.3", a, self.bloc("12.3", 0), delai=300)
-        ok = re.search(r"^Paquet 1 terminé", e, re.M) is not None and "CategoryInfo" not in e
-        R.juger("12.3", "paquet 1 : retirer l'installation neuve", "« Paquet 1 terminé »",
-                "conforme" if ok else "voir l'écran", ok, d)
+        annonce = re.search(r"^Paquet 1 terminé", e, re.M) is not None
+        ok = annonce and "CategoryInfo" not in e and not os.path.exists(RACINE)
+        R.juger("12.3", "paquet 1 : retirer l'installation neuve" + essai, "« Paquet 1 terminé », "
+                "sans erreur, dossier retiré", "annonce={} erreurs={} dossier encore là={}".format(
+                    annonce, "CategoryInfo" in e, os.path.exists(RACINE)), ok, d)
+        return ok, annonce
+
+    def retour_arriere(self, avant):
+        # La console de la séance (ordinaire, restée dans C:\BilanPosturo depuis le §8.1) est
+        # encore ouverte, sauf si la fiche demande de la fermer.
+        partie = io.open(fiche.CHEMIN, encoding="utf-8").read().split("### 12.3", 1)[1]
+        if "fermer toutes les autres" in partie.split("### 12.4", 1)[0].lower():
+            self.ordinaire.fermer()
+        a = self.admin or self.console(True)
+        a.executer(self.variables())
+        ok, annonce = self.paquet_1(a)
+        if not ok:
+            if not annonce:
+                R.noter("§12.3 : le paquet 1 s'est arrêté ; comme le dit la fiche, fermer et rejouer.")
+                self.ordinaire.fermer()
+                time.sleep(3)
+                ok, annonce = self.paquet_1(a, " (rejoué, consoles fermées)")
+        config = os.path.join(RACINE, "config.json")
+        en_place = sha256(config) if os.path.exists(config) else None
         e, _, _, d = self.jouer("12.3", a, self.bloc("12.3", 1), delai=300)
+        if en_place is not None:
+            ecrase = sha256(config) != en_place
+            R.juger("12.3", "paquet 2 collé après un paquet 1 en échec : il n'écrit rien",
+                    "config.json inchangé", "ÉCRASÉ par la sauvegarde" if ecrase else "inchangé",
+                    not ecrase, d)
+            R.noter("§12.3 : contournement du pilote, fermer les consoles et rejouer les deux paquets.")
+            self.ordinaire.fermer()
+            time.sleep(3)
+            self.paquet_1(a, " (contournement)")
+            e, _, _, d = self.jouer("12.3", a, self.bloc("12.3", 1), delai=300)
         ok = re.search(r"^Paquet 2 terminé", e, re.M) is not None and "CategoryInfo" not in e
         R.juger("12.3", "paquet 2 : restaurer août et les bilans de l'après", "« Paquet 2 terminé »",
                 "conforme" if ok else "voir l'écran", ok, d)
@@ -847,6 +877,9 @@ class Seance(object):
         R.juger("12.3/P19", "serveur d'août relancé par le double-clic d'août",
                 "200 avec le mot de passe d'août", "{} ; {}".format(statut, qui), statut == 200,
                 time.time() - debut)
+        if statut != 200:
+            R.noter("§12.3 : le serveur d'août ne repart pas ; la répétition du retour s'arrête là.")
+            return serveur
         ok, _ = deposer("Fictif-Retour")
         R.juger("12.5", "dépôt sur le serveur d'août revenu", "200", ok, ok)
         maintenant = empreintes(os.path.join(RACINE, "bilans"))
@@ -885,6 +918,7 @@ def seconde_mise_a_niveau(seance, serveur):
     seance.ordinaire.fermer()
     seance.admin.fermer()
     seance.admin = None
+    time.sleep(3)
     c = seance.console(False)
     seance.poser_l_archive()
     if suit_la_consigne and "$extrait" in consigne:
