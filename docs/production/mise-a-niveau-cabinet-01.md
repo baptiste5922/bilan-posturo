@@ -1,8 +1,9 @@
 # Mise à niveau à distance du cabinet pilote — de `d43350a` à `candidat-cabinet-01-b`
 
 > **Version du 23 décembre 2026.** Déroulée et corrigée sur un Windows d'intégration continue
-> (`docs/essais/C1-T4b-repetition-ci.md`) ; **jamais** par Assistance rapide, sur une tablette, ni
-> à travers un redémarrage : la VM de l'annexe B reste due.
+> (`docs/essais/C1-T4b-repetition-ci.md`), puis **sur une VM le soir du 23 décembre** (annexe B.4) :
+> Assistance rapide éprouvée vers un second PC, §1 à §8 joués sur la VM. **Restent dus** : la
+> tablette, le redémarrage (§10.7) et le retour arrière sur la VM (§12).
 > Version du 18 décembre : corrige le brouillon du 17 décembre
 > d'après sa revue (`docs/revues/C1-T4b-fiche.md` : M1 à M7, m1 à m9) et la livraison d1
 > de C3-T3d, fusionnée le 18 décembre (`docs/revues/C3-T3d1.md`, dernière section).
@@ -277,15 +278,18 @@ l'agenda, la messagerie et le navigateur. Puis Paramètres, Système, Notificati
 activez *Ne pas déranger*. Enfin, clic droit sur le Bureau, Affichage, et décochez
 *Afficher les icônes du Bureau*. »
 
-Puis elle ouvre *Assistance rapide* (menu Démarrer, taper « Assistance rapide »), choisit
-d'obtenir de l'aide, saisit le code que Baptiste lui lit et **accepte le contrôle total**.
+Puis elle ouvre *Assistance rapide* **en administrateur** (menu Démarrer, taper « Assistance
+rapide », clic droit, *Exécuter en tant qu'administrateur*, « Oui ») : c'est ainsi que l'aidant a
+pu écrire dans une console admin le 23 décembre ; un lancement ordinaire n'est pas éprouvé jusqu'au
+bout. Elle choisit d'obtenir de l'aide, saisit le code que Baptiste lui lit et **accepte le contrôle total**.
 Elle ouvre enfin Edge en **fenêtre InPrivate** (Ctrl+Maj+N : ni historique ni saisie
 mémorisée à l'écran) sur la page de cette fiche, dans le dépôt public, branche `main` :
-les commandes se copient-collent **sur le PC**, sans traverser la liaison (P2).
+les commandes se copient-collent **sur le PC**, sans traverser la liaison (P2) : icône de copie
+du bloc sur la page, puis clic droit dans la console. Depuis un Mac, les caractères qui demandent
+Cmd, Option ou Ctrl (`\`, `|`, `"`…) **ne passent pas**, et un texte copié sur le Mac non plus.
 
-**Si l'aidant ne peut pas taper dans une console admin** (P3, B-3) : fermer la séance ;
-la praticienne relance *Assistance rapide* par clic droit, *Exécuter en tant
-qu'administrateur* ; refaire l'essai. S'il échoue encore : pas de mise à niveau à distance,
+**Si l'aidant ne peut pas taper dans une console admin** (P3, B-3) : fermer la séance, vérifier
+qu'*Assistance rapide* a bien été lancée en administrateur sur le PC, refaire l'essai. S'il échoue encore : pas de mise à niveau à distance,
 on s'arrête avant toute modification.
 
 ### 1.2 Le bloc de variables
@@ -325,6 +329,10 @@ $bilans       = if ([IO.Path]::IsPathRooted($dossierPdf)) { $dossierPdf } else {
 ```
 
 Attendu : aucun avertissement. Sinon, fermer la console et ouvrir « Windows PowerShell ».
+**Remplir le bloc dans le Bloc-notes, puis le coller**, et le recoller dans chaque console, admin
+comprise. Collé tel quel, il ne signale rien et l'échec vient plus loin (répétition du 23 décembre).
+Contrôle, une fois `$ancienPython` relevé : `Test-Path $ancienPython` rend `True`, et `$jour`,
+`$telech` affichent leurs vraies valeurs.
 `$journalCopie` reste dans `$telech` : une console ordinaire **ne peut pas** créer un fichier à la
 racine de `C:\`, et `robocopy` s'arrête alors sur le code 16 sans rien copier.
 
@@ -458,7 +466,9 @@ ipconfig | Select-String "IPv4"
 
 Attendu : réseau `Private` (P14) ; la règle que posera l'installateur ne vaut que pour le
 profil privé. `Public` : le passer en privé (Paramètres > Réseau et Internet), avec son
-accord. L'adresse IPv4 doit être celle que la tablette ouvre (§2) ; ne l'écrire nulle part.
+accord, **mais seulement après le §2** : le pare-feu peut n'avoir autorisé le Python d'août que sur
+un réseau public, et la tablette perd alors le PC jusqu'à la fin du §8.3, dont la règle rétablit
+l'accès (constaté le 23 décembre ; cette règle sert aussi après un retour arrière). L'adresse IPv4 doit être celle que la tablette ouvre (§2) ; ne l'écrire nulle part.
 
 ### 1.11 Le chiffrement (console admin)
 
@@ -538,7 +548,9 @@ version que la CI juge sous Windows depuis le 18 décembre (3.9 et 3.14).
    Test-Path $pythonw
    ```
    Attendu : `Python 3.14.11` et `True` (les chemins sont complets : le `PATH` de la
-   console n'y joue pas). Sinon : `Get-ChildItem "C:\Program Files\Python3*"` ; si Python
+   console n'y joue pas). Si l'installeur s'ouvre sur « Modify / Repair / Uninstall », ou si le
+   chemin est sous `AppData`, « Install Now » a été choisi : **Uninstall**, puis reprendre à
+   l'étape 4 (sans toucher à un autre Python). Sinon : `Get-ChildItem "C:\Program Files\Python3*"` ; si Python
    n'est pas sous `C:\Program Files`, arrêter.
 
 Hors le cas de l'étape 3, **ne pas désinstaller l'ancien Python** : le retour arrière peut en
@@ -587,7 +599,9 @@ Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinu
 ```
 
 Attendu : rien. Sinon, `Stop-Process -Id <OwningProcess>`, seulement si c'est le processus
-relevé au §1.4.
+relevé au §1.4, puis rejouer la commande. **Tant qu'une ligne s'affiche, ne pas passer au §5.2** :
+un bilan déposé après la copie manquerait à la sauvegarde. Copie déjà faite serveur en marche :
+l'arrêter, puis rejouer les §5.2 et §5.3.
 
 ### 5.2 Copier
 
@@ -804,8 +818,9 @@ touche pour fermer. Répondre Oui est sans conséquence.
 
 ### 8.2 Console admin, contrôle à sec
 
+Le serveur du §8.1 est arrêté (Ctrl+C) : la première commande du §8.1 est de nouveau muette.
 **Dire :** « Une fenêtre d'autorisation va s'afficher : cliquez Oui. » Coller les
-variables, puis :
+variables (sans elles : « l'argument «path» est Null »), puis :
 
 ```powershell
 Set-Location $racine
@@ -1359,8 +1374,8 @@ Python peut alors être désinstallé (facultatif). Reste au chantier C1-T4 : re
 | # | Point | Bloque J | Comment le lever |
 |---|---|---|---|
 | P1 | Assistance rapide depuis un Mac : **impossible** (Microsoft Learn). Levé par D-P1 : VM Windows, compte Microsoft. | levé | B-1 |
-| P2 | Clavier et presse-papiers à travers la liaison : l'agencement du PC (AZERTY) fait foi ; parade : la fiche ouverte sur le PC, copier-coller sur place. | non | B-2 |
-| P3 | Demande d'autorisation : la praticienne clique « Oui » ; si son compte n'est pas administrateur, **elle seule** tape le mot de passe administrateur. Que l'aidant puisse **taper dans une console élevée** n'est dit nulle part. Échec : Assistance rapide relancée en administrateur ; échec encore : pas de jour J à distance (§1.1). | **oui** | B-3 |
+| P2 | Clavier et presse-papiers à travers la liaison : depuis un Mac, les combinaisons Cmd, Option et Ctrl ne passent pas ; parade éprouvée le 23 décembre : la fiche ouverte sur le PC, copier-coller sur place. | levé | B-2 |
+| P3 | Demande d'autorisation : la praticienne clique « Oui » ; si son compte n'est pas administrateur, **elle seule** tape le mot de passe administrateur. L'aidant **peut taper dans une console élevée** quand Assistance rapide est lancée en administrateur sur le PC (essai du 23 décembre, second PC). Échec le jour J : pas de mise à niveau à distance (§1.1). | levé | B-3 |
 | P4 | Emplacement de l'installation actuelle (variante A ou B). Un dossier sous OneDrive peut porter un point de reprise : refus F2 (d1) plutôt que refus des droits ; même geste. | séance | §1.4 ; B-34 |
 | P5 | Comment le serveur est lancé aujourd'hui (console, double-clic, raccourci). | séance | §1.4 |
 | P6 | Le Python actuel (de profil, ou du Microsoft Store). | séance | §1.6 |
@@ -1446,30 +1461,30 @@ Aucune adresse du cabinet, aucun nom de patient, aucune donnée de `journal.log`
 
 | Date | SHA joué (`git rev-parse candidat-cabinet-01-b`) | Archive (nom, SHA-256) | Windows (`winver`, édition) | Python d'août / nouveau | Opérateur |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-12-23 | `19ee2fe` | `BilanPosturo-2026-12-23.zip`, `$empreinteZip` du §1.2 | Windows 11 Professionnel, ARM64, 10.0.26300 | 3.13.11 de profil / 3.14.11 pour tous | Baptiste, sorties relues par Claude ; machine locale, sauf 1 à 3 par Assistance rapide vers un PC portable |
 
 | # | Étape | Attendu | Observé | OK | Durée |
 |---|---|---|---|---|---|
-| 1 | Assistance rapide depuis la VM d'aide (P1) | contrôle total obtenu | | ☐ | |
-| 2 | Clavier : `\`, `\|`, `"`, `é`, `«` tapés à distance (P2) | justes, ou copier-coller depuis la fiche sur le PC | | ☐ | |
-| 3 | Demande d'autorisation vue de l'aidant, **puis une commande tapée par l'aidant dans la console admin** (P3) ; en cas d'échec, Assistance rapide relancée en administrateur (§1.1) | écran figé, « Oui » côté PC ; la commande s'exécute | | ☐ | |
+| 1 | Assistance rapide depuis la VM d'aide (P1) | contrôle total obtenu | contrôle obtenu, Assistance rapide lancée en administrateur | ☑ | |
+| 2 | Clavier : `\`, `\|`, `"`, `é`, `«` tapés à distance (P2) | justes, ou copier-coller depuis la fiche sur le PC | caractères spéciaux perdus ; copier-coller sur le PC aidé : juste | ☑ | |
+| 3 | Demande d'autorisation vue de l'aidant, **puis une commande tapée par l'aidant dans la console admin** (P3) ; en cas d'échec, Assistance rapide relancée en administrateur (§1.1) | écran figé, « Oui » côté PC ; la commande s'exécute | commande exécutée en console admin | ☑ | |
 | 4 | §1.1 : Ne pas déranger, InPrivate | aucune notification pendant la séance | | ☐ | |
 | 5 | §1.2 : bloc dans « Windows PowerShell » ; puis dans PowerShell 7 si présent | muet ; avertissement « Pas Windows PowerShell 5.1 » | | ☐ | |
-| 6 | §1.4 : racine, processus, raccourcis | `C:\BilanPosturo`, `python.exe … serveur.py` | | ☐ | |
-| 7 | §1.5 : empreintes `d43350a` | quatre égales | | ☐ | |
-| 8 | §1.6 : Python de profil reconnu | chemin sous `AppData\Local\Programs` | | ☐ | |
+| 6 | §1.4 : racine, processus, raccourcis | `C:\BilanPosturo`, `python.exe … serveur.py` | conforme, aucun raccourci | ☑ | |
+| 7 | §1.5 : empreintes `d43350a` | quatre égales | quatre égales | ☑ | |
+| 8 | §1.6 : Python de profil reconnu | chemin sous `AppData\Local\Programs` | `Python313` de profil | ☑ | |
 | 9 | §3 : page de 3.14.11, installeur 64-bit (P15) | présent, empreinte publiée | | ☐ | |
-| 10 | §3 : signature et empreinte de l'installeur | `Valid`, Python Software Foundation, empreinte égale | | ☐ | |
-| 11 | §3 : Python pour tous | `Python 3.14.11`, `True`, `C:\Program Files\Python314` | | ☐ | |
-| 12 | §4 : empreinte, extraction | `True`, dernière commande muette | | ☐ | |
-| 13 | §5 : arrêt, sauvegarde | code ≤ 7, rien à l'écran, comptes égaux, `Compare-Object` muet | | ☐ | |
-| 14 | §6.1 : pose | code ≤ 7, version, six `True`, `Compare-Object` muet | | ☐ | |
-| 15 | §7 : `--config` | « Configuration écrite… », clés attendues | | ☐ | |
+| 10 | §3 : signature et empreinte de l'installeur | `Valid`, Python Software Foundation, empreinte égale | `Valid` ; empreinte égale à la page | ☑ | |
+| 11 | §3 : Python pour tous | `Python 3.14.11`, `True`, `C:\Program Files\Python314` | conforme, après un premier « Install Now » désinstallé | ☑ | |
+| 12 | §4 : empreinte, extraction | `True`, dernière commande muette | conforme | ☑ | |
+| 13 | §5 : arrêt, sauvegarde | code ≤ 7, rien à l'écran, comptes égaux, `Compare-Object` muet | codes 1 puis 0 ; première copie faite serveur en marche, rejouée après arrêt | ☑ | |
+| 14 | §6.1 : pose | code ≤ 7, version, six `True`, `Compare-Object` muet | code 3, conforme | ☑ | |
+| 15 | §7 : `--config` | « Configuration écrite… », clés attendues | conforme, au second passage (logo mal saisi au premier) | ☑ | |
 | 16 | §8.1 : console | sortie sans avertissement, `/sante` ok ; en console admin sans chemin : refus du lanceur | | ☐ | |
-| 17 | §8.2 : `-Verifier` ; P7 : `Get-BitLockerVolume` sur Famille | code 0, ligne `Chiffrement :` relevée | | ☐ | |
+| 17 | §8.2 : `-Verifier` ; P7 : `Get-BitLockerVolume` sur Famille | code 0, ligne `Chiffrement :` relevée | code 0 ; « non chiffre (volume C:) » | ☑ | |
 | 18 | `-Verifier` avec le Python de profil (B.3) | « REFUS : Un compte ordinaire pourrait modifier… » | | ☐ | |
-| 19 | §8.3 : installation (ou dérogation) | « Le serveur ecoute sur le port 8000… » | | ☐ | |
-| 20 | §8.4 : tâches, droits | `Running` / `Ready`, pas de sonde, `icacls` conforme | | ☐ | |
+| 19 | §8.3 : installation (ou dérogation) | « Le serveur ecoute sur le port 8000… » | sous dérogation, code 0 | ☑ | |
+| 20 | §8.4 : tâches, droits | `Running` / `Ready`, pas de sonde, `icacls` conforme | conforme | ☑ | |
 | 21 | §10.2 : `/etat` | version, identité, `DESACTIVEE`, ni adresse ni nom de fichier | | ☐ | |
 | 22 | §9, §10.4-10.5 : favori, deux exports | deux « déposé sur le PC », logo par défaut | | ☐ | |
 | 23 | §10.6 : A5 | huit « identique » | | ☐ | |
