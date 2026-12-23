@@ -1224,6 +1224,16 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 
 ### C3-T4 — Procédure de recette d'installation
 
+> **Écrite le 23 décembre 2026, à éprouver à la première installation** (branche
+> `c3-t4-recette`) : `docs/recette-installation.md` porte en tête la liste de contrôle
+> (avant le jour, installation, tablette, bilans, file d'attente, redémarrage, `/etat`,
+> retour arrière, effacement, remise) et, en fin, le modèle vierge de la fiche à signer.
+> Aucun de ses gestes n'a été joué sur un vrai PC ni sur une tablette.
+>
+> **Le critère « signée et archivée » reste ouvert** : aucune fiche n'a été remplie.
+> La fiche remplie se range hors de tout dépôt, dans le dossier de travail du client à
+> l'atelier.
+
 - **Effort :** S
 - **Process :** Direct — procédure écrite et liste de contrôle.
 - **Dépendances :** C3-T3
@@ -2256,6 +2266,12 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 > **C7-T3 reste ouverte : l'essai à la main sur la tablette du cabinet reste dû.**
 > La suite ne juge ni Android, ni le toucher, ni un vrai Wi-Fi, ni l'installation
 > de l'autorité sur la tablette, ni l'éviction du stockage.
+>
+> **Sa procédure est écrite** (C3-T4) : bloc F de la liste de contrôle de
+> `docs/recette-installation.md` (serveur arrêté puis relancé, Chrome fermé, Wi-Fi
+> coupé), avec la date, la version, la tablette et Chrome à consigner. Elle ne couvre
+> ni l'éviction du stockage ni les cas du §12 du contrat C6-T11 (mot de passe changé,
+> mise en veille, stockage presque plein).
 
 - **Effort :** S
 - **Process :** Direct — essai manuel sur la tablette du cabinet, à consigner.
