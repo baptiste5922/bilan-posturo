@@ -922,13 +922,18 @@ console admin :
 ```powershell
 icacls $sauvegarde /setowner "*S-1-5-32-544" /T /C /Q
 icacls $sauvegarde /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+icacls $sauvegarde /remove:g "*S-1-5-11" "*S-1-5-32-545"
+icacls "$sauvegarde\*" /reset /T /C /Q
 icacls $journalCopie /setowner "*S-1-5-32-544"
 icacls $journalCopie /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
+icacls $sauvegarde
 icacls (Join-Path $sauvegarde "config.json")
 ```
 
-Attendu : la dernière commande ne montre que `AUTORITE NT\Système` et
-`BUILTIN\Administrateurs` (héritées), en `(F)`. La sauvegarde ne se lit plus qu'en
+Attendu : les **deux** dernières commandes ne montrent que `AUTORITE NT\Système` et
+`BUILTIN\Administrateurs`, en `(F)` : aucun « Utilisateurs », authentifiés ou non. Les lignes
+`/remove:g` et `/reset` ne sont pas de trop : sur certains Windows, les droits d'un dossier créé
+à la racine de `C:` ne sont pas marqués hérités, et `/inheritance:r` seul les laisse en place. La sauvegarde ne se lit plus qu'en
 console admin, ce que font déjà §12.3 et §12.4. Le dossier restauré par §12.3 ne reprend
 pas ces droits (`robocopy /COPY:DAT` ne copie pas les ACL) : il hérite de `C:\`, comme en
 août.

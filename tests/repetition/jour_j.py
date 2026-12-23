@@ -776,7 +776,7 @@ class Seance(object):
         R.juger("8.4", "ancien raccourci déplacé", "déplacé", "déplacé" if not os.path.exists(raccourci)
                 else "toujours là", not os.path.exists(raccourci) and "CategoryInfo" not in e, d)
         e, _, _, d = self.jouer("8.4", a, self.bloc("8.4", 2))
-        fin = e.split("config.json\")")[-1]
+        fin = e.split('*S-1-5-32-544:F"')[-1]     # les deux icacls de vérification
         ok = "CategoryInfo" not in e and "Access is denied" not in e and "BUILTIN\\Users" not in fin \
             and "Authenticated Users" not in fin
         R.juger("8.4", "sauvegarde fermée aux comptes ordinaires", "Système et Administrateurs seuls",
