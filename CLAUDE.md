@@ -5,10 +5,11 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 15 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
-**Jalon en cours :** V2 — 40 tâches livrées, C1-T5 et C9-T2 fusionnées en attente de leur
-mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
-`production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **`main` est poussé**, CI verte.
+**Dernière mise à jour :** 23 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
+**Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
+`production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
+(vers le 26 décembre) ; SHA livré = étiquette `candidat-cabinet-01` (`25364a6`). Attendent sur leur branche,
+relus et verts, à fusionner **ensuite et dans cet ordre** : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`, `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur`, `c6-t11-e1-navigateur`, `c6-t11-e2-serveur` (les onze répétées ensemble, CI verte : `repetition-fusion-finale`), puis `c3-t4-recette`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -44,7 +45,7 @@ mesure ; rien de la V2 n'est au cabinet, qui tourne sur **`d43350a` (26 août)**
 | `blocs/`, `templates/`, `outils/composer-schema.js` | Neuf fragments du pilote, recettes de départ, composition validée par le moteur (atelier, hors paquet) |
 | `outils/atelier/` | Fabrication d'un client hors de tout dépôt Git ; règles lues dans `serveur.py` et `script.js`, jamais recopiées ; `identite-cabinet.json` et `apercu-atelier.html` ignorés par Git |
 | `docs/architecture-serveur.md` | Carte de `serveur.py` et `maj.py` : sections, état global, gardes de tests |
-| `tests/` | 1 788 tests Python + 19 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
+| `tests/` | Tests Python + 20 suites Node (`test_moteur.js` : le moteur, type par type, règle par règle) |
 
 Le PDF est produit **côté navigateur** : le serveur ne reçoit qu'un fichier déjà
 assemblé, et n'a aucune dépendance Python.
@@ -67,7 +68,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
   l'argument commercial principal *et* ce qui écarte l'obligation HDS.
 - **Le serveur n'utilise que la bibliothèque standard Python.** `cryptography`
   ne sert qu'à fabriquer les certificats, hors du chemin d'exécution.
-- **Python 3.9 est le plancher** (CI : 3.9 et 3.13 × Linux, Windows, macOS).
+- **Python 3.9 est le plancher** (CI : 3.9 et 3.14 × Linux, Windows, macOS).
 - **TLS obligatoire**, jamais de repli en clair.
 - **La racine web est `formulaire/`** et ne contient que le formulaire. Clés,
   configuration, journaux et code Python vivent un niveau au-dessus. Le filtre
@@ -90,29 +91,26 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C0 | Cadre juridique et licence | T1 **livré** ; **T2 rédigée** (modèles dans `docs/juridique/`, ignoré par Git), relecture d'un conseil à faire |
 | C1 | Moteur de formulaire à schéma | T1, T2, T3, T3b, T4a, T6, T6b, **T7 (un seul espace d'`id`) livrés** ; **T5 fusionnée**, mesure A13 à faire ; T4b à la visite |
 | C2 | Identité du cabinet en configuration | T1, **T2 (logo) livrés** |
-| C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b (SYSTEM), T3c (R1-R5) livrés** (VM Windows à faire) ; T3d-e après D1, D2, D6 ; T3f, T4 |
+| C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`), T3e4 (cartes réseau) sur branche** ; VM à faire ; **T4 (recette) écrite, à éprouver** ; T3f |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; T10 candidate |
-| C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; T3, T4 |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; **T11 (file d'attente : e1 écran, e2 serveur) sur branche** ; T10 (brouillon) et T12 (aucun bilan écrasé) en cadrage |
+| C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI), T3a (file dans un vrai Chrome) sur branche** ; T3 : essai sur la tablette dû |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
-| C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) |
+| C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) ; **T4 (paquet propre à chaque client) en cadrage** |
 
-**Décisions métier du 3 novembre**, dans `docs/ROADMAP.md` en tête : pas de
-tunnel de support, mises à jour tirées et signées, grâce puis export bloqué,
-révision annuelle incluse, journaux conservés six mois.
+**Décisions métier du 3 novembre**, en tête de `docs/ROADMAP.md` : pas de tunnel de support, mises à jour
+tirées et signées, grâce puis export bloqué, révision annuelle incluse, journaux conservés six mois.
 
-Détail par tâche, critères d'acceptation et ordre d'exécution :
-`docs/ROADMAP.md`. Analyse produit, prix et cadre juridique :
-`docs/projection.md` (document interne, ne pas diffuser).
+Détail par tâche, critères et ordre d'exécution : `docs/ROADMAP.md`. Analyse produit, prix et cadre
+juridique : `docs/projection.md` (document interne, ne pas diffuser).
 
 ## Trois décisions à ne pas rouvrir
 
 **Licence.** Les développements depuis le commit `9339ee9` (étiqueté
 `frontiere-mit`) sont sous **BUSL 1.1** : lecture, fork et modification libres,
 usage en production réservé à un cabinet pour ses propres patients, bascule en
-MIT au bout de quatre ans. L'historique antérieur reste MIT à jamais.
-Explication : `docs/licence.md` ; seul `LICENSE` fait foi.
+MIT au bout de quatre ans. L'historique antérieur reste MIT à jamais. Explication : `docs/licence.md` ; seul `LICENSE` fait foi.
 
 **Vocabulaire du schéma**, fixé par C1-T1 : `docs/schema-formulaire.md` est la
 source de vérité du format — types fermés (huit depuis la version 2 et C1-T6),
@@ -121,8 +119,7 @@ clés reprises à l'identique des `id` du formulaire, version en première clé.
 **Adressage**, tranché par C3-T1 le 19 octobre : **IP privée fixe + autorité
 locale**, l'existant, conservé délibérément (0 €/cabinet/an, aucun geste du
 praticien). « Sous-domaine public + Let's Encrypt » est écarté (panne chez
-Free, dépendance à Internet, cabinets publiés dans *Certificate Transparency*) :
-`docs/adressage.md`.
+Free, dépendance à Internet, cabinets publiés dans *Certificate Transparency*) : `docs/adressage.md`.
 
 ## L'état réel du moteur, et le geste qui manque
 
@@ -134,14 +131,14 @@ Free, dépendance à Internet, cabinets publiés dans *Certificate Transparency*
 contre celle-ci et listé ce que la praticienne verra changer
 (`docs/references-visuelles/CONSTAT-2026-11-06-C1-T4a.md`).
 
-**Livrer au cabinet, c'est C1-T4b** : poser le favori de secours, l'ouvrir, puis
-une semaine de bilans réels. **Décidé le 15 décembre : à distance, vers le 26 décembre**,
-en mise à niveau guidée (D-P1 à D-P7, `docs/ROADMAP.md`) ; fiche et répétition sur VM d'abord.
+**Livrer au cabinet, c'est C1-T4b**, à distance, vers le 26 décembre, puis une semaine de
+bilans réels : `docs/production/mise-a-niveau-cabinet-01.md`. **Reste la répétition sur VM**
+(annexe B, Baptiste) ; une correction de code déplace l'étiquette et oblige à répéter.
 D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 1 788 Python (sautés sur le Mac : bacs Windows) et 19 suites Node, tous verts
-au 15 décembre 2026, aussi sous `python3 -O`, et en CI sur Linux (épinglé
-`ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.13. La suite Python prend
+**Tests :** 2 239 Python sur les onze branches réunies (sautés sur le Mac : bacs Windows) et 20 suites Node, verts
+au 23 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
+`ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.14. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
 
@@ -160,8 +157,8 @@ au démarrage du PC (C3-T2a). Avant le premier client hors pilote, trancher D-O1
 `docs/schema-formulaire.md`, dont un export d'essai **sur sa tablette** : refusé
 au-delà de 1 192 px ; sous ~735 px, une grille de 20 lignes se coupe en deux pages.
 
-**Avant d'envoyer le paquet au prospect** : essai de C3-T3a et 8.11 de C3-T3b sur une VM
-Windows propre, fiche `docs/essais/C3-T3a-windows.md`. Et annoncer à la praticienne
+**Avant d'envoyer le paquet au prospect** : **C9-T4** (il porte encore le mode d'emploi et la fiche de secours du pilote), fiches `docs/essais/C3-T3a-windows.md`, `C3-T3d-windows.md`
+(§6 tablette réelle, §7 VM neuve) et `C3-T3e-windows.md` — **Windows x64 exigé, pas de VM sur le Mac M2**, et R1 à R3 du contrat C3-T3e (Baptiste). Et annoncer à la praticienne
 pilote que l'historique de `journal.log` partira en bloc vers février 2027.
 À la visite, lancer une fois `demarrer-serveur.bat` et lire la sortie : un
 `dossier_pdf` sous `formulaire` ferait refuser le démarrage. Rejouer A5 de
@@ -169,16 +166,16 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
-- [2026-12-15 — Les modèles juridiques, hors du dépôt public](docs/resumes/2026-12-15-modeles-juridiques.md) :
-  C0-T2 rédigée (contrat art. 28, registre, notice, CGV) ; durée des journaux gardée par test.
-- [2026-12-14 — Ce que SYSTEM exécute, et les réserves du certificat levées](docs/resumes/2026-12-14-systeme-et-reserves-du-certificat.md) :
-  C3-T3 découpée (D1-D6 à trancher) ; C3-T3b, C3-T3c, C7-T7 (intermittents C5-T2) livrées.
-- [2026-12-09 — Un seul espace d'`id`, un disque chiffré, un test PowerShell qui parle](docs/resumes/2026-12-09-ids-chiffrement-powershell.md) :
-  C1-T7, C4-T6, C7-T6 livrées en autonomie ; audits CONFORMES ; un intermittent capturé.
-- [2026-12-08 — La licence d'abonnement est signée, et ne coûte jamais un bilan](docs/resumes/2026-12-08-licence-d-abonnement.md) :
-  C8-T1 cadrée, C8-T1a livrée et fusionnée ; audit CONFORME au réaudit ; revue À LIVRER.
-- [2026-12-05 — Le certificat se réémet seul, sans coupure](docs/resumes/2026-12-05-reemission-du-certificat.md) :
-  C3-T2b livrée, donc C3-T2 ; audit CONFORME au réaudit ; R1-R5 versés.
+- [2026-12-23 — Le PC répond toujours, et n'écrit qu'une fois](docs/resumes/2026-12-23-pc-repond-toujours.md) :
+  C6-T11 e2 livrée sur branche ; onze branches réunies, CI 11/11 ; recette C3-T4 écrite, C9-T4 ouverte.
+- [2026-12-23 — L'écran dit vrai sur chaque bilan](docs/resumes/2026-12-23-ecran-dit-vrai.md) :
+  C6-T11 e1 livrée sur branche, conforme sous réserve au troisième passage ; e2 à livrer avec elle.
+- [2026-12-23 — Une carte illisible n'arrête plus l'installation](docs/resumes/2026-12-23-carte-reseau.md) :
+  C3-T3e e4 livrée sur branche, audit CONFORME ; trois tests intermittents réparés, `main` peut encore rougir.
+- [2026-12-22 — La file d'attente, dans un vrai Chrome](docs/resumes/2026-12-22-file-dans-chrome.md) :
+  C7-T3a livrée sur branche ; quatorze défauts de la file décrits, correction C6-T11 en cours.
+- [2026-12-22 — Le vrai paquet, sur un Windows neuf, à chaque CI](docs/resumes/2026-12-22-recette-du-parc.md) :
+  C7-T4 livrée sur branche ; six fusions répétées sans conflit ; défaut du double-clic (étape 3) corrigé par e4.
 
 ## Comment on travaille ici
 
@@ -199,17 +196,18 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
 
 ## Pièges connus
 
+- **Pas de `npm test` depuis le dépôt principal** avant la fusion de `c7-t3-file-navigateur` : des tests de
+  `main` écrivent dans les journaux réels de la racine.
 - **Un garde-fou non mis en échec ne garde rien.** Le piège le plus coûteux du
   dépôt, quatre fois sur la seule C4-T1 : test qui ne mordait pas, détection non
   ancrée, **`assert` nus qui s'évaporent sous `python -O`**, liste de noms tenue
   à la main. **Dériver du code, jamais transcrire ; éprouver chaque garde par
   une mutation volontaire ; la jouer sous `-O`.** Une tolérance ajoutée pendant
-  l'implémentation est le moyen le plus simple de faire taire un comparateur.
+  l'implémentation fait taire un comparateur.
 - **Le rendu réel voit ce qu'aucun test ne voit.** Le 19 octobre, cinq écarts
   de rendu sous 115 tests verts ; le 4 novembre, une grille rognée sans un mot
   dans le PDF. **Le moteur n'invente ni ponctuation ni structure** : le schéma
-  porte le texte exact qui s'affiche. Se méfier de ses propres tolérances : le
-  bruit JPEG invoqué pour excuser un écart était **nul**, mesure faite.
+  porte le texte exact qui s'affiche.
 - **Ne jamais lancer `serveur.py`, `maj.py` (pas même `--help`) ni
   `generer_autorite.py` depuis le dépôt.**
   Ils calculent leur racine depuis leur emplacement et **écraseraient** les
@@ -265,6 +263,8 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   `realpath` être isolé du faux `lstat` sous 3.9 ; un texte de test s'écrit en UTF-8
   avec `newline=""` (C3-T2b). Le 3.9.6 du Mac n'a pas `cryptography` et saute les
   bacs : jouer le Python 3.14 du Mac, puis lire la CI, qui juge.
+- **Droits Windows en CI** : tout y est créé en administrateur ; rendre d'abord le dossier à un compte
+  ordinaire, sinon le test passe à vide. Une classe insérée sous un décorateur le vole à la suivante (C3-T3d2).
 - **Chemins comparés** : en CI Windows, le dossier temporaire passe par un nom
   court 8.3 (`RUNNER~1`) — partir de `realpath(tmp)`, ne pas sauter le test ;
   sous macOS, un chemin a deux écritures Unicode — comparer en NFC (C6-T7).
@@ -272,7 +272,7 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   `orig_filename` ; une garde du zip ne s'éprouve que sous manifeste **re-signé**.
 - **Un lecteur de journal cherche un jeton exact**, jamais une sous-chaîne :
   `DEMARRAGE` est un préfixe de `DEMARRAGE_REFUSE` (`verdict_certificat`).
-- **`python3 -O` lancé par `(… &)` d'un shell non interactif ignore SIGINT** :
+- **`python3` lancé par `(… &)` d'un shell non interactif ignore SIGINT** :
   `test_arret_journalise` y échoue toujours. Jouer `-O` au premier plan.
 - **La fiche de secours charge `script.js`** : y toucher impose son PDF identique au
   pixel. Sa CSP est de navigation seule tant que son `onclick` vit (C6-T1, D1).

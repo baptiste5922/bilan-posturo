@@ -353,6 +353,10 @@ async function exporterBilanPDF() {
         // message, et la praticienne verrait un bouton qui ne fait rien.
         const couleurs = couleursDocument();
 
+        // Le nom se lit ici, à l'instant où html2canvas copie la page : lu après la
+        // capture, il serait celui d'un autre patient si l'écran a changé entre-temps.
+        const nomFichier = construireNomFichier();
+
         // La photo de ce qui va être capturé : déposée, sa date sera notée « sur le
         // PC » (C6-T10). Ni elle ni la note ne peuvent interrompre l'export.
         const photo = sauvegarder() ? ecrit : null;
@@ -423,8 +427,6 @@ async function exporterBilanPDF() {
         });
 
         console.log("PDF généré :", pages.length, "page(s) pour", blocs.length, "blocs.");
-
-        const nomFichier = construireNomFichier();
 
         // Deux copies systématiques : une sur le PC, une sur la tablette.
         // Le PDF entre d'abord dans la file, avant toute tentative d'envoi :

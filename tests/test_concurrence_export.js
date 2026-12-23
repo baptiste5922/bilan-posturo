@@ -10,6 +10,10 @@
  * 2. exporterBilanPDF() ne doit jamais être réentrante : un second appel
  *    pendant qu'un premier est en cours doit être ignoré, pas dédoublé en
  *    un second bilan déposé.
+ * 3. Le nom du fichier et l'image du bilan viennent du même instant : un
+ *    écran qui change pendant la capture (« Restaurer », « Nouveau bilan »,
+ *    un champ corrigé) ne doit pas envoyer le bilan d'un patient sous le nom
+ *    d'un autre (audit C6-T10, E1).
  *
  * SCRIPT_A_TESTER permet de rejouer ces deux essais contre une copie
  * antérieure du fichier (preuve qu'ils échouaient avant le correctif) :
@@ -57,12 +61,13 @@ function charger(fetchCabinet) {
 
     let appelsJsPDF = 0;
     let depots = 0;
+    const noms = { depot: null, tablette: null };
 
     const pdfFactice = () => ({
         addPage() {}, setFillColor() {}, rect() {}, addImage() {},
         setFontSize() {}, setTextColor() {}, text() {},
         output() { return "blob-factice"; },
-        save() {}
+        save(nom) { noms.tablette = nom; }
     });
 
     const canvasFactice = (largeur, hauteur) => ({
@@ -83,6 +88,7 @@ function charger(fetchCabinet) {
             if (chemin === "/cabinet") return fetchCabinet(url, options);
             if (chemin === "/depot") {
                 depots += 1;
+                noms.depot = Buffer.from(options.headers["X-Fichier"], "base64").toString("utf8");
                 return Promise.resolve({
                     ok: true,
                     json: () => Promise.resolve({ ok: true, fichier: "Bilan_test.pdf" })
@@ -121,6 +127,7 @@ function charger(fetchCabinet) {
     contexte._elements = elements;
     contexte._appelsJsPDF = () => appelsJsPDF;
     contexte._depots = () => depots;
+    contexte._noms = noms;
     return contexte;
 }
 
@@ -284,6 +291,41 @@ const CABINET_BON = {
 
         console.log("4. un export refusé (PC éteint) n'empêche pas l'export suivant, "
                   + "une fois le PC revenu");
+    }
+
+    // ===================================================================
+    // 5. L'écran change pendant la capture : le nom reste celui de l'image.
+    // ===================================================================
+    // html2canvas copie la page dès son appel, puis travaille sur la copie :
+    // c'est cet instant qui fixe le patient, et non la fin de la capture.
+    {
+        const c = charger(() => Promise.resolve({
+            ok: true, json: () => Promise.resolve(CABINET_BON)
+        }));
+        await c.chargerCabinet();
+        c.appliquerCabinet();
+        remplir(c, { "date-bilan": "2026-10-21", "nom": "PatientA", "prenom": "Un" });
+
+        const capturer = c.html2canvas;
+        let nomCapture = null;
+        c.html2canvas = async function () {
+            nomCapture = c._elements["nom"].value;
+            await new Promise((r) => setImmediate(r));
+            remplir(c, { "date-bilan": "2026-11-05", "nom": "PatientB", "prenom": "Deux" });
+            return capturer();
+        };
+        await c.exporterBilanPDF();
+
+        assert.strictEqual(nomCapture, "PatientA", "préalable : l'image est celle du premier patient");
+        assert.strictEqual(c._elements["nom"].value, "PatientB",
+            "préalable : l'écran a bien changé pendant la capture");
+        assert.strictEqual(c._noms.depot, "Bilan_2026-10-21_PatientA-Un.pdf",
+            "sur le PC, le bilan doit porter le nom du patient capturé");
+        assert.strictEqual(c._noms.tablette, "Bilan_2026-10-21_PatientA-Un.pdf",
+            "sur la tablette, le bilan doit porter le nom du patient capturé");
+
+        console.log("5. un écran qui change pendant la capture ne donne pas au bilan "
+                  + "le nom d'un autre patient");
     }
 
     console.log("\nTout est vert.");
