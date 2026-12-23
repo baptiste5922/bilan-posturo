@@ -1422,6 +1422,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\installer-demarrage.ps1 -P
 Il **doit** refuser par « Un compte ordinaire pourrait modifier ce que la tâche SYSTEM
 exécute ». Ensuite : le niveau 1 (§12.1), le niveau 2 complet (§12.2, §12.3, §12.5), la
 variante B si elle est installée ; revenir au candidat depuis l'instantané pour le §10.7.
+Si le §3 (étape 3) a désinstallé ce Python, il refuse par « pythonw.exe est introuvable » :
+l'autre refus se joue alors avec un Python de profil 3.13.
 
 ### B.4 Résultats
 

@@ -327,8 +327,10 @@ class Console(object):
             return "déjà fermée"
         with Attache(self.pid):
             fenetre = kernel32.GetConsoleWindow()
-            if fenetre:
-                user32.PostMessageW(fenetre, 0x0010, 0, 0)
+        # Une fois détaché seulement : la croix d'une console emporte tous ses clients,
+        # pilote compris s'il y est encore.
+        if fenetre:
+            user32.PostMessageW(fenetre, 0x0010, 0, 0)
         if kernel32.WaitForSingleObject(self.processus, 8000) != 0x102:
             return "fermée par sa croix"
         subprocess.run(["taskkill", "/PID", str(self.pid), "/T", "/F"],
