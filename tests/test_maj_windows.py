@@ -30,6 +30,21 @@ import maj  # noqa: E402
 import paquet_essai as pe  # noqa: E402
 import serveur  # noqa: E402
 
+
+def lire_battement(dossier, delai=5):
+    """Le battement courant. Windows refuse d'ouvrir un fichier à l'instant où un autre
+    processus le remplace (run 51183009130) : le lecteur reprend, comme l'écrivain."""
+    limite = time.monotonic() + delai
+    while True:
+        try:
+            with open(os.path.join(dossier, "battement.txt")) as f:
+                return f.read()
+        except PermissionError:
+            if time.monotonic() > limite:
+                raise
+            time.sleep(0.02)
+
+
 # Le battement se remplace, il ne se réécrit pas : `open(..., "w")` tronque le
 # fichier avant d'y écrire, et un lecteur arrivé entre les deux lit `""` (C7-T7,
 # M1). Le crochet `pause` (secondes, 0 en usage normal) fige le script au point
@@ -140,18 +155,14 @@ class WindowsReel(unittest.TestCase):
         print("[C5-T2a] PiloteTachePlanifiee.demarrer() sur une tâche déjà en marche : %s"
               % second_demarrer, file=sys.stderr)
         self.assertIsInstance(code_second_run, int)
-        with open(os.path.join(dossier, "battement.txt")) as f:
-            lu = f.read()
+        lu = lire_battement(dossier)
         self.assertTrue(lu.strip().isdigit(), "la tâche ne bat plus : battement lu %r" % lu)
 
         self.assertTrue(pilote.arreter_de_force())
         time.sleep(1.5)
-        battement = os.path.join(dossier, "battement.txt")
-        with open(battement) as f:
-            avant = f.read()
+        avant = lire_battement(dossier)
         time.sleep(1.5)
-        with open(battement) as f:
-            self.assertEqual(f.read(), avant, "la tâche tourne encore après /End")
+        self.assertEqual(lire_battement(dossier), avant, "la tâche tourne encore après /End")
         # Rien (plus) à arrêter : le code de sortie ne dit pas la même chose selon
         # la version de Windows, et le client ne s'y fie pas. L'appel ne doit
         # simplement pas lever.
@@ -360,8 +371,7 @@ class BattementAtomique(unittest.TestCase):
         while not os.path.exists(signal) and time.monotonic() < limite:
             time.sleep(0.02)
         self.assertTrue(os.path.exists(signal), "le script n'a jamais atteint la pause")
-        with open(os.path.join(dossier, "battement.txt")) as f:
-            lu = f.read()
+        lu = lire_battement(dossier)
         self.assertTrue(lu.strip().isdigit(), "battement lu pendant l'écriture : %r" % lu)
 
     def test_demarre_n_apparait_qu_apres_le_premier_battement(self):
@@ -379,8 +389,7 @@ class BattementAtomique(unittest.TestCase):
         while not os.path.exists(marque) and time.monotonic() < limite:
             time.sleep(0.005)
         self.assertTrue(os.path.exists(marque), "le script n'a jamais démarré")
-        with open(os.path.join(dossier, "battement.txt")) as f:
-            lu = f.read()
+        lu = lire_battement(dossier)
         self.assertTrue(lu.strip().isdigit(), "battement lu à l'apparition de demarre : %r" % lu)
 
 

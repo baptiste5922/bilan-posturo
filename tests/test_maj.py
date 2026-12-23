@@ -970,11 +970,10 @@ class ArretCoteClient(Installation):
             os.remove(chemin)
             self.demande_lue = demande
             time.sleep(delai_avant)
+            # Par la fonction du vrai serveur, qui reprend un remplacement refusé : le client
+            # relit ce fichier en permanence.
             for v in (verdict, "arrete") if verdict == "accepte" else (verdict,):
-                serveur.ecrire_atomiquement(
-                    os.path.join(self.dossier, "arret.reponse"),
-                    json.dumps({"jeton": demande["jeton"], "verdict": v,
-                                "motif": motif}).encode())
+                serveur.ecrire_reponse_arret(self.dossier, demande["jeton"], v, motif)
                 time.sleep(0.1)
 
         fil = threading.Thread(target=serveur_factice)
@@ -998,6 +997,37 @@ class ArretCoteClient(Installation):
         self.repondre("accepte")
         DEMANDER_ARRET_REEL(self.racine, 1, 0, True, delai_reponse=5, delai_arret=5)
         self.assertTrue(self.demande_lue["demarrage"])
+
+    def test_la_reponse_arrive_malgre_un_remplacement_refuse(self):
+        """Sous Windows, remplacer un fichier qu'un lecteur tient ouvert est refusé, et le
+        client relit `arret.reponse` toutes les 50 ms : « arrete » se perdait, et
+        l'acceptation finissait en ARRET_SANS_REPONSE (run 51151598374). Le refus est simulé
+        ici, sur les trois systèmes : le vrai serveur reprend, le faux doit faire de même."""
+        self.patch(maj, "PAUSE_APRES_ARRET_SECONDES", 0)
+        self.patch(maj, "port_ferme", lambda port: True)
+        reel, refus = os.replace, []
+
+        def remplacer(source, destination):
+            if str(destination).endswith("arret.reponse") and os.path.exists(destination) \
+                    and not refus:
+                refus.append(destination)
+                raise PermissionError(13, "fichier tenu par un lecteur")
+            return reel(source, destination)
+
+        self.patch(serveur.os, "replace", remplacer)
+        self.repondre("accepte")
+        DEMANDER_ARRET_REEL(self.racine, 1, 0, False, delai_reponse=5, delai_arret=5)
+        self.assertEqual(len(refus), 1, "le refus simulé n'a pas eu lieu : rien n'est prouvé")
+
+    @unittest.skipUnless(os.name == "nt", "partage des fichiers de Windows")
+    def test_windows_refuse_de_remplacer_une_reponse_tenue(self):
+        # Le témoin de la simulation ci-dessus : le refus qu'elle imite existe bien.
+        chemin = os.path.join(self.dossier, "arret.reponse")
+        serveur.ecrire_atomiquement(chemin, b"{}")
+        with open(chemin, "rb"):
+            with self.assertRaises(PermissionError):
+                serveur.ecrire_atomiquement(chemin, b"{}")
+        serveur.ecrire_atomiquement(chemin, b"{}")
 
     def test_serveur_qui_ne_repond_pas(self):
         with self.assertRaises(maj.Refus) as contexte:
@@ -2347,9 +2377,7 @@ class ArretEnCours(Installation):
                         jeton = json.load(f)["jeton"]
                 except (OSError, ValueError, KeyError):
                     time.sleep(0.01)
-            serveur.ecrire_atomiquement(
-                os.path.join(self.dossier, serveur.REPONSE_ARRET),
-                json.dumps({"jeton": jeton, "verdict": "refuse", "motif": "activite"}).encode())
+            serveur.ecrire_reponse_arret(self.dossier, jeton, "refuse", "activite")
 
         fil = threading.Thread(target=refuser)
         fil.start()

@@ -1059,7 +1059,7 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   (1) **l'étape 3 de `preparer-poste.ps1` peut s'arrêter sur une exception de
 >   `Get-NetIPConfiguration`** (`Exception setting "NetAdapter"`), vue une fois sur un lanceur
 >   portant un commutateur virtuel (`vEthernet (nat)` sans état) : un PC avec Hyper-V pourrait la
->   rencontrer ; à traiter avec e1, qui touche cette étape ; (2) `test_maj_reseau`,
+>   rencontrer ; à traiter avec e1, qui touche cette étape (**traité par e4**, ci-dessous) ; (2) `test_maj_reseau`,
 >   `test_des_en_tetes_lents_ne_laissent_aucun_minuteur_ni_fil`, a échoué une fois sur Ubuntu 3.9
 >   (`3 not less than or equal to 2`, exécution 50912681208) ; (3) l'archive du Python embarqué
 >   contient des composants que son `LICENSE.txt` ne nomme pas, et la roue de `cryptography` ne porte
@@ -1122,6 +1122,16 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   `installer-demarrage.ps1`, tâche `BilanPosturo-…` ajoutée à la main (support), jonction non
 >   mesurée sous Windows 10. **Reste du réaudit (faible, R-1) :** `Desinstaller` joué depuis un autre
 >   dossier retire la règle et le Python d'un cabinet sans tâche dont le serveur est éteint.
+> - **C3-T3e e4 — La carte réseau illisible : sur la branche `c3-t3e4-carte-reseau` (22 décembre
+>   2026), NON fusionnée, EMPILÉE sur e2 ; audit CONFORME, trois constats faibles traités depuis
+>   sans réaudit ; pas de revue.** Le double-clic s'arrêtait à
+>   l'étape 3 sur une exception brute : sous le `try` de l'installateur, l'erreur de
+>   `Get-NetIPConfiguration` sur une carte virtuelle emportait toutes les cartes. Le relevé part
+>   désormais des routes par défaut et lit chaque carte sous son propre `try`. Corrigé aussi : le
+>   test intermittent `ArretCoteClient` (le faux serveur n'essayait qu'une fois ; le vrai reprend).
+>   Après l'audit : carte virtuelle ou sur liaison signalée avant la confirmation, consigne quand
+>   la carte du cabinet manque au menu, passerelle de la route de plus faible métrique.
+>   **Non mesuré :** un PC de bureau avec Hyper-V, un VPN actif, deux adaptateurs au même numéro.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**
