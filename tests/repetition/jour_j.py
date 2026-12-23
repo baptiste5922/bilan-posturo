@@ -145,9 +145,8 @@ R = Releve()
 # --------------------------------------------------------------------------
 
 def environnement_propre():
-    env = dict(os.environ)
-    env.pop("PSModulePath", None)
-    return env
+    # Sous Windows, les clés de os.environ sont en majuscules.
+    return {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
 
 
 def ps(script, delai=600):
@@ -242,7 +241,11 @@ def preparer_le_poste():
 $cles = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 foreach ($passe in 1..5) {
-    foreach ($p in (Get-ItemProperty $cles | Where-Object { $_.DisplayName -match '^Python' })) {
+    # Dans l'ordre des dépendances : les actions de désinstallation lancent python.exe.
+    $ordre = 'pip', 'Test Suite', 'Utility', 'Documentation', 'Tcl', 'Standard Library', 'Development', 'Executables', 'Core', 'Launcher'
+    $produits = Get-ItemProperty $cles | Where-Object { $_.DisplayName -match '^Python' } |
+        Sort-Object { $n = $_.DisplayName; $i = 0; foreach ($m in $ordre) { if ($n -match $m) { break }; $i++ }; $i }
+    foreach ($p in $produits) {
         if ($p.PSChildName -like '{*}') {
             $r = Start-Process msiexec -ArgumentList '/x', $p.PSChildName, '/qn', '/norestart' -Wait -PassThru
             if ($r.ExitCode -ne 0) { "msiexec {0} : {1}" -f $p.DisplayName, $r.ExitCode }
@@ -268,20 +271,38 @@ Set-ExecutionPolicy Restricted -Scope LocalMachine -Force -ErrorAction SilentlyC
     dire("Stratégie :", ps("Get-ExecutionPolicy -List | Out-String"))
 
 
+ZIPPER = """import os, sys, zipfile
+mode, args = sys.argv[1], sys.argv[2:]
+if mode == "creer":                       # zip -r -q -X sortie dossier
+    sortie, dossier = args[-2], args[-1]
+    with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as z:
+        for d, _, noms in os.walk(dossier):
+            z.write(d, d.replace(os.sep, "/") + "/")
+            for n in noms:
+                z.write(os.path.join(d, n), os.path.join(d, n).replace(os.sep, "/"))
+else:                                     # unzip -l|-p archive [membre]
+    action, archive, membres = args[0], args[1], args[2:]
+    with zipfile.ZipFile(archive) as z:
+        if membres and membres[0] not in z.namelist():
+            sys.exit(11)
+        if action == "-p":
+            sys.stdout.buffer.write(z.read(membres[0]))
+        else:
+            for n in membres or z.namelist():
+                print(n)
+"""
+
+
 def construire_les_paquets():
     """Sur ce poste, sans artefact : le paquet d'août porte une identité réelle."""
     outils = os.path.join(REP, "outils")
     os.makedirs(outils, exist_ok=True)
+    # Git pour Windows n'a ici ni « zip » ni « unzip » : faire-paquet.sh les appelle.
     with io.open(os.path.join(outils, "zipper.py"), "w", encoding="utf-8") as f:
-        f.write("import os, sys, zipfile\n"
-                "sortie, dossier = sys.argv[-2], sys.argv[-1]\n"
-                "with zipfile.ZipFile(sortie, 'w', zipfile.ZIP_DEFLATED) as z:\n"
-                "    for d, _, noms in os.walk(dossier):\n"
-                "        z.write(d, d.replace(os.sep, '/') + '/')\n"
-                "        for n in noms:\n"
-                "            z.write(os.path.join(d, n), os.path.join(d, n).replace(os.sep, '/'))\n")
-    with io.open(os.path.join(outils, "zip"), "w", encoding="ascii", newline="\n") as f:
-        f.write("#!/bin/sh\nexec /c/rep/py/pilote.exe 'C:\\rep\\outils\\zipper.py' \"$@\"\n")
+        f.write(ZIPPER)
+    for nom, mode in (("zip", "creer"), ("unzip", "lire")):
+        with io.open(os.path.join(outils, nom), "w", encoding="ascii", newline="\n") as f:
+            f.write("#!/bin/sh\nexec /c/rep/py/pilote.exe 'C:\\rep\\outils\\zipper.py' %s \"$@\"\n" % mode)
     env = dict(os.environ)
     env["PATH"] = ";".join([outils, r"C:\Program Files\Git\usr\bin", r"C:\Windows\System32"])
     resultat = {}
@@ -301,7 +322,7 @@ def construire_les_paquets():
                 zips[0] if zips else sortie[-600:], r.returncode == 0 and len(zips) == 1)
         if not zips:
             dire(sortie)
-            d = subprocess.run([SH, "-c", "command -v zip unzip find awk; ls bac 2>/dev/null; unzip -v | head -1"],
+            d = subprocess.run([SH, "-c", "command -v zip unzip find awk"],
                                cwd=bac, env=env, capture_output=True, stdin=subprocess.DEVNULL)
             dire(d.stdout.decode("utf-8", "replace") + d.stderr.decode("utf-8", "replace"))
             raise RuntimeError("paquet non construit")
