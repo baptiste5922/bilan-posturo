@@ -23,6 +23,8 @@ import fiche  # noqa: E402
 import jour_j as j  # noqa: E402
 
 R, dire = j.R, j.dire
+# Un Python d'août 3.13 : la mise à niveau d'un 3.14 de profil est jugée ailleurs (§3).
+AOUT_PYTHON = "3.13.17"
 
 
 def python_en_silence(seance):
@@ -159,7 +161,7 @@ def retour_colle_au_mauvais_moment(seance):
 
 
 def scenario_pannes(blocs, paquets):
-    serveur, ancien, adresse = j.installer_aout(paquets["aout"], "3.14.7")
+    serveur, ancien, adresse = j.installer_aout(paquets["aout"], AOUT_PYTHON)
     seance = j.Seance(blocs, paquets["candidat"], ancien, adresse)
     python_en_silence(seance)
     seance.console(False)
@@ -179,7 +181,7 @@ def scenario_pannes(blocs, paquets):
 
 def scenario_variante_b(blocs, paquets):
     ancienne = os.path.join(j.PROFIL, "Documents", "BilanPosturo")
-    serveur, ancien, adresse = j.installer_aout(paquets["aout"], "3.14.7", racine=ancienne)
+    serveur, ancien, adresse = j.installer_aout(paquets["aout"], AOUT_PYTHON, racine=ancienne)
     avant = j.empreintes(os.path.join(ancienne, "bilans"))
     fige = j.empreintes(ancienne)
     seance = j.Seance(blocs, paquets["candidat"], ancien, adresse, ancienne=ancienne)
