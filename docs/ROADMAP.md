@@ -2050,30 +2050,57 @@ gratuits.
 > `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
 >
 > **e2 (serveur) livrée sur branche le 23 décembre 2026** (`c6-t11-e2-serveur`, partie
-> d'e1, à fusionner avec elle après le jour J ; **à auditer**) : P10, P13, P1, P2 et P12
-> corrigés dans `serveur/serveur.py`. Le PC répond à un refus puis lit et jette le corps
-> (60 Mo et 20 s au total), répond 408 à un transfert interrompu, reconnaît un bilan
-> renvoyé à ses octets et écrit sous un verrou. **Mesure sous Windows** (Chrome de la CI,
-> en direct, bilan de 1,5 Mo) : avant, 19 refus perdus sur 20, les bons identifiants perdus
-> 3 fois sur 3, la 413 de 31 Mo 5 fois sur 5 ; après, 60 « code 401 » sur 60 en trois
-> séries. La 413 s'est encore perdue **une fois** sur les cinq premiers essais, puis
-> jamais sur 260 (31 Mo) et 10 (45 Mo) ; cause non trouvée : un échec de P10 sur la seule
-> 413 se capture, il ne se relance pas. Le constat 5 de l'audit d'e1 est corrigé
-> (`script.js` : E2, E5 et E7 redisent la cause du dernier essai). **P6 écarté** (D8).
+> d'e1, à fusionner avec elle après le jour J) : P10, P13, P1, P2 et P12 corrigés dans
+> `serveur/serveur.py`. Le PC répond à un refus puis lit et jette le corps (60 Mo et 20 s au
+> total), répond 408 à un transfert interrompu, reconnaît un bilan renvoyé à ses octets et
+> écrit sous un verrou. **Mesure sous Windows** (Chrome de la CI, en direct, bilan de
+> 1,5 Mo) : avant, 19 refus perdus sur 20, les bons identifiants perdus 3 fois sur 3, la 413
+> de 31 Mo 5 fois sur 5 ; après, 40 « code 401 » sur 40 en deux séries. La 413 s'est encore
+> perdue **une fois** sur les cinq premiers essais, puis jamais sur 260 (31 Mo) et 10
+> (45 Mo) ; cause non trouvée : un échec de P10 sur la seule 413 se capture, il ne se relance
+> pas (l'assertion donne la durée, la réception par le PC et les dernières lignes `DEPOT`).
+> Le constat 5 de l'audit d'e1 est corrigé (`script.js` : E2, E5 et E7 redisent la cause du
+> dernier essai). **P6 écarté** (D8).
+> **Auditée conforme sous réserve et revue « à livrer »** le 23 décembre, puis une passe de
+> corrections : le verrou s'attend 10 s au plus (au-delà, 500 et le bilan reste en file), une
+> erreur avant le choix du nom est journalisée, un bilan que la tournée vient de refuser
+> n'est plus redit en attente, et les trous des tests sont bouchés.
 > Mises en échec : `docs/audits/C6-T11-mises-en-echec.md`.
 >
-> **Reste, relevé en écrivant e2** : « Les bilans sont toujours en attente : … » (R2) garde
-> la cause du dernier geste si une reprise automatique échoue ensuite pour une autre ;
-> au-delà de 60 Mo, une 413 peut encore se perdre (D5) ; l'essai sur la tablette (contrat
-> §12, veille, Wi-Fi coupé en plein envoi) reste dû.
+> **Restes d'e2 :**
+>
+> - *faible* — « Les bilans sont toujours en attente : … » (R2) garde la cause du dernier geste
+>   si une reprise automatique échoue ensuite pour une autre ;
+> - *faible* (constat 3 de l'audit) — aucun plafond des lectures jetées simultanées : 300
+>   connexions sans mot de passe envoyant 60 Mo ont porté un dépôt de 0,08 à 5,8 s (boucle
+>   locale). Au-delà d'un nombre fixé, fermer comme avant ;
+> - au-delà de 60 Mo, une 413 peut encore se perdre (D5) ; l'essai sur la tablette (contrat
+>   §12, veille, Wi-Fi coupé en plein envoi) reste dû.
+>
+> **Tâche candidate, distincte de C6-T11 : un bilan écrasé quand `os.path.exists` répond faux
+> à tort** (micro-coupure d'un `dossier_pdf` en partage réseau). `os.replace` écrase alors le
+> bilan existant ; joué par injection par l'audit d'e2, identique avant e2 : la seule voie
+> d'écrasement qu'il ait trouvée. Rien n'est codé. Pistes, à mesurer sous Windows et sur un
+> vrai partage :
+>
+> - `os.rename` au lieu de `os.replace` : sous Windows il refuse une destination existante
+>   (`FileExistsError`, passer au nom suivant) ; sous Linux et macOS il écrase sans rien
+>   dire, donc un test ne vaut que sous Windows, et le POSIX resterait découvert. Sur un
+>   partage, un renommage dont la réponse se perd peut paraître échoué alors qu'il a eu lieu
+>   (le renvoi serait alors reconnu à ses octets) ;
+> - `os.link` du fichier temporaire vers le nom, puis retrait du temporaire : refus atomique
+>   d'une destination existante, sous les trois systèmes ; mais les liens physiques manquent
+>   sur FAT, exFAT et bien des partages, qui demanderaient un repli ;
+> - réserver le nom par `open(..., "xb")` avant le renommage : création exclusive tenue par
+>   NTFS et SMB2, moins sûre sur d'anciens partages NFS ; mais un arrêt entre les deux laisse
+>   un PDF vide, et « un bilan n'apparaît qu'entier » cesse d'être vrai.
 >
 > **Après le jour J** : `docs/production/mise-a-niveau-cabinet-01.md` (l. 1022) cite encore
 > « Envoi au PC différé » ; le remplacer par les messages d'e1 quand la version sera livrée.
 >
-> Défauts **constatés** à l'ouverture. P1, P2, P6 et P10 sont décrits par un cas
-> `CONSTAT` de `tests/test_file_navigateur.js` ; ceux de P3, P4, P5 et P8 sont
-> inversés. Mesures : Chrome de bureau, panne provoquée ou injectée ; aucune n'a été
-> observée au cabinet.
+> Défauts **constatés** à l'ouverture. Seul P6 reste décrit par un cas `CONSTAT` de
+> `tests/test_file_navigateur.js` ; ceux de P1 à P5, P8 et P10 sont inversés. Mesures :
+> Chrome de bureau, panne provoquée ou injectée ; aucune n'a été observée au cabinet.
 
 | N° | Défaut |
 |---|---|

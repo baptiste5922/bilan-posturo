@@ -201,3 +201,34 @@ Cas E2c de `tests/test_file_depots.js` (E2, E5 et E7 redits avec la cause du der
 rouge avant la correction ; la mutation `E2c` le rougit seul. J1 à J9, K1 à K11 et Q1 à Q7
 rejouées sur les doubles : toutes rouges (K7 et K9 toujours dès les sept premiers cas, comme
 sur e1).
+
+### 5. Passe de corrections après l'audit et la revue d'e2
+
+**Cas d'abord.** V12, V12 bis et V13 rouges sur `f5406b5` (deux attributs absents, une réponse
+vide) ; E2d rouge avant la correction. Le V3 renforcé et les cas de la lecture jetée gardent
+des comportements déjà là : ils sont éprouvés par les mutations.
+
+**Mutations du serveur**, S1 à S21 rejouées, `test_depot_fiable` entier (34 cas), sans et avec
+`-O`, témoin vert avant et après dans les deux modes. S1 à S10 rougissent comme au §2.
+
+| Id | Mutation | Rougit |
+|---|---|---|
+| S11 | un candidat d'une autre taille arrête la recherche | V3 |
+| S12 | le verrou est attendu sans délai | V12 |
+| S13 | le verrou est rendu sans avoir été pris | V12 |
+| S14 | délai porté à 30 s, au-delà de la tablette | V12 bis |
+| S15 | pas de détail propre au verrou occupé | V12 |
+| S16 | `destination` non posée avant le `try` | V12, V13 |
+| S17 | le verrou n'est rendu que sans erreur | V13 |
+| S18 | une fin de flux est relue | fin de flux |
+| S19 | une ligne de journal après un corps jeté | corps jeté en entier |
+| S20 | `corps_a_jeter` non baissé avant la lecture | fermeture après un dépôt |
+| S21 | `settimeout` retiré | client muet, enregistrement TLS |
+
+**Page.** `E2d` rougit le seul cas E2d ; les mutations J, K, Q et `E2c` des doubles sont toutes
+rouges. Vrai Chrome : témoin de 20 cas vert ; les 21 motifs de mutation s'appliquent toujours,
+sans avoir été rejoués.
+
+**413 de P10.** Message d'échec vérifié dans un clone où le serveur répond un autre texte :
+« 413 de 31 Mo : « autre texte » après 723 ms ; le PC a reçu la requête », puis les dernières
+lignes `DEPOT`.

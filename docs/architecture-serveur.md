@@ -217,7 +217,7 @@ La recherche d'un bilan déjà reçu (`bilan_deja_recu` : mêmes noms que `chemi
 `noms_candidats`), le choix du nom libre et l'écriture se font **sous `_verrou_depot`**, et rien
 d'autre : ni journal, ni sommeil, ni réponse. Un bilan reconnu à sa taille **et** à ses octets répond
 200 avec `deja_recu`, n'écrit rien et ne bouge pas `DERNIER_DEPOT` ; au moindre doute, un fichier de
-plus est écrit. Et un refus qui n'a pas lu le corps (401, 404, 413) laisse `corps_a_jeter` levé :
+plus est écrit. Le verrou s'attend 10 s au plus, puis 500 (`VerrouDepot`). Et un refus qui n'a pas lu le corps (401, 404, 413) laisse `corps_a_jeter` levé :
 `do_POST` appelle alors `jeter_corps` **après** `sortir_depot` et après la réponse, pour que
 celle-ci arrive (sous Windows, fermer sur des octets non lus la détruit). Cette lecture précède toute
 authentification : bornée à `TAILLE_MAX_CORPS_JETE` octets et `DELAI_CORPS_JETE_SECONDES` au
@@ -276,8 +276,11 @@ distinct de `_verrou_journal` et de `_verrou_compteurs` : aucun sommeil ni
 aucune écriture de journal ne s'y fait (gardes G1 et G2 de
 `tests/test_limitation_auth.py`).
 
-Un verrou ne garde aucune de ces globales : `_verrou_depot` (C6-T11) protège le
-dossier des bilans, entre le choix d'un nom et le renommage.
+Un autre verrou, `_verrou_depot` (C6-T11), ne garde aucune globale : il protège le
+dossier des bilans, entre la recherche d'un bilan déjà reçu et le renommage. Il
+s'attend `DELAI_VERROU_DEPOT_SECONDES` au plus (10 s, sous les 20 s de la
+tablette) : au-delà, `VerrouDepotOccupe`, traité comme un échec d'écriture (500,
+`motif=verrou-occupe`).
 
 Conséquence pratique, pour toute modification : **changer une de ces valeurs
 ailleurs qu'au démarrage touche la page d'état sans qu'aucun appel ne le
@@ -394,7 +397,7 @@ l'on touche à une section.
 | Page d'état | `test_serveur.py::PageEtat`, `LecteurCertificat`, `VerdictAdresse`, `EtatDeLaMiseAJour` ; `test_integration.py::InterrupteurPageEtat` |
 | Licence d'abonnement | `test_licence_abonnement.py` (lecture et refus, états, fichiers et cache, veille, gardes `Gardes`, intégration en bac : `IntegrationInactive`, `IntegrationExiger`, `IntegrationRemplacement`, `IntegrationEtats`) ; `test_licence_navigateur.js` (côté tablette) |
 | Arrêt concerté | `test_serveur.py::DeciderArret`, `SurveillanceDeLArret`, `CompteursDeDepots`, `ObeissanceALaDemandeDArret` ; `test_maj_bout_en_bout.py::ArretConcerte`, `DepotEnCours`, `DepotFige` |
-| Serveur | `test_integration.py::ServeurEnMarche` (bout en bout, vrai TLS) ; `test_requetes_malformees.py` (requêtes malformées, version neutre, forme invalide, filet et index, journalisation) ; `test_negociation_tls.py::FinishRequest`, `NegociationEnBac` ; `test_serveur.py::ExpirationDuDelaiDInactivite` ; `test_depot_fiable.py` (bilan renvoyé, deux dépôts à la fois, corps d'un refus, 408) |
+| Serveur | `test_integration.py::ServeurEnMarche` (bout en bout, vrai TLS) ; `test_requetes_malformees.py` (requêtes malformées, version neutre, forme invalide, filet et index, journalisation) ; `test_negociation_tls.py::FinishRequest`, `NegociationEnBac` ; `test_serveur.py::ExpirationDuDelaiDInactivite` ; `test_depot_fiable.py` (bilan renvoyé, deux dépôts à la fois, corps d'un refus, 408, verrou occupé) |
 | Démarrage | `test_integration.py::RefusDeDemarrer`, `PurgeAuDemarrage`, `AvertissementIdentiteCabinet` ; `test_racine_web.py::RefusDeDemarrer`, `SignalementDuRefus`, `RefusSousJonction` |
 
 ### 5.2 `maj.py`
