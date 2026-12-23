@@ -631,10 +631,15 @@ class ServeurEnMarche(unittest.TestCase):
         self.assertFalse(os.path.exists("/tmp/evasion-test.pdf"))
 
     def test_collision_ne_perd_aucun_bilan(self):
+        # Deux bilans DIFFÉRENTS au même nom : les mêmes octets renvoyés sont
+        # reconnus et non récrits (C6-T11, test_depot_fiable).
         _, _, premier = self.deposer("collision.pdf")
-        _, _, second = self.deposer("collision.pdf")
+        _, _, second = self.deposer("collision.pdf", PDF + b"second")
         self.assertEqual(json.loads(premier)["fichier"], "collision.pdf")
         self.assertEqual(json.loads(second)["fichier"], "collision-2.pdf")
+        for nom, attendu in (("collision.pdf", PDF), ("collision-2.pdf", PDF + b"second")):
+            with open(os.path.join(self.bilans, nom), "rb") as f:
+                self.assertEqual(f.read(), attendu)
 
     def test_aucun_fichier_partiel_dans_le_dossier(self):
         self.deposer("propre.pdf")
@@ -840,7 +845,8 @@ class ServeurEnMarche(unittest.TestCase):
             # chemin : la cause la plus probable de fuite (décision D4).
             os.chmod(self.bilans, 0o500)
             try:
-                statut, _, _ = self.deposer(nom)
+                # Un autre contenu : le même serait « déjà reçu », sans écriture.
+                statut, _, _ = self.deposer(nom, PDF + b"autre")
                 self.assertEqual(statut, 500)
             finally:
                 os.chmod(self.bilans, 0o700)

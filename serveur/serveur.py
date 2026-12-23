@@ -145,6 +145,14 @@ def lire_version(chemin=FICHIER_VERSION):
     return VERSION_INCONNUE
 
 TAILLE_MAX = 30 * 1024 * 1024      # 30 Mo : un bilan pèse ~1 à 3 Mo
+
+# Ce qu'un refus lit encore, après avoir répondu, pour que la réponse arrive
+# (Gestionnaire.jeter_corps, C6-T11). Deux fois le plafond : un fichier un peu
+# trop gros reçoit sa 413 ; au-delà, elle peut se perdre. Vingt secondes en tout :
+# la tablette renonce au même moment (DELAI_DEPOT, script.js).
+TAILLE_MAX_CORPS_JETE = 2 * TAILLE_MAX
+DELAI_CORPS_JETE_SECONDES = 20
+TAILLE_BLOC_CORPS_JETE = 64 * 1024
 ITERATIONS = 240_000               # coût du hachage PBKDF2
 
 # Le serveur tourne désormais en service, donc en continu : sans rotation, le
@@ -455,6 +463,11 @@ _verrou_compteurs = threading.Lock()
 DEPOTS_EN_COURS = 0
 DERNIERE_ACTIVITE = None      # time.monotonic() de la dernière requête, ou None
 DEMARRE_MONOTONIC = None      # time.monotonic() du démarrage, posé dans demarrer()
+
+# De la recherche d'un bilan déjà reçu jusqu'à son renommage (C6-T11) : sans lui,
+# deux dépôts simultanés au même nom reçoivent le même chemin libre, et le second
+# écrase le premier. Verrou PROPRE ; sous lui, ni journal, ni sommeil, ni réponse.
+_verrou_depot = threading.Lock()
 
 # Seuls ces fichiers sont servis. Le filtre double la séparation des dossiers :
 # même si la racine web venait à contenir autre chose, rien d'autre ne sortirait.
@@ -1113,15 +1126,47 @@ def assainir_nom(nom):
     return nom[:116] + ".pdf"
 
 
+def noms_candidats(dossier, nom):
+    """nom, puis nom-2, nom-3…, sans fin : la suite que parcourent à l'identique
+    chemin_libre et bilan_deja_recu."""
+    base, ext = os.path.splitext(nom)
+    yield os.path.join(dossier, nom)
+    n = 2
+    while True:
+        yield os.path.join(dossier, "{}-{}{}".format(base, n, ext))
+        n += 1
+
+
 def chemin_libre(dossier, nom):
     """Ajoute un suffixe numérique plutôt que d'écraser un bilan existant."""
-    base, ext = os.path.splitext(nom)
-    candidat = os.path.join(dossier, nom)
-    n = 2
-    while os.path.exists(candidat):
-        candidat = os.path.join(dossier, "{}-{}{}".format(base, n, ext))
-        n += 1
-    return candidat
+    for candidat in noms_candidats(dossier, nom):
+        if not os.path.exists(candidat):
+            return candidat
+
+
+def bilan_deja_recu(dossier, nom, contenu):
+    """Chemin du bilan de ce nom, ou de ses suivants, qui porte exactement ces
+    octets ; None sinon.
+
+    Une réponse perdue, ou deux onglets, font renvoyer le même PDF : le
+    reconnaître évite le doublon, sans rien mémoriser (C6-T11, D1). Deux exports
+    ne donnent jamais les mêmes octets, donc un bilan neuf n'est pas avalé. Seul
+    vaut un fichier ordinaire, pas un lien, de même taille et aux octets
+    identiques : au moindre doute, None, et un fichier de plus sera écrit.
+    """
+    for candidat in noms_candidats(dossier, nom):
+        if not os.path.exists(candidat):
+            return None
+        if os.path.islink(candidat) or not os.path.isfile(candidat):
+            continue
+        try:
+            if os.path.getsize(candidat) != len(contenu):
+                continue
+            with open(candidat, "rb") as f:
+                if f.read() == contenu:
+                    return candidat
+        except OSError:
+            continue
 
 
 def ecrire_atomiquement(destination, contenu):
@@ -1728,6 +1773,12 @@ def detail_refus_demarrage(motif):
 def detail_depot_ok(octets):
     """Compose le détail d'un dépôt réussi : une taille, jamais un nom."""
     return "ok {} octets".format(octets)
+
+
+def detail_depot_deja_recu(octets):
+    """Compose le détail d'un bilan renvoyé, que le PC avait déjà : une taille,
+    jamais un nom."""
+    return "deja-recu {} octets".format(octets)
 
 
 def detail_echec_ecriture(erreur):
@@ -3592,6 +3643,9 @@ class Gestionnaire(SimpleHTTPRequestHandler):
     # Délai d'inactivité de chaque connexion (StreamRequestHandler.timeout, posé
     # sur la socket par setup()) : voir INACTIVITE_CONNEXION_SECONDES.
     timeout = INACTIVITE_CONNEXION_SECONDES
+    # Vrai quand traiter_post a répondu sans toucher au corps de la requête
+    # (C6-T11) : do_POST le lit alors pour le jeter.
+    corps_a_jeter = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=FORMULAIRE, **kwargs)
@@ -4019,8 +4073,44 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             self.traiter_post()
         finally:
             sortir_depot()
+        # Après sortir_depot (C6-T11, D6) : compté comme un dépôt, le corps d'un
+        # inconnu repousserait l'arrêt concerté de vingt secondes par requête.
+        if self.corps_a_jeter:
+            self.jeter_corps()
+
+    def jeter_corps(self):
+        """Lit le corps qu'un refus a laissé en route, et le jette (C6-T11).
+
+        Fermer une connexion sur des octets non lus la réinitialise : sous
+        Windows la tablette perd alors la réponse déjà partie, lit « serveur
+        injoignable » au lieu du 401, et ne demande jamais le mot de passe. La
+        réponse est envoyée ; on laisse le client finir son envoi.
+
+        Ouverte sans authentification : la lecture est bornée en octets et en
+        durée TOTALE (le délai de la socket est ramené au temps qui reste), elle
+        ne garde, n'écrit et ne journalise rien.
+        """
+        try:
+            reste = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return
+        reste = min(reste, TAILLE_MAX_CORPS_JETE)
+        echeance = time.monotonic() + DELAI_CORPS_JETE_SECONDES
+        try:
+            while reste > 0:
+                temps = echeance - time.monotonic()
+                if temps <= 0:
+                    return
+                self.connection.settimeout(temps)
+                bloc = self.rfile.read1(min(reste, TAILLE_BLOC_CORPS_JETE))
+                if not bloc:
+                    return
+                reste -= len(bloc)
+        except OSError:
+            return              # client parti ou muet : il n'y a plus rien à sauver
 
     def traiter_post(self):
+        self.corps_a_jeter = True
         if not self.authentifie():
             self.exiger_authentification()
             return
@@ -4049,6 +4139,7 @@ class Gestionnaire(SimpleHTTPRequestHandler):
                                {"erreur": "Fichier trop volumineux"})
             return
 
+        self.corps_a_jeter = False
         try:
             contenu = self.rfile.read(taille)
         except OSError:
@@ -4062,7 +4153,10 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             journaliser_technique("DEPOT",
                                   detail_refus_depot("transfert-interrompu"))
             try:
-                self.repondre_json(HTTPStatus.BAD_REQUEST,
+                # 408 et non 400 (C6-T11) : la page tient un 400 pour un refus
+                # définitif, et une tablette réveillée après sa mise en veille
+                # retirerait de sa file un bilan que le PC n'a pas.
+                self.repondre_json(HTTPStatus.REQUEST_TIMEOUT,
                                    {"erreur": "Transfert interrompu"})
             except OSError:
                 pass            # la tablette n'est plus là pour la lire
@@ -4085,10 +4179,12 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             return
 
         nom = assainir_nom(nom_brut)
-        destination = chemin_libre(self.dossier_pdf, nom)
-
         try:
-            ecrire_atomiquement(destination, contenu)
+            with _verrou_depot:
+                existant = bilan_deja_recu(self.dossier_pdf, nom, contenu)
+                if existant is None:
+                    destination = chemin_libre(self.dossier_pdf, nom)
+                    ecrire_atomiquement(destination, contenu)
         except OSError as erreur:
             self.log_message("ECHEC ecriture %s : %s", destination, erreur)
             # errno/strerror seuls, jamais str(erreur) : il contient le
@@ -4096,6 +4192,20 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             journaliser_technique("ECHEC_ECRITURE", detail_echec_ecriture(erreur))
             self.repondre_json(HTTPStatus.INTERNAL_SERVER_ERROR,
                                {"erreur": "Écriture impossible sur le PC"})
+            return
+
+        if existant is not None:
+            # Rien n'est écrit, et DERNIER_DEPOT ne bouge pas : ce bilan est
+            # arrivé la première fois.
+            self.log_message("DEPOT déjà reçu %s (%d octets)",
+                             os.path.basename(existant), len(contenu))
+            journaliser_technique("DEPOT", detail_depot_deja_recu(len(contenu)))
+            self.repondre_json(HTTPStatus.OK, {
+                "ok": True,
+                "fichier": os.path.basename(existant),
+                "octets": len(contenu),
+                "deja_recu": True,
+            })
             return
 
         self.log_message("DEPOT %s (%d octets)",
