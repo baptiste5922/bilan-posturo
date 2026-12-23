@@ -46,7 +46,7 @@ modifié, on revient en arrière (§12).
 | 1 | Logiciels fermés, notifications coupées, séance ouverte, variables | §1.1-1.2 | praticienne, puis Baptiste | autre console que PowerShell 5.1 |
 | 2 | Constats, lecture seule | §1.3-1.11 | Baptiste | empreintes ≠ `d43350a` ; `dossier_pdf` sur lecteur réseau ou sous `formulaire\` |
 | 3 | La tablette avant : rien en cours, rien d'égaré | §2 | praticienne, au téléphone | un bilan non reporté au PC |
-| 4 | Python 3.14.11 pour tous (serveur d'août encore en marche) | §3 | Baptiste ; « Oui » | signature ≠ Python Software Foundation ; chemin hors `C:\Program Files` |
+| 4 | Python 3.14.11 pour tous (serveur d'août encore en marche, sauf 3.14 de profil, §3) | §3 | Baptiste ; « Oui » | signature ≠ Python Software Foundation ; chemin hors `C:\Program Files` |
 | 5 | Archive : téléchargement, empreinte, extraction | §4 | praticienne, puis Baptiste | empreinte ≠ §0.2 ; une donnée dans le paquet |
 | 6 | **Arrêt** de l'ancien serveur, sauvegarde | §5 | praticienne, puis Baptiste | code `robocopy` ≥ 8 ; comptes ou empreintes différents |
 | 7 | Pose du nouveau code (variante A ou B) | §6 | Baptiste | code ≥ 8 ; `Compare-Object` non muet |
@@ -304,7 +304,7 @@ $jour         = "AAAAMMJJ"
 $telech       = "<dossier relevé ci-dessus>"
 $extrait      = "$telech\$paquet-extrait"
 $sauvegarde   = "C:\BilanPosturo-sauvegarde-d43350a-$jour"
-$journalCopie = "C:\BilanPosturo-copie-$jour.log"    # sorties de robocopy : jamais affichées
+$journalCopie = "$telech\BilanPosturo-copie-$jour.log" # sorties de robocopy : jamais affichées
 $python       = "C:\Program Files\Python314\python.exe"
 $pythonw      = "C:\Program Files\Python314\pythonw.exe"
 $noms         = "config.json","cle.pem","certificat.pem","autorite.crt","autorite-cle.pem"   # 1.9
@@ -314,6 +314,8 @@ $bilans       = if ([IO.Path]::IsPathRooted($dossierPdf)) { $dossierPdf } else {
 ```
 
 Attendu : aucun avertissement. Sinon, fermer la console et ouvrir « Windows PowerShell ».
+`$journalCopie` reste dans `$telech` : une console ordinaire **ne peut pas** créer un fichier à la
+racine de `C:\`, et `robocopy` s'arrête alors sur le code 16 sans rien copier.
 
 ### 1.3 Windows, l'architecture, le compte
 
@@ -388,6 +390,8 @@ Get-ChildItem "C:\Program Files\Python3*" -Directory -ErrorAction SilentlyContin
 
 - `…\AppData\Local\Programs\Python\Python3xx\` : pour l'utilisateur seul, **refusé** par
   l'installateur (`controler_python`, D-P2) ;
+- **un 3.14 pour l'utilisateur seul** (`…\Python\Python314\`) : l'installeur du §3 ne saurait que
+  le mettre à niveau sur place ; le §3 le désinstalle d'abord (étape 3) ;
 - `…\Microsoft\WindowsApps\…` : alias ou Python du Microsoft Store, **refusé** (P6) ;
 - `C:\Program Files\Python314\` : déjà installé pour tous ; le §3 se saute, le §8.2
   jugera, et un refus y ramène au §3. Une autre version sous `C:\Program Files` : le §3
@@ -490,13 +494,31 @@ version que la CI juge sous Windows depuis le 18 décembre (3.9 et 3.14).
    ```
    Attendu : `Valid`, un signataire « Python Software Foundation » ; l'empreinte égale à
    celle de la page de la version, lue par Baptiste. Sinon : supprimer le fichier, arrêter.
-3. Lancer l'installeur. Premier écran : cocher « Use admin privileges when installing
+3. **Seulement si le §1.6 a montré un Python 3.14 pour l'utilisateur seul** (dossier
+   `…\AppData\Local\Programs\Python\Python314\`) ; sinon, passer à l'étape 4. Devant lui,
+   l'installeur n'offre que « Upgrade to Python 3.14.11 », « Install Python 3.14 for all
+   users » y est **grisée**, et `/passive InstallAllUsers=1` met lui aussi à niveau le seul
+   profil (répétition du 23 décembre). On le désinstalle donc, l'installeur de l'étape 2 déjà
+   sur le PC :
+   - **Dire :** « Fermez la fenêtre noire du serveur. Pas de bilan sur la tablette jusqu'à ce
+     que je vous le dise. » (C'est le §5.1, avancé ; il se rejoue ensuite et reste muet.)
+   - Paramètres, Applications, Applications installées : « Python 3.14.x (64-bit) », les trois
+     points, **Désinstaller**. Rien d'autre ne se désinstalle.
+   - Vérifier, en console :
+     ```powershell
+     Test-Path $ancienPython
+     ```
+     Attendu : `False`. Au retour arrière, le geste d'août trouvera le 3.14.11 « pour tous »
+     (§12.3), éprouvé avec `d43350a` à la répétition.
+4. Lancer l'installeur. Premier écran : cocher « Use admin privileges when installing
    py.exe » et « Add python.exe to PATH », puis **« Customize installation »** (pas
-   « Install Now »). *Optional Features* : laisser `pip` et `py launcher` ; *Next*.
-4. *Advanced Options* : cocher **« Install Python 3.14 for all users »** ; le chemin
+   « Install Now »). Si un lanceur est déjà là, la première case est remplacée par « Python
+   Launcher is already installed », grisée : ce n'est pas un écart. *Optional Features* :
+   laisser `pip` et `py launcher` ; *Next*.
+5. *Advanced Options* : cocher **« Install Python 3.14 for all users »** ; le chemin
    devient `C:\Program Files\Python314`. Le vérifier. *Install*. Demande d'autorisation :
    **Dire :** « Une fenêtre va vous demander l'autorisation : cliquez Oui. »
-5. « Setup was successful » ; *Close*. Puis :
+6. « Setup was successful » ; *Close*. Puis :
    ```powershell
    & $python --version
    Test-Path $pythonw
@@ -505,7 +527,8 @@ version que la CI juge sous Windows depuis le 18 décembre (3.9 et 3.14).
    console n'y joue pas). Sinon : `Get-ChildItem "C:\Program Files\Python3*"` ; si Python
    n'est pas sous `C:\Program Files`, arrêter.
 
-**Ne pas désinstaller l'ancien Python** : le retour arrière peut en dépendre (§12.3).
+Hors le cas de l'étape 3, **ne pas désinstaller l'ancien Python** : le retour arrière peut en
+dépendre (§12.3).
 **Pas de `pip install cryptography`** : le certificat existant est conservé, et sa
 réémission est en Python pur (`serveur/certificat.py`).
 
@@ -517,18 +540,23 @@ Baptiste lit le lien du §0.2 au téléphone ; la praticienne le tape dans la fe
 InPrivate et enregistre l'archive dans `$telech`. Puis, en console :
 
 ```powershell
-(Get-FileHash "$telech\$paquet.zip").Hash -eq $empreinteZip
-Unblock-File "$telech\$paquet.zip"
-Expand-Archive "$telech\$paquet.zip" -DestinationPath $extrait
-Get-ChildItem "$extrait\$paquet" | Select-Object Name
-Get-ChildItem "$extrait\$paquet" -Recurse -Force -Include config.json, *.pem, autorite.crt, "journal.log*", "technique.log*" | Select-Object FullName
+if ((Get-FileHash "$telech\$paquet.zip").Hash -eq $empreinteZip) {
+    $true
+    if (Test-Path $extrait) { Remove-Item $extrait -Recurse -Force }
+    Unblock-File "$telech\$paquet.zip"
+    Expand-Archive "$telech\$paquet.zip" -DestinationPath $extrait
+    Get-ChildItem "$extrait\$paquet" | Select-Object -ExpandProperty Name
+    Get-ChildItem "$extrait\$paquet" -Recurse -Force -Include config.json, *.pem, autorite.crt, "journal.log*", "technique.log*" | Select-Object FullName
+} else { $false }
 ```
 
-Attendu : `True` (`False` : retélécharger ; ne **jamais** installer une archive dont
-l'empreinte diffère) ; `docs`, `formulaire`, `serveur`, `demarrer-serveur.bat`,
+Attendu : `True`, puis `docs`, `formulaire`, `serveur`, `demarrer-serveur.bat`,
 `desinstaller-demarrage.ps1`, `installer-demarrage.ps1`, `LICENSE`, `LISEZMOI.txt`,
-`READ-ME-FIRST.txt`, `TIERS.md` ; la dernière commande **muette**. `Unblock-File` retire
-la marque « provenant d'Internet » avant l'extraction, qui sinon la propagerait.
+`READ-ME-FIRST.txt`, `TIERS.md`, et aucune ligne `FullName`. `False` : rien n'a été extrait ;
+**supprimer** l'archive de `$telech` (sinon le navigateur enregistre la suivante sous « (1) »),
+la retélécharger, recoller le bloc. Ne **jamais** installer une archive dont l'empreinte diffère.
+`Unblock-File` retire la marque « provenant d'Internet » avant l'extraction, qui sinon la
+propagerait.
 
 ---
 
@@ -597,10 +625,16 @@ Test-Path "$racine\formulaire\index-v1.html", "$racine\formulaire\moteur\rendu.j
 Get-FileHash "$racine\serveur\serveur.py", "$racine\formulaire\index.html",
              "$racine\formulaire\script.js", "$racine\formulaire\schema.json" | Format-Table Hash, Path -AutoSize
 Compare-Object (Get-FileHash $copies).Hash (Get-FileHash $donnees).Hash
+$base = (Get-Item "$extrait\$paquet").FullName.Length + 1
+Get-ChildItem "$extrait\$paquet" -Recurse -File -Force | Where-Object {
+    (Get-FileHash $_.FullName).Hash -ne (Get-FileHash (Join-Path $racine $_.FullName.Substring($base)) -ErrorAction SilentlyContinue).Hash
+} | ForEach-Object { "MANQUE ou DIFFERE : " + $_.FullName.Substring($base) }
 ```
 
 Attendu : la version du §0.1 ; six `True` ; les empreintes du §0.2 ; `Compare-Object`
-**muet** (aucune donnée touchée). Sinon : arrêter, §12.
+**muet** (aucune donnée touchée) ; **aucune** ligne « MANQUE ou DIFFERE » (la dernière
+commande compare chaque fichier du paquet : une pose coupée en route passait les contrôles
+précédents). Une telle ligne : rejouer le `robocopy`, puis ce contrôle. Sinon : arrêter, §12.
 
 L'identité écrite dans l'ancien `index.html` disparaît avec lui : le nouveau est une
 coquille, l'identité viendra de `config.json` (§7).
@@ -613,6 +647,7 @@ au §1.4 et `$racine = "C:\BilanPosturo"`, puis **recoller le bloc** (il recalcu
 `$donnees` et `$bilans`) :
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 if (Test-Path $racine) { throw "$racine existe déjà : arrêter, rien n'a été copié." }
 if (-not $ancienne -or -not (Test-Path (Join-Path $ancienne "serveur\serveur.py"))) { throw "`$ancienne n'est pas l'installation relevée au 1.4 : arrêter." }
@@ -625,10 +660,13 @@ if (-not [IO.Path]::IsPathRooted($dossierPdf)) {
     if ($LASTEXITCODE -ge 8) { throw "Copie des bilans en échec (code $LASTEXITCODE) : arrêter." }
 }
 "Variante B : copies terminées."
+}
 ```
 
-`$ErrorActionPreference = "Stop"` fait de toute erreur un arrêt du bloc entier, même collé
-d'un trait ; `robocopy` ne lève rien, d'où les `throw` sur son code. Attendu : « Variante
+`& { … }` fait du bloc **une seule commande**, même collé ligne à ligne par un clic droit :
+`throw`, et toute erreur sous `Stop`, l'arrêtent entier. Sans ces accolades, les lignes
+suivantes s'exécutaient malgré l'arrêt (répétition du 23 décembre) : **ne pas les omettre**.
+`robocopy` ne lève rien, d'où les `throw` sur son code. Attendu : « Variante
 B : copies terminées. », puis le contrôle de pose du §6.1 (les données de la
 nouvelle racine se comparent à la sauvegarde, copie de l'ancienne). La tablette garde son
 adresse : le certificat est lié à l'IP, pas au dossier. Les raccourcis vers l'ancien
@@ -705,9 +743,13 @@ Attendu : l'identité du §0.3 ; port et `dossier_pdf` inchangés ; `True True T
 En console (pas admin) :
 
 ```powershell
+Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue   # muet !
 Set-Location $racine
 .\demarrer-serveur.bat $python
 ```
+
+**La première commande doit être muette.** Sinon, un serveur tient encore le port : Ctrl+C, §5.1.
+Ce nouveau serveur, lui, démarrerait quand même à côté (en IPv4 seul), sans rien signaler.
 
 Le chemin complet désigne le Python contrôlé, pas celui du `PATH`. Le lanceur juge
 l'élévation par le **niveau d'intégrité** du jeton (`whoami /groups`, depuis d1) : en
@@ -740,7 +782,9 @@ le noter. Les accents peuvent sortir déformés : sans conséquence. Dans Edge I
 | « Aucun mot de passe défini. » | `config.json` absent | mauvaise `$racine` |
 | une trace Python | défaut | relever la dernière ligne ; §12 |
 
-Puis Ctrl+C : « Arrêt du serveur. », une touche pour fermer.
+Puis Ctrl+C : « Arrêt du serveur. », puis la question de Windows « Terminate batch job
+(Y/N)? » (en français « Terminer le programme de commandes (O/N) ? ») : répondre `N`, puis une
+touche pour fermer. Répondre Oui est sans conséquence.
 
 ### 8.2 Console admin, contrôle à sec
 
@@ -865,7 +909,7 @@ supprimé ; laissé en place, il relancerait chaque matin un second serveur, arr
 « Port 8000 indisponible » :
 
 ```powershell
-Move-Item "<chemin du raccourci relevé au 1.4>" $sauvegarde
+Move-Item "<chemin du raccourci relevé au 1.4>" $sauvegarde -Force
 ```
 
 **Fermer la sauvegarde.** Elle porte `config.json`, les clés, les journaux et les bilans
@@ -1067,6 +1111,9 @@ dites-le-moi avant. Les bilans eux-mêmes ne sont jamais touchés. »
 Se lit seule, dans le stress. Le bloc de variables du §1.2 (tel que corrigé en séance)
 suffit : aucune variable d'une autre console n'est nécessaire.
 
+**Avant tout niveau 2 : fermer toutes les autres consoles** PowerShell et les fenêtres de
+l'Explorateur. Celles des §7 et §8 sont restées dans `$racine`, et le renommage échouerait.
+
 ### 12.1 Niveau 1 — le favori de secours, sans toucher au PC
 
 **Quand** : le nouveau formulaire ne s'affiche pas (« Chargement du formulaire… » qui
@@ -1095,7 +1142,8 @@ sur la fiche de secours.
 
 ### 12.3 Niveau 2, variante A — le PC revient à `d43350a` depuis la sauvegarde
 
-Console admin, variables collées. **Deux paquets, collés séparément** : le second ne se
+**Fermer toutes les autres consoles** d'abord. Console admin, variables collées. **Deux
+paquets, collés séparément, accolades comprises** : le second ne se
 colle que si le premier a affiché « Paquet 1 terminé ». Ainsi `robocopy` ne peut jamais
 écrire dans une installation encore en place (il y écraserait `config.json` et
 `journal.log` de la période).
@@ -1103,16 +1151,20 @@ colle que si le premier a affiché « Paquet 1 terminé ». Ainsi `robocopy` ne 
 **Paquet 1 — retirer l'installation neuve :**
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 Set-Location C:\
 $retire = Join-Path (Split-Path $racine -Parent) "BilanPosturo-main-retire-$jour"
 if (Test-Path $retire) { throw "$retire existe déjà : arrêter." }
 powershell -NoProfile -ExecutionPolicy Bypass -File "$racine\desinstaller-demarrage.ps1"
 if ($LASTEXITCODE -ne 0) { throw "Désinstallation non aboutie (message ci-dessus) : arrêter." }
+$limite = (Get-Date).AddSeconds(15)   # l'arrêt de la tâche met quelques instants à libérer le port
+while ((Get-Date) -lt $limite -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
 if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw "Le port $port est encore tenu : arrêter." }
 Rename-Item -Path $racine -NewName (Split-Path $retire -Leaf)
 if (Test-Path $racine) { throw "$racine existe encore : arrêter." }
 "Paquet 1 terminé : $racine retiré."
+}
 ```
 
 - Désinstallation : « Mise a jour automatique retiree. », « Demarrage automatique
@@ -1125,6 +1177,7 @@ if (Test-Path $racine) { throw "$racine existe encore : arrêter." }
 **Paquet 2 — restaurer août, puis les bilans de l'après :**
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 $retire = Join-Path (Split-Path $racine -Parent) "BilanPosturo-main-retire-$jour"
 if (Test-Path $racine) { throw "$racine existe : le paquet 1 n'a pas abouti. Arrêter." }
@@ -1136,6 +1189,7 @@ if (-not [IO.Path]::IsPathRooted($dossierPdf)) {
     if ($LASTEXITCODE -ge 8) { throw "Copie des bilans de l'après en échec (code $LASTEXITCODE) : arrêter." }
 }
 "Paquet 2 terminé."
+}
 ```
 
 `robocopy` **copie** la sauvegarde, qui reste intacte ; le dossier restauré hérite des
@@ -1157,19 +1211,23 @@ Les empreintes du §1.5. Remettre le raccourci déplacé au §8.4 **par copie**
 illisible pour son compte. Le geste d'août (`d43350a:demarrer-serveur.bat:8` appelle
 `python`) trouve désormais en tête du `PATH` le Python 3.14.11 « pour tous » ; que
 `d43350a` y tourne est mesuré à la répétition (P19). En cas de doute, relancer par l'ancien
-Python, en console ordinaire : `Set-Location $racine; & $ancienPython serveur\serveur.py`.
+Python, s'il n'a pas été désinstallé au §3, en console ordinaire :
+`Set-Location $racine; & $ancienPython serveur\serveur.py`.
 
 ### 12.4 Niveau 2, variante B — l'ancien dossier, intact, reprend du service
 
-La sauvegarde n'a pas lieu d'être restaurée : `$ancienne` n'a jamais été touchée. Console
-admin, variables collées (`$racine` = `C:\BilanPosturo`, `$ancienne` renseignée) :
+La sauvegarde n'a pas lieu d'être restaurée : `$ancienne` n'a jamais été touchée. **Fermer
+toutes les autres consoles** ; console admin, variables collées (`$racine` = `C:\BilanPosturo`, `$ancienne` renseignée) :
 
 ```powershell
+& {
 $ErrorActionPreference = "Stop"
 Set-Location C:\
 if (-not $ancienne -or -not (Test-Path (Join-Path $ancienne "serveur\serveur.py"))) { throw "`$ancienne n'est pas l'ancienne installation : arrêter." }
 powershell -NoProfile -ExecutionPolicy Bypass -File "$racine\desinstaller-demarrage.ps1"
 if ($LASTEXITCODE -ne 0) { throw "Désinstallation non aboutie (message ci-dessus) : arrêter." }
+$limite = (Get-Date).AddSeconds(15)
+while ((Get-Date) -lt $limite -and (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
 if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { throw "Le port $port est encore tenu : arrêter." }
 if (-not [IO.Path]::IsPathRooted($dossierPdf)) {   # les bilans de l'après, vers l'ancien dossier
     robocopy $bilans (Join-Path $ancienne $dossierPdf) /E /XC /XN /XO /COPY:DAT /R:1 /W:1 /NP /NFL /NDL "/LOG+:$journalCopie"
@@ -1178,6 +1236,7 @@ if (-not [IO.Path]::IsPathRooted($dossierPdf)) {   # les bilans de l'après, ver
 Rename-Item -Path $racine -NewName "BilanPosturo-main-retire-$jour"
 Set-Location $ancienne
 Get-FileHash serveur\serveur.py, formulaire\index.html, formulaire\script.js, formulaire\style.css | Format-Table Hash, Path -AutoSize
+}
 ```
 
 Attendu : les messages de désinstallation du §12.3, aucune erreur, les empreintes du
@@ -1206,7 +1265,9 @@ rechargement. Sans choix de dossier sur ce navigateur (§2), cette étape n'a pa
 
 `docs/production/cabinet-01.md` ne bouge pas (`d43350a` reste la production) ; consigner
 l'événement et sa cause dans le résumé de session. Une nouvelle tentative repart du §1,
-sur une nouvelle sauvegarde, et d'une étiquette répétée.
+sur une nouvelle sauvegarde, et d'une étiquette répétée. **Ajouter une lettre à `$jour`**
+dans le bloc du §1.2 (`AAAAMMJJb`) : la sauvegarde et le journal de la première tentative,
+fermés aux comptes ordinaires depuis le §8.4, feraient sinon échouer le §5.2.
 
 ---
 

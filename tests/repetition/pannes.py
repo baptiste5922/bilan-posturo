@@ -104,7 +104,7 @@ def pose_interrompue(seance):
     os.remove(os.path.join(j.RACINE, "serveur", "signature_ed25519.py"))
     e, _, _, d = seance.jouer("6.1 (interrompue)", seance.ordinaire, seance.bloc("6.1", 1))
     muet = len(re.findall(r"^False\s*$", e, re.M)) == 0 and "SideIndicator" not in e \
-        and len(re.findall(r"^True\s*$", e, re.M)) == 6 and "DIFF" not in e and "manqu" not in e
+        and len(re.findall(r"^True\s*$", e, re.M)) == 6 and not re.search(r"^MANQUE", e, re.M)
     R.juger("panne", "pose incomplète (un module absent, une feuille d'août) : le contrôle de pose "
             "la montre", "un écart", "rien : contrôle conforme" if muet else "un écart", not muet, d)
     seance.jouer("6.1", a, seance.bloc("6.1", 0), montrer=False)
@@ -112,6 +112,8 @@ def pose_interrompue(seance):
 
 def port_tenu_a_l_installation(seance):
     c, a = seance.ordinaire, seance.admin
+    R.juger("panne", "avant le §8.1, le port tenu par l'ancien serveur", "une écoute", j.ecouteurs(),
+            bool(j.ecouteurs()))
     depart = len(c.lignes()) - 1
     c.taper(seance.bloc("8.1") + "\n")
     try:
@@ -125,11 +127,13 @@ def port_tenu_a_l_installation(seance):
             ("serveur démarré malgré l'ancien" if "Ctrl+C pour arr" in ecran else "autre"),
             "Port 8000 indisponible" in ecran)
     if "Ctrl+C pour arr" in ecran:
-        c.controle_c()
+        R.noter("Deux serveurs : localhost répond « {} », l'adresse du PC « {} » ; écoutes {}".format(
+            j.qui_repond("localhost"), j.qui_repond(seance.adresse), j.ecouteurs()))
+        j.arreter_en_console(c, depart, ecran)
+    else:
+        c.taper("\n")
         time.sleep(2)
-    c.taper("\n")
-    time.sleep(2)
-    seance.jouer("8.1", c, "", montrer=False)
+        c.executer("")
     e, code, _, d = seance.jouer("8.2 (port tenu)", a, seance.bloc("8.2"), delai=240)
     R.juger("panne", "ancien serveur oublié : -Verifier refuse", "« REFUS : Le port 8000 est tenu »",
             "refus" if "est tenu" in e else "code {}".format(code), "Le port 8000 est tenu" in e, d)
@@ -206,7 +210,8 @@ def scenario_variante_b(blocs, paquets):
     c.fermer()
     c = seance.console(False)
     e, _, _, d = seance.jouer("6.2", c, seance.bloc("6.2"), delai=300)
-    ok = re.search(r"^Variante B : copies terminées", e, re.M) is not None
+    ok = re.search(r"^Variante B : copies terminées", e, re.M) is not None \
+        and "CategoryInfo" not in e
     R.juger("6.2", "variante B : copies", "« Variante B : copies terminées. »",
             "conforme" if ok else "voir l'écran", ok, d)
     if not ok:
@@ -223,6 +228,17 @@ def scenario_variante_b(blocs, paquets):
     seance.installation()
     seance.apres_installation()
     seance.redemarrage()
+    # Variante B, raccourci oublié : l'ANCIEN dossier, avec sa configuration lisible.
+    oublie = consoles.Console("double-clic oublié", admin=False,
+                              commande='cmd.exe /c ""{}\\demarrer-serveur.bat""'.format(ancienne),
+                              dossier=ancienne)
+    time.sleep(8)
+    vus = (j.qui_repond("localhost"), j.qui_repond(seance.adresse), j.ecouteurs())
+    R.juger("8.4", "variante B : ancien raccourci oublié et double-cliqué", "aucun second serveur",
+            "localhost, adresse, écoutes : {}".format(vus), vus[:2] == ("candidat", "candidat")
+            and "Ctrl+C pour arr" not in "\n".join(oublie.lignes()))
+    oublie.fermer()
+    time.sleep(3)
     ok, _ = j.deposer("Fictif-Apres-B")
     R.juger("données", "dépôt après variante B, mot de passe d'août", "200", ok, ok)
     apres = j.empreintes(os.path.join(j.RACINE, "bilans"))

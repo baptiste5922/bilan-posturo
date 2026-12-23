@@ -384,6 +384,32 @@ def installer_aout(paquet, version_python, racine=RACINE):
     return serveur, ancien, adresse
 
 
+def arreter_en_console(c, depart, vu):
+    """Ctrl+C, puis ce que cmd et le lanceur demandent. Rend ce qui s'est affiché ensuite."""
+    c.controle_c()
+    time.sleep(2)
+    apres = "\n".join(c.lignes()[depart:])[len(vu):]
+    if re.search(r"\(Y/N\)\?|\(O/N\)", apres):
+        c.taper("N\n")
+        time.sleep(2)
+    c.taper("\n")
+    time.sleep(2)
+    apres = "\n".join(c.lignes()[depart:])[len(vu):]
+    c.executer("")
+    return apres
+
+
+def qui_repond(hote):
+    """Le serveur d'août n'a pas de /sante (il demande un mot de passe) ; le candidat, si."""
+    statut, _ = joindre("/sante", delai=15, auth=False, hote=hote)
+    return {200: "candidat", 401: "août", None: "personne"}.get(statut, statut)
+
+
+def ecouteurs():
+    return ps("Get-NetTCPConnection -State Listen -LocalPort 8000 -ErrorAction SilentlyContinue | "
+              "ForEach-Object { $_.LocalAddress }").split()
+
+
 def lancer_serveur_d_aout(racine=RACINE):
     """Le double-clic sur demarrer-serveur.bat : console ordinaire neuve."""
     c = consoles.Console("serveur d'août", admin=False,
@@ -529,6 +555,8 @@ class Seance(object):
         R.juger("3.2", "signature et empreinte de l'installeur", "Valid, PSF, empreinte publiée",
                 "Valid={} PSF={} empreinte={}".format("Valid" in e, "Python Software Foundation" in e, egale),
                 "Valid" in e and "Python Software Foundation" in e and egale, d)
+        if len(self.blocs["3"]) == 3 and r"Python\Python314" in self.ancien_python:
+            self.desinstaller_le_python_d_aout()
         debut = time.time()
         vu = installeur.suivre_la_fiche(destination, dire)
         python = r"C:\Program Files\Python314\python.exe"
@@ -540,9 +568,26 @@ class Seance(object):
             subprocess.run([destination, "/quiet", "InstallAllUsers=1", "PrependPath=1",
                             "Include_test=0"], capture_output=True, stdin=subprocess.DEVNULL,
                            timeout=600)
-        e, _, _, d = self.jouer("3.5", self.ordinaire, self.bloc("3", 1))
+        e, _, _, d = self.jouer("3.5", self.ordinaire, self.bloc("3", -1))
         ok = "Python 3.14.11" in e and re.search(r"^True", e, re.M) is not None
         R.juger("3.5", "version et pythonw.exe", "Python 3.14.11, True", "conforme" if ok else "non", ok, d)
+
+    def desinstaller_le_python_d_aout(self):
+        """§3, étape 3 : serveur d'août fermé, puis « Désinstaller » dans les Paramètres."""
+        debut = time.time()
+        comment = self.serveur_d_aout.fermer()
+        commande = ps("(Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\"
+                      "Uninstall\\* | Where-Object { $_.DisplayName -match "
+                      "'^Python 3\\.14\\.\\d+ \\(64-bit\\)$' }).QuietUninstallString")
+        r = subprocess.run(commande, capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
+        R.adapter("§3, étape 3 : fenêtre du serveur d'août fermée par le pilote ({}), puis "
+                  "désinstallation silencieuse (celle que lance « Désinstaller » des Paramètres, "
+                  "sans sa fenêtre).".format(comment))
+        e, _, _, d = self.jouer("3.3", self.ordinaire, self.bloc("3", 1))
+        ok = re.search(r"^False\s*$", e, re.M) is not None
+        R.juger("3.3", "désinstallation du Python 3.14 de profil", "False",
+                "code {}, {}".format(r.returncode, "False" if ok else "encore là"), ok,
+                time.time() - debut)
 
     # --- §4 ----------------------------------------------------------------
 
@@ -613,7 +658,7 @@ class Seance(object):
         vraies = len(re.findall(r"^True\s*$", e, re.M))
         egales = sum(h.upper() in e.upper() for h in attendues)
         ok = vraies == 6 and egales == 4 and "SideIndicator" not in e and "1.1.0" in e \
-            and "CategoryInfo" not in e
+            and "CategoryInfo" not in e and not re.search(r"^MANQUE", e, re.M)
         R.juger("6.1", "contrôle de pose", "version, six True, 4 empreintes, Compare muet",
                 "True x{}, empreintes {}/4, {}".format(vraies, egales,
                                                        "muet" if "SideIndicator" not in e else "écarts"), ok, d)
@@ -660,19 +705,14 @@ class Seance(object):
                 "de logo, /sante ok", "avertissements : {} ; /sante {}".format(avertissements or "aucun", statut),
                 ok and statut == 200 and not any("identit" in a or "logo" in a for a in avertissements),
                 time.time() - debut)
-        c.controle_c()
-        time.sleep(2)
-        apres = "\n".join(c.lignes()[depart:])[len(ecran):]
-        if re.search(r"\(Y/N\)\?|\(O/N\)", apres):
-            R.juger("8.1", "Ctrl+C", "« Arrêt du serveur. », une touche pour fermer",
-                    "cmd demande d'abord « Terminate batch job (Y/N)? », non annoncé", False)
-            c.taper("N\n")
-            time.sleep(2)
-        apres = "\n".join(c.lignes()[depart:])[len(ecran):]
+        apres = arreter_en_console(c, depart, ecran)
         dire(apres)
-        c.taper("\n")
-        time.sleep(2)
-        self.jouer("8.1", c, "", montrer=False)
+        if re.search(r"\(Y/N\)\?|\(O/N\)", apres):
+            annonce = "Terminate batch job" in io.open(fiche.CHEMIN, encoding="utf-8").read()
+            R.juger("8.1", "Ctrl+C", "ce que dit la fiche",
+                    "« Arrêt du serveur. » puis « Terminate batch job (Y/N)? »{}".format(
+                        ", annoncé" if annonce else ", NON annoncé"),
+                    annonce and "Arrêt du serveur" in apres)
         R.juger("8.1", "serveur arrêté", "port libre", "libre" if not port_ecoute() else "tenu",
                 not port_ecoute())
 
@@ -742,6 +782,24 @@ class Seance(object):
         refus = "denied" in e.lower() or "PermissionDenied" in e
         R.juger("B.35", "lire la sauvegarde en console ordinaire", "accès refusé",
                 "refusé" if refus else "lisible", refus, d)
+
+    def geste_d_aout_oublie(self):
+        """Un double-clic sur l'ancien demarrer-serveur.bat, la tâche SYSTEM en marche."""
+        c = consoles.Console("double-clic oublié", admin=False,
+                             commande='cmd.exe /c ""{}\\demarrer-serveur.bat""'.format(RACINE),
+                             dossier=RACINE)
+        try:
+            c.attendre(r"Appuyez sur une touche|Ctrl\+C pour arr", 60)
+        except TimeoutError:
+            pass
+        ecran = "\n".join(c.lignes())
+        dire("--- double-clic oublié\n" + ecran[-900:])
+        demarre = "Ctrl+C pour arr" in ecran
+        vus = (qui_repond("localhost"), qui_repond(self.adresse), ecouteurs())
+        R.juger("8.4", "ancien raccourci double-cliqué après l'installation", "aucun second serveur",
+                "second serveur démarré : {} ; localhost, adresse, écoutes : {}".format(demarre, vus),
+                not demarre and vus[:2] == ("candidat", "candidat"))
+        c.fermer()
 
     # --- §10 ---------------------------------------------------------------
 
@@ -901,6 +959,7 @@ class Seance(object):
         self.controle_a_sec()
         self.installation()
         self.apres_installation()
+        self.geste_d_aout_oublie()
 
 
 def donnees_du_cabinet():
@@ -972,6 +1031,7 @@ def principal():
     donnees = donnees_du_cabinet()
 
     seance = Seance(blocs, paquets["candidat"], ancien, adresse)
+    seance.serveur_d_aout = serveur
     try:
         seance.constats()
         seance.python_pour_tous()
