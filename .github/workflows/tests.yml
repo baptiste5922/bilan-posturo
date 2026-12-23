@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mises_en_echec:
+        description: "Recette du parc : jouer aussi les mises en échec (C7-T4)"
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -417,6 +422,97 @@ jobs:
             }
           }
           if ($echec) { exit 1 }
+
+  # ---------------------------------------------------------------------------
+  # Recette du parc (C7-T4, docs/contrats/C7-T4.md) : les archives d'un client sont
+  # fabriquées ici, puis installées, servies et retirées sur un Windows neuf. Les deux
+  # travaux sont gardés par tests/test_recette_parc.py. Le dépôt est public : l'artefact
+  # se télécharge, il ne porte ni clé privée, ni configuration, ni journal.
+  # ---------------------------------------------------------------------------
+  paquets-recette:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Cache pinned fournitures
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bilan-posturo/fournitures
+          key: fournitures-recette-${{ hashFiles('outils/installateur/epingles.json') }}
+
+      # Signer les paquets d'essai, comme l'éditeur le fait (C5-T1).
+      - name: Install the signing dependency
+        run: python -m pip install --upgrade pip cryptography
+
+      - name: Fetch pinned embedded Python and wheels
+        run: |
+          for essai in 1 2 3; do
+            if python outils/installateur/fournitures.py rapatrier \
+                --vers "$HOME/.cache/bilan-posturo/fournitures"; then
+              break
+            fi
+            if [ "$essai" -eq 3 ]; then
+              exit 1
+            fi
+            sleep $((15 * essai))
+          done
+
+      # Une variante témoin d'ordinaire ; à la demande, une par mise en échec en plus.
+      - name: Build the packages a client would receive
+        env:
+          VARIANTES: ${{ inputs.mises_en_echec && 'aucune X1 X2 X3 X4 X5 X6 X7' || 'aucune' }}
+        run: |
+          set -e
+          for variante in $VARIANTES; do
+            python tests/recette/fabriquer.py --vers "$RUNNER_TEMP/paquets" --mutation "$variante"
+          done
+          python tests/recette/fabriquer.py --inventaire "$RUNNER_TEMP/paquets"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquets-recette
+          path: ${{ runner.temp }}/paquets
+          retention-days: 1
+          if-no-files-found: error
+
+  recette-parc:
+    needs: paquets-recette
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: ${{ fromJSON(inputs.mises_en_echec && '["aucune","X1","X2","X3","X4","X5","X6","X7"]' || '["aucune"]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquets-recette
+          path: ${{ runner.temp }}\paquets
+
+      # Pour les certificats de l'hébergement d'essai seulement : le produit tourne sous
+      # son Python embarqué, qui a les siennes.
+      - name: Install the test hosting dependency
+        run: python -m pip install --upgrade pip cryptography
+
+      - name: Install, update, roll back and remove on a fresh Windows
+        env:
+          BILAN_CI_WINDOWS_JETABLE: '1'
+        run: python -B tests/recette/derouler.py --paquets "${{ runner.temp }}\paquets" --mutation ${{ matrix.variante }}
 
   # La file d'attente des dépôts et le brouillon dans un vrai Chrome, contre le vrai
   # serveur en HTTPS (C7-T3a). Un job à part : il lui faut Node 24 (WebSocket global),

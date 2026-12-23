@@ -2164,6 +2164,13 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 
 ### C7-T4 — Recette du parc en intégration continue
 
+> **État : écrite le 22 décembre 2026, sur la branche `c7-t4-recette-parc`, pas fusionnée.** Les
+> vrais paquets d'un client sont installés sur un Windows neuf, mis à jour par la tâche SYSTEM,
+> ramenés en arrière puis retirés : vingt-trois constats et sept mises en échec, à la demande
+> (`docs/audits/C7-T4-mises-en-echec.md`). Ce que cette recette ne prouvera jamais reste dû aux
+> fiches sur machine virtuelle (`docs/contrats/C7-T4.md`, §4). Un défaut du produit relevé en
+> chemin, à l'étape 3 de l'installateur, est consigné en fin de contrat.
+
 - **Effort :** M
 - **Process :** Allégé — intégration continue, hors du chemin d'exécution du cabinet.
 - **Dépendances :** C5-T2
