@@ -17,6 +17,14 @@
 # Les fournitures se téléchargent (une seule fois, vérifiées par empreinte) dans un cache hors
 # du dépôt : $BILAN_CACHE_FOURNITURES, sinon ~/.cache/bilan-posturo/fournitures.
 #
+# Le paquet d'un client ne porte rien d'un autre (C9-T4) : la fiche de secours V1,
+# formulaire du cabinet pilote, ne part que chez `cabinet-01` ; tout autre client reçoit
+# outils/paquet/secours.html sous le même nom. docs/PAQUET.txt dit lequel est posé (client,
+# version, date, commit ; $BILAN_COMMIT l'emporte sur git). La documentation technique et
+# les traductions anglaises restent au dépôt. Avec --atelier, le schema.json de l'atelier est
+# exigé, et doit être celui du client. Seul ce que Git suit part de formulaire/ et serveur/ :
+# hors d'un dépôt Git, rien ne le vérifie, et le script le dit en dernier.
+#
 # Le client est un argument OBLIGATOIRE, sans valeur par défaut : le schéma du
 # formulaire qui part dans l'archive est celui de clients/<client>/schema.json
 # (C1-T4a). Un défaut livrerait par mégarde le formulaire du cabinet pilote à
@@ -131,6 +139,30 @@ if [ -e formulaire/images/cabinet ]; then
     exit 2
 fi
 
+# Seul ce que Git suit entre dans le paquet (C9-T4) : `cp -R` prend le dossier de travail,
+# fichiers ignorés compris. Sans --exclude-standard, pour les voir eux aussi ; -z pour les noms
+# accentués. Un git qui échoue ne vaut pas « rien à signaler ». Sans .git (copie de bac à sable),
+# rien ne peut être vérifié : c'est dit à la fin, où les listes ne le recouvrent pas.
+VERIFIE_PAR_GIT=non
+if [ -e .git ]; then
+    LISTE=$(mktemp "${TMPDIR:-/tmp}/bilan-non-suivis.XXXXXX") || exit 1
+    if ! git ls-files -o -z -- formulaire serveur > "$LISTE"; then
+        rm -f "$LISTE"
+        echo "ERREUR : git n'a pas pu lister les fichiers non suivis de formulaire/ et serveur/." >&2
+        echo "Rien n'a été fabriqué." >&2
+        exit 2
+    fi
+    EN_TROP=$(tr '\0' '\n' < "$LISTE" | grep -v -e '/__pycache__/' -e '/\.DS_Store$') || EN_TROP=""
+    rm -f "$LISTE"
+    if [ -n "$EN_TROP" ]; then
+        echo "ERREUR : Git ne suit pas ces fichiers, qui partiraient chez le client :" >&2
+        printf '%s\n' "$EN_TROP" >&2
+        echo "Retirez-les (ou versez-les au dépôt), puis recommencez. Rien n'a été fabriqué." >&2
+        exit 2
+    fi
+    VERIFIE_PAR_GIT=oui
+fi
+
 # Le poste nu se prépare ENTIÈREMENT avant la première copie du paquet standard : un refus (atelier
 # dans le dépôt, identité fausse, fournitures non conformes) ne laisse ni archive ni dossier, et
 # surtout pas la moitié d'une paire.
@@ -141,6 +173,15 @@ if [ "$POSTE_NU" = oui ]; then
     esac
     if [ ! -d "$ATELIER" ]; then
         echo "ERREUR : le dossier de l'atelier n'existe pas." >&2
+        exit 2
+    fi
+    # L'identité d'un client ne part pas avec le formulaire d'un autre (C9-T4) : le schéma
+    # composé dans l'atelier, à côté de l'identité, est le seul indice qui les rapproche.
+    # Absent ou illisible, il refuse aussi : « composer » l'écrit toujours, et une identité que
+    # rien ne rapproche d'un client ne part pas.
+    if ! cmp -s "$ATELIER/schema.json" "clients/$CLIENT/schema.json"; then
+        echo "ERREUR : le schema.json de l'atelier manque, ou n'est pas celui de clients/$CLIENT/schema.json." >&2
+        echo "Vérifiez le client demandé, ou versez le schéma de l'atelier. Rien n'a été fabriqué." >&2
         exit 2
     fi
     CACHE_FOURNITURES="${BILAN_CACHE_FOURNITURES:-$HOME/.cache/bilan-posturo/fournitures}"
@@ -216,6 +257,15 @@ cp -R formulaire serveur "$PAQUET/"
 # tests/test_schema_client.js). Le dossier clients/ lui-même ne voyage jamais :
 # le schéma d'un client ne doit pas partir chez un autre.
 cp "clients/$CLIENT/schema.json" "$PAQUET/formulaire/schema.json"
+# La fiche de secours V1 est le formulaire du cabinet pilote (C9-T4). La comparaison est en
+# dur, et un oubli tombe du bon côté : tout autre client reçoit la page qui dit qu'il n'en a
+# pas. Le nom du fichier ne change pas, les versions installées l'exigent d'une mise à jour.
+if [ "$CLIENT" = cabinet-01 ]; then
+    FICHE_DE_SECOURS=formulaire/index-v1.html
+else
+    FICHE_DE_SECOURS=outils/paquet/secours.html
+fi
+cp "$FICHE_DE_SECOURS" "$PAQUET/formulaire/index-v1.html"
 
 # Depuis C1-T3b, le formulaire de production EST le moteur : index.html est
 # une coquille qui rend son corps au chargement depuis schema.json. Un
@@ -231,11 +281,27 @@ cp "clients/$CLIENT/schema.json" "$PAQUET/formulaire/schema.json"
 # pour l'attribution des bibliothèques vendorisées dans formulaire/lib/.
 cp LICENSE TIERS.md "$PAQUET/"
 
-# Les fiches d'installation restent à la racine du paquet : c'est la première
-# chose à lire en dézippant. Les guides d'usage quotidien vont dans docs/.
-cp docs/LISEZMOI.txt docs/READ-ME-FIRST.txt "$PAQUET/"
+# La fiche d'installation reste à la racine du paquet : c'est la première chose à lire
+# en dézippant. Le mode d'emploi du praticien va dans docs/. Rien d'autre : la
+# documentation technique (docs/exploitation.md) et les traductions restent au dépôt.
+cp docs/LISEZMOI.txt "$PAQUET/"
 mkdir -p "$PAQUET/docs"
-cp docs/Mode_emploi.md docs/USER-GUIDE.md "$PAQUET/docs/"
+cp docs/Mode_emploi.md "$PAQUET/docs/"
+
+# Quel paquet est posé (C9-T4) : version.json ne le dit pas, et l'archive standard ne porte
+# pas le client dans son nom. Sous docs/ et non à la racine, où les versions installées
+# refuseraient un nom neuf. `--exclude '*'` : le commit, jamais le nom d'une étiquette.
+# Un version.json absent ne s'arrête pas ici : le contrôle des pièces le nomme et efface l'archive.
+VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PAQUET/formulaire/version.json" 2>/dev/null) || VERSION=""
+if [ -n "$BILAN_COMMIT" ]; then
+    COMMIT="$BILAN_COMMIT"
+elif [ -e .git ]; then
+    COMMIT=$(git describe --always --dirty --exclude '*' 2>/dev/null) || COMMIT=inconnu
+else
+    COMMIT=inconnu
+fi
+printf 'client : %s\nversion : %s\nfabrique le : %s\ncommit : %s\n' \
+    "$CLIENT" "$VERSION" "$(date +%Y-%m-%d)" "$COMMIT" > "$PAQUET/docs/PAQUET.txt"
 
 # Retirer les fichiers parasites de macOS
 find "$PAQUET" -name '.DS_Store' -delete
@@ -303,7 +369,7 @@ exiger_les_pieces() {
                        "$PAQUET/serveur/signature_ed25519.py" "$PAQUET/serveur/paquet_signe.py" \
                        "$PAQUET/serveur/maj.py" "$PAQUET/serveur/certificat.py" \
                        "$PAQUET/serveur/licence.py" "$PAQUET/serveur/installation.py" \
-                       "$PAQUET/serveur/generer_autorite.py"; do
+                       "$PAQUET/serveur/generer_autorite.py" "$PAQUET/docs/PAQUET.txt"; do
         # La liste reste écrite sous « $PAQUET/ » : deux tests (G1 de la licence, la version) la lisent
         # dans le texte du script. Pour l'archive poste nu, seul le préfixe change.
         obligatoire="$racine${obligatoire#"$PAQUET"}"
@@ -328,6 +394,14 @@ if ! unzip -p "$PAQUET.zip" "$PAQUET/formulaire/schema.json" | cmp -s - "clients
     rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
     echo "ERREUR : le formulaire/schema.json de l'archive n'est pas celui de clients/$CLIENT/schema.json." >&2
     echo "L'archive a été effacée : le paquet ne doit pas partir avec le schéma d'un autre." >&2
+    exit 1
+fi
+
+# La fiche de secours, relue dans l'archive comme le schéma (C9-T4).
+if ! unzip -p "$PAQUET.zip" "$PAQUET/formulaire/index-v1.html" | cmp -s - "$FICHE_DE_SECOURS"; then
+    rm -f "$PAQUET.zip" "$PAQUET_NU.zip"
+    echo "ERREUR : le formulaire/index-v1.html de l'archive n'est pas $FICHE_DE_SECOURS." >&2
+    echo "L'archive a été effacée : le paquet ne doit pas partir avec la fiche d'un autre." >&2
     exit 1
 fi
 
@@ -378,4 +452,7 @@ unzip -l "$PAQUET.zip"
 if [ "$POSTE_NU" = oui ]; then
     echo "Archive poste nu créée : $PAQUET_NU.zip (client : $CLIENT)"
     unzip -l "$PAQUET_NU.zip"
+fi
+if [ "$VERIFIE_PAR_GIT" != oui ]; then
+    echo "ATTENTION : hors d'un dépôt Git, rien n'a vérifié que formulaire/ et serveur/ ne portent que des fichiers suivis : ne pas envoyer ce paquet à un client." >&2
 fi

@@ -12,7 +12,7 @@ Trois rôles :
 N'utilise que la bibliothèque standard : rien à installer au cabinet.
 Le certificat, lui, se fabrique avec generer_autorite.py.
 
-    python3 serveur/generer_autorite.py 192.168.1.13   # certificat, une fois
+    python3 serveur/generer_autorite.py <adresse>      # certificat, une fois
     python3 serveur/serveur.py --config                # identifiant, mot de passe
     python3 serveur/serveur.py                         # démarrage
 

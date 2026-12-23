@@ -413,6 +413,9 @@ class PaquetPosteNu(unittest.TestCase):
             f.write(self.octets_identite)
         with open(os.path.join(self.atelier, "images", "cabinet", "logo-fictif.png"), "wb") as f:
             f.write(LOGO_FICTIF)
+        # Le schéma composé dans l'atelier, exigé depuis C9-T4 : celui du client demandé.
+        shutil.copy(os.path.join(self.dossier, "clients", "cabinet-01", "schema.json"),
+                    os.path.join(self.atelier, "schema.json"))
         self.epingles = self._poser_de_fausses_epingles()
 
     def _cles(self):

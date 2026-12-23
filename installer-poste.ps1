@@ -16,6 +16,11 @@
     cabinet deja en service, ou apparu pendant l'installation, n'est jamais defait, et au moindre
     doute rien ne l'est.
 
+    Sur un disque non protege, une derogation deja consignee dans derogation-chiffrement.txt se
+    reconduit au double-clic (C9-T4), sur le mot "derogation" tape a chaque fois, et seulement
+    sur un PC deja configure (config.json present). La premiere se donne en console : elle n'est
+    jamais proposee ici.
+
     Deux fichiers a la racine du paquet :
       installation.log      les faits d'une liste fermee (version, etape, ligne et type d'une erreur).
                             Ni adresse, ni nom, ni chemin, ni secret : il peut etre envoye au support.
@@ -216,10 +221,13 @@ try {
     }
 
     # La meme lecture que installer-demarrage.ps1, qui reste seul juge ensuite : ici, on evite
-    # seulement de ne l'apprendre qu'apres dix etapes et la saisie du mot de passe. La derogation
-    # n'est jamais proposee a l'ecran.
-    if (-not (Test-Path -LiteralPath (Join-Path $racine "config.json")) -and
-            [string]::IsNullOrWhiteSpace($DerogationChiffrement)) {
+    # seulement de ne l'apprendre qu'apres dix etapes et la saisie du mot de passe. La PREMIERE
+    # derogation n'est jamais proposee a l'ecran. Une derogation deja consignee sur ce PC se
+    # reconduit (C9-T4) : relancer Installer.cmd est aussi la reparation d'une adresse changee.
+    # Jamais en silence : la ligne est reaffichee, le mot est tape a chaque fois (-Confirme ne le
+    # remplace pas), et installer-demarrage.ps1 consigne une ligne de plus.
+    $motifReconduit = ""
+    if ([string]::IsNullOrWhiteSpace($DerogationChiffrement)) {
         $disqueProtege = $false
         try {
             $disqueProtege = "$((Get-BitLockerVolume -MountPoint $racine.Substring(0, 2) -ErrorAction Stop).ProtectionStatus)" -eq "On"
@@ -227,7 +235,34 @@ try {
             $disqueProtege = $false
         }
         if (-not $disqueProtege) {
-            throw "Le disque de ce PC n'est pas protege par BitLocker (ou par le chiffrement de l'appareil) : l'activer dans les Parametres de Windows, noter la cle de recuperation et la garder au cabinet, puis relancer. Rien n'a ete installe."
+            $refusDuDisque = "Le disque de ce PC n'est pas protege par BitLocker (ou par le chiffrement de l'appareil) : l'activer dans les Parametres de Windows, noter la cle de recuperation et la garder au cabinet, puis relancer."
+            # Sans config.json, c'est une premiere installation : le registre n'est pas lu, une
+            # ligne venue d'ailleurs n'y ouvre rien.
+            if (-not (Test-Path -LiteralPath (Join-Path $racine "config.json"))) {
+                throw "$refusDuDisque Rien n'a ete installe."
+            }
+            # La derniere ligne non blanche seulement, et sous la seule forme
+            # qu'installer-demarrage.ps1 ecrit, avec un motif de 200 caracteres au plus et sans
+            # caractere de controle : ce qui est reaffiche est ce qui est consigne. Le contenu
+            # est affiche puis passe en parametre : jamais evalue.
+            $ligneConsignee = ""
+            $motifConsigne = ""
+            $registre = Join-Path $racine "derogation-chiffrement.txt"
+            if (Test-Path -LiteralPath $registre -PathType Leaf) {
+                $ligneConsignee = "$(@(Get-Content -LiteralPath $registre -Encoding UTF8 | Where-Object { $_.Trim() })[-1])"
+            }
+            if ($ligneConsignee -match '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \| volume ([A-Za-z]:|UNC|\?) \| (non chiffre|non verifiable) \| motif : (reconduite : )*(?<motif>(?!reconduite :)[^\s\p{C}][^\p{C}]{0,199})$') {
+                $motifConsigne = $Matches["motif"]
+            }
+            if ($motifConsigne) {
+                Write-Host "Une derogation de chiffrement est consignee sur ce PC :"
+                Write-Host $ligneConsignee
+                $motTape = "$(Read-Host 'Taper derogation pour la reconduire, ou Entree pour arreter')".Trim().ToLowerInvariant()
+                if ($motTape -cne "derogation") {
+                    throw "$refusDuDisque Rien n'a ete touche."
+                }
+                $motifReconduit = "reconduite : $motifConsigne"
+            }
         }
     }
 
@@ -332,6 +367,9 @@ try {
         $argumentsDuDemarrage = @{ Python = $etatPoste.Pythonw }
         if (-not [string]::IsNullOrWhiteSpace($DerogationChiffrement)) {
             $argumentsDuDemarrage.DerogationChiffrement = $DerogationChiffrement
+        }
+        if ($motifReconduit) {
+            $argumentsDuDemarrage.DerogationChiffrement = $motifReconduit
         }
         $port = 8000
         $portLu = (Get-Content -LiteralPath (Join-Path $racine "config.json") -Raw -Encoding UTF8 | ConvertFrom-Json).port

@@ -319,7 +319,7 @@ async function exporterBilanPDF() {
         if (!identiteUtilisable()) {
             const message = cabinet
                 ? "L'identité du cabinet n'est pas configurée sur le PC : "
-                + "lancez python3 serveur/serveur.py --config, puis réessayez. "
+                + "appelez le support, vous n'avez rien à lancer. "
                 + "Votre saisie est conservée."
                 : "Le PC ne répond pas : vérifiez qu'il est allumé et que le "
                 + "serveur est démarré, puis réessayez. Votre saisie est "

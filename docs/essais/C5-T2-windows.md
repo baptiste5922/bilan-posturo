@@ -87,7 +87,7 @@ python3 outils/signer-paquet.py verifier --cles serveur/cles_publication.json \
     "$ESSAI/paquets/n1/BilanPosturo-AAAA-MM-JJ.zip"      # PAQUET ACCEPTÉ 1.2.0
 ```
 
-Sur la VM : installer le paquet `n` selon `docs/LISEZMOI.txt`. Sa liste de confiance
+Sur la VM : installer le paquet `n` selon `docs/exploitation.md`, « Installation à la main ». Sa liste de confiance
 `serveur\cles_publication.json` est celle d'essai : c'est elle qui jugera N+1.
 **Ne copiez jamais la clé privée** (`$ESSAI/cles`) sur la VM. L'essai fini, effacez
 `$ESSAI` et la VM.
@@ -101,7 +101,7 @@ Sur la VM : installer le paquet `n` selon `docs/LISEZMOI.txt`. Sa liste de confi
 - Windows 10 ou 11, sans installation antérieure de l'application.
 - Python 3.9 ou plus, avec « Add python.exe to PATH ».
 - Paquet N (dossier `n`, voir plus haut), installé dans `C:\BilanPosturo` selon
-  `docs/LISEZMOI.txt`, tâche `BilanPosturo` installée.
+  `docs/exploitation.md` (« Installation à la main »), tâche `BilanPosturo` installée.
 - `config.json` complété : `"mise_a_jour": { "client": "cabinet-01" }`.
 - Les paquets signés N+1 à N+4 (dossiers `n1` à `n4`), avec leurs trois fichiers.
 - Une session **administrateur**, et un second compte **utilisateur standard**.

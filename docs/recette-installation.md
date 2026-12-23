@@ -52,7 +52,8 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
 
 ### A. Avant le jour
 
-- [ ] **A1. Le bon paquet.** Lire le nom du fichier `.zip`.
+- [ ] **A1. Le bon paquet.** Le fabriquer depuis le dépôt (un clone Git, jamais une copie sans
+  `.git`), et lire la dernière ligne : aucun `ATTENTION`. Puis lire le nom du fichier `.zip`.
   Voir : le numéro `cabinet-NN` de ce client.
   Sinon : ne pas l'envoyer. Un paquet porte le nom et le formulaire d'un seul cabinet.
 - [ ] **A2. Un PC x64.** Dans une console : `$env:PROCESSOR_ARCHITECTURE`
@@ -159,7 +160,9 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
   Sinon : si le formulaire s'affiche, arrêter et appeler le support.
 - [ ] **C5. Le bon mot de passe.**
   Voir : « Bilan Posturologique », le nom et les coordonnées du praticien en tête, et en bas
-  `Bilan posturo — version …`. Noter la version.
+  `Bilan posturo — version …`. Noter la version. Sur le PC, ouvrir `<dossier>\docs\PAQUET.txt`
+  et relever ses quatre lignes (client, version, date de fabrication, commit) : le client doit
+  être celui de A1.
   Sinon : « Chargement du formulaire… » qui reste : recharger une fois. En-tête vide : arrêter,
   l'export sera refusé.
 - [ ] **C6. La santé du serveur.** Dans un autre onglet : `https://<adresse>:8000/sante`
@@ -169,9 +172,10 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
   (l'onglet, lui, s'appelle `Template_bilan`).
   Voir : le raccourci ouvre le formulaire.
   Sinon : créer un favori Chrome à la place.
-- [ ] **C8. Favori de secours** (seulement si le formulaire du client est celui du cabinet pilote,
-  voir I1). Favori « Formulaire — secours V1 » sur `https://<adresse>:8000/index-v1.html`.
-  Voir : le favori ouvre un formulaire.
+- [ ] **C8. Favori de secours.** Favori « Formulaire — secours V1 » sur
+  `https://<adresse>:8000/index-v1.html`. Les messages du formulaire le nomment.
+  Voir : au cabinet pilote (`cabinet-01`), le favori ouvre un formulaire ; chez tout autre client,
+  la page « Ce cabinet n'a pas de formulaire de secours. ».
   Sinon : noter la réserve.
 
 ### D. Un bilan complet
@@ -270,10 +274,11 @@ est arrêté : la page ne s'afficherait plus.
 
 ### I. Le retour arrière, connu du client
 
-- [ ] **I1. Le formulaire de secours.** `index-v1.html` est le **formulaire du cabinet pilote**,
-  gelé. Il ne reprend pas le formulaire d'un autre client.
-  Voir : pour ce formulaire-là seulement, le praticien ouvre le favori de C8.
-  Sinon : pour un autre client, il n'y a **pas** de formulaire de secours. Le dire et le noter.
+- [ ] **I1. La page de secours.** `index-v1.html` s'ouvre chez tous, mais n'est un **formulaire**
+  qu'au cabinet pilote (V1 gelée). Chez tout autre client, c'est une page qui dit quoi faire.
+  Voir : le praticien ouvre le favori de C8, et revient au formulaire.
+  Sinon : noter la réserve. Chez un autre client que le pilote, dire qu'il n'y a **pas** de
+  formulaire de secours : un bilan se note sur papier en attendant le support.
 - [ ] **I2. Qui appeler, et quoi envoyer.**
   Voir : le praticien a le numéro du support. Il sait envoyer `installation.log` et `technique.log`.
   Jamais `journal.log` (il nomme des patients), jamais `config.json` ni les fichiers `.pem`.
@@ -311,10 +316,10 @@ Les journaux gardent le nom d'essai. C'est normal, ne pas les modifier.
   En fin de journée : laisser la page ouverte jusqu'à disparition du bandeau.
   Voir : le praticien refait un export d'essai seul, puis on refait J1 à J4.
   Sinon : recommencer la démonstration.
-- [ ] **K2. Ses adresses à lui.** Remettre sur papier `https://<adresse>:8000` et
-  `<dossier>\bilans`.
-  Voir : la feuille est rangée près du PC. Le mode d'emploi du paquet
-  (`docs\Mode_emploi.md`) montre l'adresse et le dossier **d'un autre cabinet** : le dire.
+- [ ] **K2. La feuille du cabinet.** Écrire et remettre : `https://<adresse>:8000`,
+  `<dossier>\bilans`, `<dossier>` et le numéro du support.
+  Voir : la feuille est rangée près du PC. Le mode d'emploi du paquet (`docs\Mode_emploi.md`)
+  ne porte ni adresse, ni dossier, ni numéro : il renvoie à cette feuille.
   Sinon : l'écrire avec lui.
 - [ ] **K3. Sauvegarde.** Ajouter `<dossier>\bilans` à la sauvegarde du cabinet (A9).
   Voir : le dossier est dans la liste sauvegardée. Ni `config.json`, ni `cle.pem`, ni `journal.log`
@@ -414,8 +419,8 @@ disque est en clair, c'est tous les bilans du cabinet lisibles. Deux contrôles 
 Si le chiffrement est réellement impossible (poste de démonstration, édition de
 Windows sans chiffrement, accord écrit du praticien) :
 
-**« Installer » au double-clic ne propose jamais la dérogation.** Elle se donne à la main, en
-console Windows PowerShell administrateur :
+**La première dérogation se donne en console**, jamais au double-clic : « Installer » ne la
+propose pas. En console Windows PowerShell administrateur :
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
@@ -425,9 +430,24 @@ cd C:\BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ
 
 Avec le paquet ordinaire : `.\installer-demarrage.ps1 -DerogationChiffrement "motif précis"`.
 
-La dérogation n'est **pas retenue** d'une fois sur l'autre. Sur un PC en dérogation, un
-double-clic sur « Installer » s'arrête à la fin sur le refus de chiffrement : réinstaller par la
-même commande.
+**Les suivantes se reconduisent au double-clic.** Sur un PC dont la dérogation est consignée,
+« Installer » réaffiche la dernière ligne de `derogation-chiffrement.txt` et demande
+`Taper derogation pour la reconduire, ou Entree pour arreter`.
+
+- Voir : la ligne est bien celle de ce cabinet, et le motif tient toujours.
+- Taper `derogation` (majuscules admises). Toute autre réponse, dont Entrée, arrête :
+  `Rien n'a ete touche.`
+- Le mot est demandé **à chaque fois**, et chaque reconduction ajoute une ligne, au motif
+  `reconduite : <motif d'origine>`.
+
+La question ne vient que sur un PC déjà configuré (`config.json` présent) : sans lui, le
+registre n'est pas lu, et une ligne venue d'un autre PC n'ouvre rien. Elle porte sur la dernière
+ligne non blanche, dont le motif doit tenir en **200 caractères**, sans caractère de contrôle.
+
+Sans ligne consignée de cette forme, rien ne change : un PC pas encore configuré est refusé dès
+le départ, un PC déjà installé à la fin. Si le volume des bilans n'est pas celui de
+l'application et que celui de l'application est protégé, rien n'est demandé au départ et le
+refus reste à la fin : réinstaller par la commande en console.
 
 Le motif ne peut pas être vide. La dérogation est consignée, une ligne par
 installation, dans `derogation-chiffrement.txt` à la racine de l'application :
@@ -470,6 +490,7 @@ Sur place / à distance :
 VERSION
 Nom de l'archive (.zip) :
 Version affichée au bas du formulaire :
+PAQUET.txt (client, version, date, commit) :
 Windows (winver) et édition :
 Modèle de tablette, version d'Android, version de Chrome :
 Adresse réservée dans la box :
@@ -491,7 +512,7 @@ I  Retour arrière expliqué ......................
 J  Bilans d'essai effacés .......................
 K  Remise au client .............................
 
-DÉROGATIONS (chiffrement : motif, accord écrit du praticien, date)
+DÉROGATIONS (chiffrement : motif, accord écrit du praticien, date, reconductions)
 
 
 RÉSERVES (étape, ce qu'on a vu, qui fait quoi, pour quand)

@@ -305,7 +305,7 @@ Write-Host "Adresse MAC      : $mac"
 Write-Host "Passerelle (box) : $passerelle"
 Write-Host "Reserver cette adresse pour cette adresse MAC dans la box (interface d'administration : http://$passerelle), puis revenir ici."
 if ($choix[0].Adresse.PrefixOrigin -eq "Manual") {
-    Write-Warning "Cette adresse est posee a la main sur le PC : ce n'est pas la voie retenue (reservation dans la box, docs/adressage.md). Elle fonctionne, mais la box peut la reattribuer."
+    Write-Warning "Cette adresse est posee a la main sur le PC : ce n'est pas la voie retenue (reservation dans la box). Elle fonctionne, mais la box peut la reattribuer."
 }
 # Un VPN peut remplacer la route de la box : seul releve, il serait retenu sans un mot. Ni refus ni
 # choix impose, car un commutateur Hyper-V externe porte bien l'adresse du cabinet. Une propriete
