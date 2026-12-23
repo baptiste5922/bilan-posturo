@@ -2147,6 +2147,28 @@ gratuits.
   qui le suivent dans la file ;
 - `navigator.storage.persist()` contre l'éviction du stockage de la tablette.
 
+### C6-T13 — Le serveur ne démarre jamais à côté d'un autre
+
+> **Ouverte et cadrée le 23 décembre 2026** : contrat `docs/contrats/C6-T13.md`. Rien n'est codé.
+> Vue à la répétition du jour J (`docs/essais/C1-T4b-repetition-ci.md`).
+
+- **Effort :** S
+- **Process :** Allégé + audit — touche au démarrage du serveur : un refus à tort prive le cabinet de dépôt.
+- **Dépendances :** C6-T11 e2 (même fichier) ; à fusionner après elle, après le jour J.
+- **Périmètre :** `serveur/serveur.py` (`ServeurBilan`, `demarrer`), `installer-demarrage.ps1`
+- **Constat :** sous Windows, le port tenu par un autre serveur fait échouer la double pile, le repli en
+  IPv4 réussit, et deux serveurs répondent : l'un à `localhost`, l'autre à la tablette. L'inverse existe
+  aussi : la double pile s'ouvre par-dessus un serveur en IPv4 seul.
+- **Travail :** sous Windows, essayer les deux familles et refuser sur `EADDRINUSE` seulement ; garder le
+  repli pour toute autre erreur ; écrire `DEMARRAGE_REFUSE refus motif=port-indisponible` ; arrêter
+  l'installateur si le port reste tenu. `SO_EXCLUSIVEADDRUSE` est écarté sur mesures : il refuserait un
+  cabinet où un logiciel n'écoute que sur la boucle locale.
+- **Critères d'acceptation :** refus face à un serveur en double pile ou en IPv4 ; démarrage face à un
+  logiciel limité à `127.0.0.1` ou `::1` ; relance immédiate au premier essai ; mutations du contrat ;
+  CI Windows verte, tests joués et non sautés.
+- **À voir à part :** une tâche planifiée dont le programme sort en code 1 n'est pas relancée malgré
+  `RestartCount` (mesuré en CI) : tout refus de démarrer dure jusqu'au prochain lancement.
+
 ---
 
 ## C7 — Filet de tests
