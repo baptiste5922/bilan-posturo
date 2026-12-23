@@ -61,12 +61,14 @@
     -Adresse <ip> : l'adresse de l'interface du reseau du cabinet, quand le PC en a plusieurs.
     -ReservationFaite : declare la reservation faite et remplace la question de l'etape 3.
     Reserve aux tests et a C3-T3e ; le mot de passe, lui, n'a aucune entree non interactive.
+    -Suivi <bloc> : reserve a installer-poste.ps1 ; appele a la fin des etapes 0 a 9 avec l'etape,
+    l'adresse et pythonw.exe. Avec lui, plusieurs interfaces se departagent a l'ecran.
 
     Relancer ce script est sans danger : un Python deja pose est reutilise, config.json est
     conserve des qu'il porte un mot de passe, un certificat existant est conserve.
 #>
 
-param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite)
+param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite, [scriptblock]$Suivi)
 
 #Requires -RunAsAdministrator
 
@@ -90,6 +92,7 @@ function Poser-Droits([string]$dossier, [string[]]$arguments) {
 }
 
 function Arreter-Si([int]$etape) {
+    if ($Suivi) { & $Suivi $etape $adressePc $pythonw }
     if ($ArreterApres -eq $etape) {
         Write-Host "Arret demande apres l'etape $etape."
         exit 0
@@ -97,6 +100,8 @@ function Arreter-Si([int]$etape) {
 }
 
 # --- Etape 0 : les prealables ---------------------------------------------
+
+$adressePc = ""
 
 Write-Host "Etape 0 : prealables."
 $serveurPy = Join-Path $racine "serveur\serveur.py"
@@ -196,8 +201,26 @@ Arreter-Si 2
 Write-Host "Etape 3 : adresse du PC."
 # Les interfaces en service qui ont une passerelle IPv4 par defaut : celles par lesquelles le PC
 # joint la box. Une carte virtuelle ou un VPN sans passerelle n'entre pas dans le choix.
-$interfaces = @(Get-NetIPConfiguration | Where-Object {
+# -ErrorAction : avec Hyper-V, une carte virtuelle peut faire echouer le releve de SA propriete
+# NetAdapter. Elle ne doit pas arreter l'installation, mais elle peut etre celle du cabinet : elle
+# est signalee, et rien n'est alors choisi a la place de la personne. Toute autre erreur du releve
+# vaut de meme, car une carte peut avoir disparu avec elle.
+$releve = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue -ErrorVariable erreursDuReleve)
+# Un Windows sain en laisse toujours quelques-unes : une route ou un profil que la carte n'a pas.
+$pannesDuReleve = @($erreursDuReleve | Where-Object {
+    "$($_.FullyQualifiedErrorId)" -notlike "CmdletizationQuery_NotFound*" })
+$illisibles = @($releve | Where-Object { -not $_.NetAdapter })
+foreach ($carte in $illisibles) {
+    Write-Warning ("Windows n'a pas pu decrire la carte '" + $carte.InterfaceAlias + "' : elle est ecartee. Verifier que l'adresse retenue est bien celle du reseau du cabinet.")
+}
+if ($pannesDuReleve.Count -gt 0) {
+    Write-Warning ("Le releve des cartes reseau a signale une erreur, une carte peut manquer : " + $pannesDuReleve[0])
+}
+$interfaces = @($releve | Where-Object {
     $_.NetAdapter.Status -eq "Up" -and $_.IPv4DefaultGateway -and $_.IPv4Address })
+if ($interfaces.Count -eq 0 -and ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0)) {
+    throw "Le releve des cartes reseau a echoue ou est incomplet : desactiver les cartes reseau virtuelles inutilisees (Hyper-V), redemarrer le PC, puis relancer. Aucune adresse n'a ete touchee. $($pannesDuReleve | Select-Object -First 1)"
+}
 if ($interfaces.Count -eq 0) {
     throw "PC non relie au reseau du cabinet : aucune interface en service n'a de passerelle IPv4. Brancher le cable ou rejoindre le Wi-Fi du cabinet, puis relancer. Aucune adresse n'a ete touchee."
 }
@@ -211,6 +234,22 @@ foreach ($interface in $interfaces) {
 }
 if ($choix.Count -eq 0) {
     throw "L'adresse designee par -Adresse n'est portee par aucune interface en service ayant une passerelle. Aucune adresse n'a ete touchee."
+}
+# Sous installer-poste.ps1 (-Suivi), le choix se fait a l'ecran : -Adresse serait une ligne de commande.
+$releveIncomplet = ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0) -and -not $Adresse
+if (($choix.Count -gt 1 -or $releveIncomplet) -and $Suivi) {
+    for ($i = 0; $i -lt $choix.Count; $i++) {
+        Write-Host ("  {0}. {1} : {2}" -f ($i + 1), $choix[$i].Interface.InterfaceAlias, $choix[$i].Adresse.IPAddress)
+    }
+    $numero = "$(Read-Host 'Numero de la ligne du reseau du cabinet')".Trim()
+    if ($numero -notmatch '^[1-9][0-9]?\z' -or [int]$numero -gt $choix.Count) {
+        throw "Numero hors de la liste : relancer et taper l'un des numeros affiches. Aucune adresse n'a ete touchee."
+    }
+    $choix = @($choix[[int]$numero - 1])
+    $releveIncomplet = $false
+}
+if ($releveIncomplet) {
+    throw "Le releve des cartes reseau est incomplet : verifier l'adresse du reseau du cabinet, puis relancer avec -Adresse <cette adresse>. Aucune adresse n'a ete touchee."
 }
 if ($choix.Count -gt 1) {
     throw "Ce PC a plusieurs interfaces ou adresses en service (Wi-Fi et Ethernet, par exemple) : relancer avec -Adresse <adresse du reseau du cabinet>. Aucune adresse n'a ete touchee."
@@ -291,12 +330,13 @@ if ($identifiantsPoses) {
         Copy-Item -LiteralPath $sourceLogo -Destination (Join-Path $dossierLogo $nomLogo) -Force
     }
     # Au premier plan : c'est le praticien qui tape son identifiant et son mot de passe.
+    Write-Host "Mot de passe : 8 caracteres au moins, a taper deux fois ; rien ne s'affiche en le tapant."
     & $pythonConsole -B $serveurPy --config --identite $fichierIdentite
     if ($LASTEXITCODE -ne 0) {
-        throw "La saisie des identifiants ou l'import de l'identite est refuse (motif ci-dessus). Relancer ce script."
+        throw "La saisie des identifiants ou l'import de l'identite est refuse (motif ci-dessus). Relancer."
     }
     if (-not (Test-Path -LiteralPath $fichierConfig)) {
-        throw "config.json n'a pas ete ecrit. Relancer ce script."
+        throw "config.json n'a pas ete ecrit. Relancer."
     }
 }
 Arreter-Si 4
@@ -376,6 +416,8 @@ Write-Host "Adresse reservee du PC   : $adressePc (a laisser reservee dans la bo
 Write-Host "Autorite du cabinet      : posee dans le magasin du PC"
 Write-Host "Dossier pour la tablette : $pourLaTablette"
 Write-Host ""
+# Sous installer-poste.ps1, la suite est automatique : ne pas demander de la taper.
+if ($Suivi) { return }
 Write-Host "Preparation terminee. Installer maintenant le demarrage automatique, dans cette console :"
 Write-Host ""
 Write-Host "    .\installer-demarrage.ps1 -Python `"$pythonw`""

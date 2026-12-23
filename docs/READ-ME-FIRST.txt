@@ -4,6 +4,9 @@ POSTURAL ASSESSMENT — Installing on the practice PC
 English translation of LISEZMOI.txt, which is the version shipped
 to the practice and the reference for installation.
 
+Folder named BilanPosturo-poste-nu-...: install NOTHING, go
+straight to the BARE PC section below.
+
 This folder contains everything needed. Nothing to install but
 Python 3 (python.org), plus one library for the certificates only.
 
@@ -111,48 +114,71 @@ BARE PC — a Windows PC with no Python ("bare PC" package)
 ---------------------------------------------------------
 
 The "bare PC" package (BilanPosturo-poste-nu-cabinet-NN-YYYY-MM-DD.zip, built by
-the publisher for this practice) replaces steps 3 to 6 above: it
-carries its own Python, and the practice identity already prepared.
-Step 7 is still to be done for the TABLET: the authority is still
-installed there by hand (see step 7 above).
+the publisher for this practice) replaces steps 1 to 6, 8 and 9
+above: it carries its own Python, and the practice identity already
+prepared. Step 7 is still to be done for the TABLET: the authority is
+still installed there by hand (see above).
 It never updates itself: it is only used to install.
 
-1. Extract the package ("Extract all" creates TWO nested folders with
-   the same name: rename the INNER one, the one that holds
-   preparer-poste.ps1, to BilanPosturo) and put it at the root of a
-   drive: C:\BilanPosturo (step 1 above).
+Before starting: the PC's disk must be protected (BitLocker or
+Windows "device encryption"), and the box must allow reserving the
+PC's address.
 
-2. Open a WINDOWS POWERSHELL console (not PowerShell 7) AS
-   ADMINISTRATOR (Start menu, type PowerShell, then "Run as
-   administrator"), and run:
+1. Open the .zip file's menu (secondary button) and choose
+   "Extract all...". In the destination folder box, erase the
+   suggestion, type C:\ then "Extract". The
+   folder must sit at the root of the drive
+   (C:\BilanPosturo-poste-nu-...), nowhere else: not on the Desktop,
+   in Documents or in Downloads. Do not move or rename it once
+   installed.
 
-       cd C:\BilanPosturo
+2. Open that folder and double-click "Installer" (type "Windows
+   Command Script"). If Windows asks for confirmation before opening
+   a file from the Internet, confirm. If it refuses to open it, turn
+   nothing off: call support.
+
+3. Answer "Yes" to the administrator prompt.
+
+4. A second window opens (its messages are in French). It only asks:
+   - a number, if the PC is connected to the network twice (Wi-Fi
+     and cable): the one of the practice network;
+   - "oui", once the address shown is RESERVED in the box;
+   - the user name, then the password twice: the practitioner types
+     them. The password is at least 8 characters long; nothing shows
+     while typing it.
+
+5. At the end, the window shows the address to open on the tablet
+   (https://...). Install the authority on the tablet first: the file
+   is in the "Pour la tablette" folder, on the Desktop.
+
+   If the window says "ATTENTION : Windows classe ce reseau
+   'Public'": the tablet will not reach the PC. Set the network to
+   "Private" (Settings, Network & internet, connection properties).
+   Nothing to reinstall.
+
+If the installation stops (error, window closed, PC switched off),
+read the message, then double-click "Installer" again: it resumes.
+What is already done is not asked again. If the window says the PC
+already has an installation, type "oui". The installation.log file, in
+the same folder, may be sent to support: it holds no address, no name
+and no password.
+
+Finish the installation before leaving the PC: until it has gone
+through, the configuration file may stay readable and writable by the
+Windows session.
+
+As a fallback, if double-clicking does not work, the same scripts run
+by hand, in a WINDOWS POWERSHELL console (not PowerShell 7) opened AS
+ADMINISTRATOR:
+
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+       cd C:\<package folder>
+       Get-ChildItem -Recurse | Unblock-File
        .\preparer-poste.ps1
+       .\installer-demarrage.ps1 -Python "<path shown at the end>"
 
-3. The script installs the package's Python, shows the PC's address
-   and asks you to confirm that this address is RESERVED in the box
-   (answer "oui" only once it is done), then asks for the user name
-   and the password: the practitioner types them, and they appear in
-   no file of the package. It then builds the certificate and puts the
-   practice's authority in this PC's store. The "Pour la tablette"
-   folder, on the public Desktop, holds the file to install on the
-   tablet.
-
-4. At the end, the script prints the command to run next, with the
-   exact path of the Python it installed:
-
-       .\installer-demarrage.ps1 -Python "C:\Program Files\BilanPosturo\python-3.14.11\pythonw.exe"
-
-   (Example: the version number may differ, it comes from
-   fournitures\epingles.json. Copy the command the script prints,
-   not this one.)
-
-   Then carry on from step 9 for the rest (automatic start, firewall,
-   address to use on the tablet).
-
-The script can be run again: a Python already in place is reused, a
-config.json that already holds a password is kept, an existing
-certificate is kept.
+The second command is printed, with the exact Python path, at the end
+of the first one.
 
 
 EVERY MORNING

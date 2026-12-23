@@ -352,8 +352,9 @@ bilan-posturo/
 │   ├── faire-paquet.sh     builds the archive to install at the practice:
 │   │                       `sh outils/faire-paquet.sh cabinet-01` (client is required);
 │   │                       `--poste-nu --atelier <workshop folder>` also builds the "bare PC"
-│   │                       package for a Windows PC with no Python (it carries `preparer-poste.ps1`,
-│   │                       the pinned embedded Python and the client's identity, C3-T3d)
+│   │                       package for a Windows PC with no Python (it carries `Installer.cmd`,
+│   │                       the setup scripts, the pinned embedded Python and the client's identity,
+│   │                       C3-T3d, C3-T3e)
 │   ├── partager-paquet.sh  serves that archive over the local network
 │   ├── signer-paquet.py    publisher tool: key, signature, check of a package
 │   │                       (`docs/cle-publication.md`, French)
@@ -364,6 +365,8 @@ bilan-posturo/
 │                           preview) in a folder outside any Git repository
 ├── tests/                  Python for the server, Node for the delivery queue
 ├── demarrer-serveur.bat    manual Windows launcher, useful to see errors
+├── Installer.cmd           "bare PC" double-click: asks for elevation (only in that package)
+├── installer-poste.ps1     runs the two setup scripts in turn, resumes, keeps installation.log
 ├── preparer-poste.ps1      "bare PC" setup (only in that package): Python, identity, certificate, store
 ├── installer-demarrage.ps1 registers the two scheduled tasks and the firewall rule
 ├── desinstaller-demarrage.ps1

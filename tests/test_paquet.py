@@ -55,7 +55,8 @@ def _copier_le_depot():
             ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"),
         )
     for nom in ("demarrer-serveur.bat", "installer-demarrage.ps1",
-                "desinstaller-demarrage.ps1", "preparer-poste.ps1", "LICENSE", "TIERS.md"):
+                "desinstaller-demarrage.ps1", "preparer-poste.ps1", "installer-poste.ps1",
+                "Installer.cmd", "LICENSE", "TIERS.md"):
         shutil.copy(RACINE / nom, Path(dossier) / nom)
     return dossier
 
@@ -475,7 +476,8 @@ class PaquetPosteNu(unittest.TestCase):
             self.lancer_poste_nu())
         racine = poste_nu.stem + "/"
         noms = self.noms(poste_nu)
-        attendus = ["preparer-poste.ps1", "fournitures/epingles.json",
+        attendus = ["preparer-poste.ps1", "installer-poste.ps1", "Installer.cmd",
+                    "fournitures/epingles.json",
                     "fournitures/" + self.epingles["python"]["fichier"],
                     "fournitures/identite-cabinet.json", "fournitures/cabinet/logo-fictif.png"]
         attendus += ["fournitures/roues/" + r["fichier"] for r in self.epingles["roues"]]
@@ -515,10 +517,12 @@ class PaquetPosteNu(unittest.TestCase):
             self.assertEqual(lu["praticien"], praticien, archive.name)
 
     def test_le_paquet_standard_ne_porte_ni_fournitures_ni_preparer_poste(self):
+        # C3-T3e e1 : ni le double-clic ni ce qu'il enchaîne.
         standard, _ = self.exiger_la_paire(self.lancer_poste_nu())
         noms = self.noms(standard)
         self.assertEqual([n for n in noms if "fournitures" in n], [])
-        self.assertEqual([n for n in noms if n.endswith("preparer-poste.ps1")], [])
+        self.assertEqual([n for n in noms if n.endswith(
+            ("preparer-poste.ps1", "installer-poste.ps1", "Installer.cmd"))], [])
         # Même sans l'option : le contrôle est de l'archive, pas de l'option.
         for archive in Path(self.dossier).glob("BilanPosturo-*.zip"):
             archive.unlink()
@@ -543,12 +547,16 @@ class PaquetPosteNu(unittest.TestCase):
 
     def test_les_scripts_du_poste_nu_partent_en_crlf_avec_leur_bom(self):
         _, poste_nu = self.exiger_la_paire(self.lancer_poste_nu())
-        with zipfile.ZipFile(poste_nu) as z:
-            octets = z.read(poste_nu.stem + "/preparer-poste.ps1")
-        source = (RACINE / "preparer-poste.ps1").read_bytes().replace(b"\r\n", b"\n")
-        self.assertTrue(octets.startswith(b"\xef\xbb\xbf"))
-        self.assertEqual(octets.count(b"\n"), octets.count(b"\r\n"))
-        self.assertEqual(octets.replace(b"\r\n", b"\n"), source)
+        # Le .cmd n'a pas de BOM : cmd.exe lirait une commande inconnue.
+        for nom, bom in (("preparer-poste.ps1", True), ("installer-poste.ps1", True),
+                         ("Installer.cmd", False)):
+            with self.subTest(nom):
+                with zipfile.ZipFile(poste_nu) as z:
+                    octets = z.read(poste_nu.stem + "/" + nom)
+                source = (RACINE / nom).read_bytes().replace(b"\r\n", b"\n")
+                self.assertEqual(octets.startswith(b"\xef\xbb\xbf"), bom)
+                self.assertEqual(octets.count(b"\n"), octets.count(b"\r\n"))
+                self.assertEqual(octets.replace(b"\r\n", b"\n"), source)
 
     def test_l_identite_et_le_logo_sont_ceux_de_l_atelier_a_l_octet(self):
         _, poste_nu = self.exiger_la_paire(self.lancer_poste_nu())
@@ -595,11 +603,12 @@ class PaquetPosteNu(unittest.TestCase):
         with self.assertRaises(maj.Refus) as ctx:
             maj.controler_destinations(racine, relatifs, os.path.join(racine, "bilans"))
         self.assertEqual(ctx.exception.code, "CHEMIN_PROTEGE")
-        sans = [r for r in relatifs if not r.startswith("fournitures/") and r != "preparer-poste.ps1"]
+        propres = ("preparer-poste.ps1", "installer-poste.ps1", "Installer.cmd")
+        sans = [r for r in relatifs if not r.startswith("fournitures/") and r not in propres]
         self.assertTrue(sans)
         maj.controler_destinations(racine, sans, os.path.join(racine, "bilans"))
         # Chacune des deux causes suffit à elle seule.
-        for cause in ("preparer-poste.ps1", "fournitures/epingles.json"):
+        for cause in propres + ("fournitures/epingles.json",):
             with self.subTest(cause):
                 with self.assertRaises(maj.Refus) as ctx:
                     maj.controler_destinations(racine, sans + [cause],
@@ -681,6 +690,16 @@ class PaquetPosteNu(unittest.TestCase):
         resultat = self.lancer_poste_nu()
         self.exiger_aucune_archive(resultat, 1)
         self.assertIn("conversion en CRLF", resultat.stderr)
+
+    def test_un_script_du_double_clic_absent_ou_vide_arrete_la_fabrication(self):
+        for nom in ("installer-poste.ps1", "Installer.cmd"):
+            chemin = Path(self.dossier) / nom
+            octets = chemin.read_bytes()
+            for cas, contenu in (("absent", None), ("vide", b"")):
+                with self.subTest(nom=nom, cas=cas):
+                    chemin.unlink() if contenu is None else chemin.write_bytes(contenu)
+                    self.exiger_aucune_archive(self.lancer_poste_nu(), 1)
+                    chemin.write_bytes(octets)
 
     def test_le_dossier_d_assemblage_ne_reste_pas(self):
         # Le temporaire (identité, fournitures) vit hors du dépôt et s'efface, succès comme refus.

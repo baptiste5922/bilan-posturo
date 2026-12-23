@@ -11,6 +11,18 @@ utilisée pour développer. Ne jamais jouer cette fiche sur le PC du cabinet pil
 niveau avec un Python « pour tous les utilisateurs », D-P2, et ne lance jamais
 `preparer-poste.ps1`).
 
+**Un Windows 11 x64 est exigé**, physique ou virtuel sur un hôte x64. Une machine virtuelle créée
+sur un Mac à puce Apple (M1, M2…) est un Windows **ARM64** : `preparer-poste.ps1` la refuse à
+l'étape 0, à dessein. **Contrôler en premier**, dans une console PowerShell :
+`$env:PROCESSOR_ARCHITECTURE` doit afficher `AMD64`. Sinon, ne pas aller plus loin.
+
+**En tête de chaque console administrateur** de cette fiche, avant tout script (la stratégie
+d'exécution d'un Windows neuf refuse sinon « l'exécution de scripts est désactivée ») :
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+```
+
 ## 0. Préparer le dossier d'essai (sur le Mac)
 
 Aucun paquet « poste nu » n'existe avant d3 : on en assemble l'équivalent à la main, **par

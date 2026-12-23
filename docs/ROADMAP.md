@@ -1071,6 +1071,34 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   et un refus tardif suivi du retour arrière documenté. **Accepté :** un lien échangé entre le
 >   contrôle et la pose des droits, à la première pose, ne peut que réserver un fichier étranger (déni
 >   d'accès, jamais une ouverture).
+> - **C3-T3e e1 — Un double-clic : livrée sur la branche `c3-t3e1-double-clic` (22 décembre 2026),
+>   NON fusionnée, EMPILÉE sur e3, elle-même sur d3 puis d2 ; audit CONFORME au réaudit
+>   (`docs/audits/C3-T3e1.md`), revue corrigée (`docs/revues/C3-T3e1.md`).** Les faibles R-1
+>   (planificateur muet) et R-2 (relevé partiel) du réaudit sont corrigés après lui, sans nouvelle
+>   relecture. Une route ou un profil « introuvable » ne vaut pas erreur du relevé : un Windows
+>   sain en laisse toujours.
+>   `Installer.cmd` puis `installer-poste.ps1` : refus avant tout effet, enchaînement des deux
+>   scripts, `installation.log` à liste fermée, reprise, une seule adresse à la fin ; paquet poste
+>   nu seulement. La tête d'e3 (`8118f07`) y est fusionnée. Au passage, l'étape 3 passe outre une
+>   carte réseau illisible (reliquat (1) d'e3, traité). **Aucun paquet au prospect** avant e2 et la
+>   fiche VM (`docs/essais/C3-T3e-windows.md`, 8.e1.9). Mises en échec :
+>   `docs/audits/C3-T3e1-mises-en-echec.md`. **Relevé, hors périmètre :** (1) les commandes à la
+>   main de la fiche d3 (§7) se heurtent à la stratégie d'exécution par défaut d'un Windows neuf :
+>   les précéder de `Set-ExecutionPolicy -Scope Process Bypass` ; (2) `installer-demarrage.ps1`
+>   liste toutes les adresses du PC, cartes virtuelles comprises, avant le bloc final du
+>   double-clic, qui seul fait foi. **Acceptés :** dossier modifiable pendant la réservation et
+>   la saisie (comme d3) ; `config.json` ouvert si l'installation s'arrête avant la protection
+>   (dit au `LISEZMOI`). **Reste :** (3) **un `autorite.crt` tronqué par une coupure** bloque chaque
+>   relance sur « Le générateur de certificats a refusé » : le support efface alors, en console
+>   administrateur, `autorite.crt` et `autorite-cle.pem`, **sur une première installation
+>   seulement** (aucune tablette équipée), puis relance ; (4) **pour e2 :** l'annulation ne se fie
+>   pas au seul témoin (le témoin d'un cabinet dont la tâche est en place est désormais retiré) ;
+>   un seul verrou `Global\BilanPosturo-installation` à partager avec la désinstallation.
+>   **Observations du réaudit, non traitées :** (5) l'avertissement « réseau Public » regarde tous
+>   les réseaux, pas celui de l'adresse retenue : faux positif avec un second réseau public, et un
+>   réseau de domaine n'est pas signalé ; (6) « remettre `autorite.crt` » (clé seule) suppose que la
+>   copie de « Pour la tablette » va avec la clé : le support compare avant de remettre ; (7) pour
+>   un `dossier_pdf` réseau ou derrière une jonction, « activer BitLocker » n'est pas le bon geste.
 > - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**

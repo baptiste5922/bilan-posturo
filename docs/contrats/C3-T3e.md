@@ -518,3 +518,58 @@ Les classes Windows reprennent `PosteNu` (`tests/test_poste_nu.py:857`) : lanceu
    toute première réservation échoue ; la relecture d'une clé neuve juge aussi la lecture
    (`defauts_de_reservation`, partagée avec `proteger_racine`).
 
+## Notes d'implémentation — e1 (22 décembre 2026)
+
+1. **Empilement.** `c3-t3e1-double-clic` part de `c3-t3e3-cles-et-licences` (`4d2acef`), et non de
+   d3 : e3 est elle-même sur d3 puis d2, aucune n'est dans `main`. La tête d'e3 terminée (`8118f07`,
+   audit et revue faits) y a été fusionnée ensuite ; e1 ne modifie pas `serveur/installation.py`.
+2. **Ajout demandé après le contrat : l'étape 3 devant une carte illisible** (reliquat (1) d'e3).
+   `Get-NetIPConfiguration -ErrorAction SilentlyContinue` : la carte sort sans `NetAdapter` et le
+   filtre l'écarte. Si elle était la seule reliée à la box, le refus « PC non relié » dit aussi de
+   désactiver les cartes virtuelles et de redémarrer. `preparer-poste.ps1` : 21 ajouts en tout.
+3. **Une seule copie de `Consigner`** : e2 aura à la partager (fichier commun ou copie comparée).
+4. **`DEMARRAGE`** (liste des événements de e1.7) porte le code rendu par
+   `installer-demarrage.ps1`, puis par chaque `sonder-sante` relancé.
+5. **Une valeur qui n'a pas sa forme est omise**, la ligne reste : un type d'erreur contenant un
+   chiffre (`Win32Exception`) ne s'écrit pas ; script et ligne désignent encore le refus.
+6. **Un lien physique** au nom du journal est refusé comme un lien symbolique.
+7. **La tâche `BilanPosturo-MiseAJour` d'un autre dossier** refuse aussi, pas seulement
+   `BilanPosturo`.
+8. **Résidu** : une interruption pendant l'écriture même d'`autorite.crt` laisserait un certificat
+   tronqué, que la règle de e1.4 (« `autorite.crt` manque ») ne couvre pas. Fenêtre d'une écriture
+   de moins de 3 Kio ; non traité.
+
+## Notes d'implémentation — e1, corrections d'audit et de revue (22 décembre 2026)
+
+Constats de `docs/audits/C3-T3e1.md` et `docs/revues/C3-T3e1.md`. Ces notes **priment** sur
+e1.3, e1.4, E-2 et 8.e1.8 là où elles les contredisent.
+
+1. **Une tâche `BilanPosturo` en place pour ce dossier l'emporte sur le témoin** : « oui » est
+   demandé, le témoin n'est pas écrit et un témoin périmé est retiré. Un premier essai arrêté
+   après la création de la tâche se reprend donc en disant « oui » (mode `reinstallation`).
+2. **La clé d'autorité seule n'est effacée** qu'avec le témoin `neuve` ET sans aucune trace de son
+   certificat : `certificat.pem`, `cle.pem` non vide, copie dans « Pour la tablette », autorité du
+   même nom au magasin du PC, tâche `BilanPosturo*`. Au doute, rien n'est effacé. Un PC qui a déjà
+   porté une installation demandera donc le support pour une clé seule.
+3. **`PSModulePath` se réduit par une simple chaîne**, sans aucune commande.
+4. **Une seule installation à la fois** : mutex `Global\BilanPosturo-installation`, repris après un
+   arrêt brutal ; la seconde fenêtre n'écrit rien au journal.
+5. **Carte illisible** : signalée ; sans `-Adresse`, aucun choix automatique (numéro au
+   double-clic, `-Adresse` en console). Un relevé en échec ne dit plus « PC non relié ».
+6. **Réseau Public** signalé sous l'adresse finale. **Dérogation BitLocker** : le refus
+   d'`installer-demarrage.ps1` qui la propose est remplacé à l'écran, sans toucher ce script.
+7. **8.e1.8, borne dépassée** : `preparer-poste.ps1` compte 39 ajouts et non 25 au plus. Les points
+   5 ci-dessus, le mot de passe annoncé et le retour avant les textes de l'étape 10 les
+   expliquent ; chacun a son test.
+
+**Résidus acceptés.**
+
+- Le dossier reste modifiable par la session pendant la réservation dans la box et la saisie du mot
+  de passe, jusqu'à la protection de l'étape 5 : même résidu qu'avec les commandes de d3 (E-9).
+- `config.json` reste lisible et modifiable par la session si l'installation s'arrête ou se refuse
+  avant la protection : le `LISEZMOI` demande de terminer avant de quitter le PC.
+- `installer-demarrage.ps1` liste toutes les adresses du PC : inchangé, c'est le script du pilote.
+- `autorite.crt` tronqué par une coupure : non traité, versé à la feuille de route.
+- Un `certificat` ou une `cle_privee` renommés à la main dans `config.json` ne comptent pas comme
+  traces ; la tâche, le magasin et « Pour la tablette » restent jugés.
+
