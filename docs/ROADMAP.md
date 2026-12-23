@@ -502,9 +502,16 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 >   avant le premier bilan réel, `index-v1.html` n'existant pas dans `d43350a` (§9).
 > - **P13 était fausse :** la preuve d'inertie à 760 px n'a jamais été faite ; elle se fait
 >   sur le Mac avant la répétition (§0.4), et bloque le jour J.
-> **Reste à faire avant :** la fiche de mise à niveau à distance (`d43350a` → `main`,
-> vérifications, retour arrière), puis sa répétition sur une VM Windows portant la
-> version d'août, pilotée depuis le Mac par l'outil retenu.
+> **23 décembre 2026 — nouveau SHA et répétition :**
+> - **Correctif décidé par Baptiste malgré le gel** (`19ee2fe`, étiquette neuve
+>   `candidat-cabinet-01-b`) : le nom du PDF se lit avant la capture. Lu après, un écran
+>   changé pendant l'export envoyait le bilan d'un patient sous le nom d'un autre.
+> - **Fiche répétée en entier sur Windows de CI** (`docs/essais/C1-T4b-repetition-ci.md`) :
+>   x64 et ARM64, retour arrière et seconde tentative compris. Huit défauts corrigés.
+> - **À corriger après le jour J :** sous Windows, `serveur.py` démarre en IPv4 seul, sans
+>   message, quand un autre serveur tient déjà le port 8000. La fiche le contourne (§8.1).
+> **Reste à faire avant :** Assistance rapide, tablette et redémarrage réel, sur une VM ou un
+> PC Windows portant la version d'août (annexe B de la fiche).
 >
 > C1-T5 et C9-T2 ne dépendent plus que de C1-T4a. **Rien ne part au cabinet
 > avant C1-T4b.** Le texte d'origine est conservé ci-dessous.

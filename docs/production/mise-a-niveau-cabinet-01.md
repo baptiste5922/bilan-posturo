@@ -12,7 +12,7 @@
 |---|---|
 | SHA livré | `19ee2fe94a24192a367e90617e2fd7e0899575cd` |
 | Étiquette | `candidat-cabinet-01-b` |
-| SHA-256 de l'archive | à reporter **à un seul endroit** : `$empreinteZip`, §1.2 |
+| Archive | `BilanPosturo-2026-12-23.zip`, fabriquée le 23 décembre ; son SHA-256 est écrit **à un seul endroit** : `$empreinteZip`, §1.2. Celle du 20 décembre ne sert plus |
 
 Le même SHA à la répétition et au jour J (§0.1). Les blocs `sh` le lisent dans ce tableau.
 
@@ -309,8 +309,8 @@ $ancienne     = ""                                   # variante B : la racine re
 $ancienPython = "<ExecutablePath relevé au 1.4>"     # le Python du serveur d'août
 $port         = 8000                                 # 1.8
 $dossierPdf   = "bilans"                             # dossier_pdf, relevé au 1.8
-$paquet       = "BilanPosturo-AAAA-MM-JJ"            # nom de l'archive, sans .zip (0.2)
-$empreinteZip = "<SHA-256 de l'archive (0.2)>"   # À REPORTER ICI, et nulle part ailleurs
+$paquet       = "BilanPosturo-2026-12-23"            # nom de l'archive, sans .zip (0.2)
+$empreinteZip = "e6a21cf47ee8fcb545a38889075f0ebe001ea646b4beee523c0df5486bdd58c1"
 $jour         = "AAAAMMJJ"
 $telech       = "<dossier relevé ci-dessus>"
 $extrait      = "$telech\$paquet-extrait"
@@ -1365,7 +1365,7 @@ Python peut alors être désinstallé (facultatif). Reste au chantier C1-T4 : re
 | P10 | Voie du paquet : lien court lu au téléphone, tapé par elle (§0.2) ; à défaut, clé USB postée. | **oui** | choix de Baptiste |
 | P11 | Le mot de passe actuel du formulaire, qu'elle doit retaper au §7. | **oui** | demander avant J |
 | P12 | `dossier_pdf` : relatif, absolu, lecteur réseau (refusé), sous `formulaire\` (refusé). | séance | §1.8 |
-| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre à `25364a6`, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) ; `script.js` a changé depuis (nom du PDF lu avant la capture, aucun rendu touché) : mesure non rejouée |
+| P13 | Le logo reste le défaut `images/favicon.jpeg`, aucun fichier à poser. La preuve d'inertie de la fiche de secours **n'a jamais été faite à 760 px** (C2-T2 : 1 280 px seulement) : elle se fait au §0.4. Un autre logo se prépare à part (`docs/configuration.md`, §7). | levé | §0.4 : **INERTE** le 20 décembre à `25364a6`, 24 exports (`CONSTAT-2026-12-20-C1-T4b-inertie-760.md`) ; rejouée le 23 décembre à `19ee2fe` : **INERTE**, 24 exports (`CONSTAT-2026-12-23-C1-T4b-inertie-760.md`) |
 | P14 | Le réseau du PC classé « Privé ». | séance | §1.10 |
 | P15 | L'installeur « Windows installer (64-bit) » (amd64, sur tout PC) de **3.14.11** est-il proposé sur la page de la version, à côté du « Python install manager » ? Son empreinte y est-elle publiée ? | levé | **oui** aux deux (SHA-256), 23 décembre, `docs/essais/C1-T4b-repetition-ci.md` |
 | P16 | Espace disque : « deux fois le dossier, plus 1 Go » est une estimation. | non | B-29 |
