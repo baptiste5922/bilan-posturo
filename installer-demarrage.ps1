@@ -305,6 +305,14 @@ $action = New-ScheduledTaskAction -Execute $pythonw `
 
 $declencheur = New-ScheduledTaskTrigger -AtStartup
 
+# Un serveur tombe repart en cinq minutes au plus : ni un plantage, ni un processus
+# tue, ni un code de sortie 1 ne sont relances par -RestartCount, qui ne couvre que
+# le programme introuvable (mesure, C6-T14). Serveur vivant : la demande est ignoree
+# (IgnoreNew). Pour l'arreter durablement : Disable-ScheduledTask, puis Stop.
+$declencheurRelance = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) `
+    -RepetitionInterval (New-TimeSpan -Minutes 5) `
+    -RepetitionDuration (New-TimeSpan -Days 7300)
+
 $reglages = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew `
     -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) `
@@ -313,7 +321,7 @@ $reglages = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
 Register-ScheduledTask -TaskName $NOM_TACHE -Action $action `
-    -Trigger $declencheur -Principal $principal -Settings $reglages `
+    -Trigger @($declencheur, $declencheurRelance) -Principal $principal -Settings $reglages `
     -Description "Serveur du bilan posturologique. Demarre avec le PC." `
     -Force | Out-Null
 

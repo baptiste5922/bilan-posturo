@@ -778,6 +778,26 @@ class PoseEtRetour(Installation):
         maj.ecrire_etat(self.racine, etape="bascule", de=plan.installee, vers=plan.version)
         maj.poser_fichiers(self.racine, prepare, choisis, "EXTRACTION_ALTEREE")
 
+    def test_un_serveur_relance_pendant_la_bascule_est_arrete_avant_de_repartir(self):
+        # C6-T14 : la tâche relance le serveur toutes les cinq minutes. Parti au milieu
+        # de la pose, il mêlerait deux versions ; /Run serait ignoré, /sante répondrait,
+        # et la mise à jour serait déclarée bonne.
+        plan = self.preparer()
+        ordre = self.pilote.appels
+        for nom in ("poser_fichiers", "effacer_pycache"):
+            def note(*args, _nom=nom, _vrai=getattr(maj, nom), **kwargs):
+                resultat = _vrai(*args, **kwargs)
+                ordre.append(_nom)
+                return resultat
+            self.patch(maj, nom, note)
+        self.patch(maj, "attendre_sante", lambda *a, **k: True)
+        self.patch(maj, "lancer_auto_controle", lambda *a, **k: None)
+        del ordre[:]
+        with maj.contexte_serveur(self.racine):
+            self.assertEqual(maj.basculer(plan, self.pilote, 1, 1), 0)
+        self.assertEqual(ordre, ["poser_fichiers", "arreter_de_force",
+                                 "effacer_pycache", "demarrer"])
+
     def test_reprise_depuis_une_bascule_interrompue(self):
         # M10 : « bascule » ne doit jamais être tenue pour achevée.
         avant = self.arbre()

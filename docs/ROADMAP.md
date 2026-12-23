@@ -2231,20 +2231,23 @@ gratuits.
   CI Windows verte, tests joués et non sautés.
 - **À voir à part :** C6-T14, ci-dessous.
 
-### C6-T14 (candidate) — Un refus de démarrer sous la tâche planifiée n'est pas relancé
+### C6-T14 — Un serveur arrêté en erreur repart tout seul
 
-> **Candidate, ni cadrée ni codée.** Relevée par les mesures de C6-T13 (contrat, §3.4).
+> **Codée le 23 décembre 2026** sur la branche `c6-t14-relance` (base `repetition-ensemble-23`), à
+> fusionner après elle, après le jour J : contrat `docs/contrats/C6-T14.md`, audit
+> `docs/audits/C6-T14.md`. D1 (relancer aussi un refus de démarrer) prise par défaut, à confirmer.
 
-- **Constat :** une tâche planifiée dont le programme sort en code 1 n'est **pas** relancée malgré
-  `RestartCount 5` et une minute d'intervalle : un seul lancement en 195 s, sur Windows Server 2025 x64
-  et Windows 11 ARM64. Tout refus de démarrer dure donc jusqu'au prochain démarrage du PC ou lancement
-  de la tâche.
-- **Commentaire trompeur :** `assurer_serveur` (`serveur/maj.py`) dit que la tâche « ne relance que sur
-  échec » ; il laisse croire qu'un code 1 est relancé. Les autres endroits qui comptent sur
-  `-RestartCount` (`installer-demarrage.ps1`, documentation) sont à relire avec lui.
-- **Même promesse côté cabinet :** le mode d'emploi dit que le serveur « se relance tout seul s'il
-  s'arrête ». Non mesuré pour un arrêt par erreur ni pour un processus tué.
-- **À trancher d'abord :** faut-il relancer un refus (racine web, port tenu), ou seulement le dire ?
+- **Effort :** S
+- **Process :** Allégé + audit — touche au démarrage du serveur et à la mise à jour.
+- **Dépendances :** C6-T13, C5-T2
+- **Constat :** avec les réglages de l'installateur, Windows ne relance **ni** un code 1, **ni** un
+  plantage, **ni** un processus tué (mesuré sur Windows Server 2022, 2025 et Windows 11 ARM64).
+  `-RestartCount` ne couvre que le programme introuvable. Le serveur restait arrêté jusqu'au prochain
+  démarrage du PC, alors que le mode d'emploi promet qu'il « se relance tout seul ».
+- **Travail :** un second déclencheur toutes les cinq minutes sur la tâche du serveur ; la bascule d'une
+  mise à jour arrête de force tout serveur relancé pendant la pose des fichiers.
+- **Reste dû :** l'essai après un vrai redémarrage du PC, sur Windows x64. Un cabinet déjà installé
+  n'obtient la relance qu'en rejouant l'installateur, le pilote compris.
 
 ---
 

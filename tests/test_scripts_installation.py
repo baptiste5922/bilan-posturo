@@ -690,6 +690,36 @@ def defauts_de_l_installateur(texte):
     return defauts
 
 
+def defauts_de_la_relance(texte):
+    """C6-T14 : la tâche du SERVEUR porte un déclencheur répété. `-RestartCount` ne
+    relance ni un code 1, ni un plantage, ni un processus tué (mesuré sur trois
+    Windows) : sans cette répétition, un serveur tombé reste à terre jusqu'au
+    prochain démarrage du PC."""
+    texte = _retirer_commentaires(texte)
+    enregistrement = re.search(
+        r"^Register-ScheduledTask -TaskName \$NOM_TACHE (?:.*`\r?\n)*.*$", texte, re.MULTILINE)
+    if enregistrement is None:
+        return ["l'enregistrement de la tâche du serveur est introuvable"]
+    passes = re.search(r"-Trigger\s+@\(([^)]*)\)", enregistrement.group(0))
+    noms = [n.strip() for n in passes.group(1).split(",")] if passes else []
+    formes = []
+    for nom in noms:
+        definition = re.search(r"^%s\s*=\s*((?:.*`\r?\n)*.*)$" % re.escape(nom), texte, re.MULTILINE)
+        formes.append(definition.group(1) if definition else "")
+    defauts = []
+    if not any("-AtStartup" in f for f in formes):
+        defauts.append("la tâche du serveur ne démarre pas avec le PC")
+    if not any(re.search(r"-Once\b", f)
+               and re.search(r"-RepetitionInterval\s+\(New-TimeSpan\s+-Minutes\s+5\)", f)
+               and re.search(r"-RepetitionDuration\s+\(New-TimeSpan\s+-Days\s+7300\)", f)
+               for f in formes):
+        defauts.append("la tâche du serveur n'est pas relancée toutes les cinq minutes")
+    reglages = re.search(r"^\$reglages\s*=((?:.*`\r?\n)*.*)$", texte, re.MULTILINE)
+    if reglages is None or not re.search(r"-MultipleInstances\s+IgnoreNew", reglages.group(1)):
+        defauts.append("deux serveurs pourraient tourner ensemble")
+    return defauts
+
+
 def defauts_du_desinstallateur(texte):
     """B14 : retire les deux tâches, celle de mise à jour d'abord, et refuse tant
     qu'elle tourne."""
@@ -739,6 +769,32 @@ class SecondeTache(unittest.TestCase):
 
     def test_l_installateur_est_conforme(self):
         self.assertEqual(defauts_de_l_installateur(self.installateur), [])
+
+    def test_la_tache_du_serveur_est_relancee(self):
+        self.assertEqual(defauts_de_la_relance(self.installateur), [])
+
+    def test_la_garde_de_la_relance_mord(self):
+        t = self.installateur
+        serveur_seul = "    -MultipleInstances IgnoreNew `\r\n    -RestartCount"
+        cas = {
+            "relance non passée": self.muter(
+                t, "@($declencheur, $declencheurRelance)", "@($declencheur)"),
+            "démarrage non passé": self.muter(
+                t, "@($declencheur, $declencheurRelance)", "@($declencheurRelance)"),
+            "toutes les heures": self.muter(
+                t, "-RepetitionInterval (New-TimeSpan -Minutes 5)",
+                "-RepetitionInterval (New-TimeSpan -Hours 1)"),
+            "dix minutes seulement": self.muter(
+                t, "-RepetitionInterval (New-TimeSpan -Minutes 5) `\r\n"
+                   "    -RepetitionDuration (New-TimeSpan -Days 7300)",
+                "-RepetitionInterval (New-TimeSpan -Minutes 5) `\r\n"
+                "    -RepetitionDuration (New-TimeSpan -Minutes 10)"),
+            "instances parallèles": self.muter(
+                t, serveur_seul, serveur_seul.replace("IgnoreNew", "Parallel")),
+        }
+        for nom, texte in cas.items():
+            with self.subTest(nom):
+                self.assertTrue(defauts_de_la_relance(texte), nom)
 
     def test_la_garde_d_ordre_passe_et_voit_les_effets_apres_la_sortie(self):
         self.assertEqual(verifier_ordre_des_effets(self.installateur), [])

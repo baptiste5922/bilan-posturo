@@ -308,9 +308,22 @@ installation.
 ```powershell
 Get-ScheduledTask -TaskName BilanPosturo          # state
 Get-ScheduledTaskInfo -TaskName BilanPosturo      # last result, last run
-Stop-ScheduledTask  -TaskName BilanPosturo        # stop
+Stop-ScheduledTask  -TaskName BilanPosturo        # stop: back within 5 minutes
 Start-ScheduledTask -TaskName BilanPosturo        # restart
 ```
+
+The task restarts the server every five minutes if it is no longer running,
+whatever the cause. If it is running, the request is ignored and the last result
+reads `2147946720`, which is normal. To **keep** it stopped, disable the task, and
+remember to enable it again (disabled, it does not start even with the PC):
+
+```powershell
+Disable-ScheduledTask -TaskName BilanPosturo ; Stop-ScheduledTask -TaskName BilanPosturo
+Enable-ScheduledTask -TaskName BilanPosturo ; Start-ScheduledTask -TaskName BilanPosturo
+```
+
+An installation older than this version does not have this restart: run
+`installer-demarrage.ps1` again to get it.
 
 The task runs under `pythonw.exe`, without a console: everything the server
 has to say goes to `journal.log`. After editing `config.json` or the
@@ -327,6 +340,8 @@ result of `1`. Under the scheduled task there is no console: the reason is in
 the **last line of `technique.log`**, which can be sent, of the form
 `… DEMARRAGE_REFUSE refus motif=<reason>`. `journal.log`, on site, also gives
 the paths involved; `demarrer-serveur.bat` prints the same message on screen.
+The task retries every five minutes: the line repeats while the cause remains, and
+the server comes back on its own once it is gone.
 
 | Reason | Cause | Action |
 |---|---|---|

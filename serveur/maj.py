@@ -1464,9 +1464,9 @@ class PiloteTachePlanifiee(object):
             raise Refus("TACHE_ABSENTE", "la tâche du serveur ne démarre pas")
 
     def arreter_de_force(self):
-        """Seul usage de l'arrêt forcé : la version en place est celle qui vient
-        d'échouer, ou la reprise suit une coupure. Un code non nul (rien à
-        arrêter) n'est pas une erreur."""
+        """Trois usages : la version en place vient d'échouer, la reprise suit une
+        coupure, ou la tâche a pu relancer le serveur pendant la pose des fichiers.
+        Un code non nul (rien à arrêter) n'est pas une erreur."""
         return self._schtasks("/End", "/TN", self.nom) == 0
 
 
@@ -1857,9 +1857,10 @@ def _arret_peut_etre_accepte(racine):
 def assurer_serveur(pilote, port, delai_sante, delai_fermeture=10):
     """Relance le serveur qui a accepté l'arrêt, et vérifie /sante. Rend le verdict.
 
-    Le serveur est sorti en code 0 : la tâche planifiée (`-RestartCount`) ne relance
-    que sur échec. Si le client abandonne après l'acceptation (arrêt jamais
-    confirmé, exception, console fermée), personne d'autre ne le fera. On attend
+    La tâche planifiée ne le relance qu'au bout de cinq minutes, et pas du tout chez
+    un cabinet installé avant C6-T14 (`-RestartCount` ne couvre que le programme
+    introuvable). Si le client abandonne après l'acceptation (arrêt jamais
+    confirmé, exception, console fermée), il le relance donc lui-même. On attend
     d'abord que le port soit fermé : un serveur qui finit de quitter répondrait
     encore une fois à /sante et ferait croire à tort qu'il tourne. `/Run` d'une
     tâche déjà en marche est sans effet. Aucune levée : c'est un filet."""
@@ -1958,7 +1959,7 @@ def revenir_a_la_sauvegarde(racine, pilote, port, cause, delai_sante=DELAI_SANTE
 def _reprendre_apres_arret(racine, pilote, port, delai_sante):
     """R1 : le client est mort entre l'écriture de la demande d'arrêt et la
     bascule. Aucun fichier n'a été touché (il n'y a donc rien à restaurer), mais le
-    serveur a peut-être accepté et quitté en code 0, que sa tâche ne relance pas.
+    serveur a peut-être accepté et quitté, et sa tâche peut ne pas le relancer.
     On le relance. Si /sante reste muette, le drapeau RESTE posé : le passage
     suivant réessaie."""
     _pilote_requis(pilote)
@@ -2025,7 +2026,7 @@ def basculer(plan, pilote, delai_sante, delai_auto_controle):
     prepare = chemin_maj(racine, NOM_PREPARE)
     try:
         # Dans le try : un état qui ne s'écrit pas ne doit pas laisser le serveur
-        # arrêté (il l'est déjà, et la tâche ne le relancera pas).
+        # arrêté (il l'est déjà, et sa tâche peut mettre cinq minutes à le relancer).
         ecrire_etat(racine, etape="bascule", de=plan.installee, vers=plan.version,
                     arret_en_cours=False)
         poser_fichiers(racine, prepare,
@@ -2037,6 +2038,9 @@ def basculer(plan, pilote, delai_sante, delai_auto_controle):
                 destination = os.path.join(racine, *relatif.split("/"))
                 if chemin_admis(relatif) and os.path.lexists(destination):
                     os.remove(destination)
+        # La tâche relance le serveur toutes les cinq minutes (C6-T14) : parti pendant
+        # la pose, il mêlerait deux versions, /Run serait ignoré et /sante répondrait.
+        pilote.arreter_de_force()
         effacer_pycache(racine)
         ecrire_etat(racine, etape="verification")
         pilote.demarrer()
@@ -2163,7 +2167,7 @@ def appliquer_trio(racine, chemin_archive, pilote, port, calme_secondes, demarra
         return basculer(plan, pilote, delai_sante, delai_auto_controle)
     except BaseException:
         # Toute sortie postérieure à une acceptation relance le serveur : il a
-        # quitté en code 0, la tâche planifiée ne le fera pas. (basculer relance
+        # quitté, et sa tâche peut attendre cinq minutes. (basculer relance
         # lui-même dans tous ses chemins ; ce filet couvre ce qui l'entoure.)
         # O1 : « accepté » ne suffit pas. Les deux réponses (accepte, arrete)
         # peuvent se perdre ; le drapeau dit « une demande est partie sans refus

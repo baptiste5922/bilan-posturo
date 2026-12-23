@@ -339,7 +339,7 @@ Deux endroits portent l'essentiel du soin :
 | Politique (C5-T2b) | Adresse, plage, calme, démarrage, proxy — **échec fermé** | ~170 l. |
 | Contrôles préalables, extraction, sauvegarde | Tout ce qui peut refuser **avant** de toucher un fichier | ~270 l. |
 | Pose des fichiers | La bascule, et le même code pour le retour | ~50 l. |
-| Pilote du serveur | `schtasks` : arrêter, relancer, lire | ~40 l. |
+| Pilote du serveur | `schtasks` : arrêter, relancer, lire. La tâche relance aussi seule toutes les 5 min (C6-T14) : `basculer` arrête de force avant de repartir | ~40 l. |
 | Santé | Attendre `/sante` après la relance | ~80 l. |
 | Client HTTPS (C5-T2b) | `_telecharger` : trois GET, TLS vérifié, redirections `https` seules | ~220 l. |
 | Arrêt concerté | Demander l'arrêt, et l'attendre | ~120 l. |

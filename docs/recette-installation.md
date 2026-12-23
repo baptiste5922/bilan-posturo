@@ -212,7 +212,8 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
 Sur la tablette, le formulaire est **déjà ouvert**. **Ne pas le recharger** pendant que le serveur
 est arrêté : la page ne s'afficherait plus.
 
-- [ ] **F1. Arrêter le serveur.** Console : `Stop-ScheduledTask -TaskName BilanPosturo`, puis
+- [ ] **F1. Arrêter le serveur.** La tâche le relance toutes les cinq minutes : la désactiver d'abord.
+  Console : `Disable-ScheduledTask -TaskName BilanPosturo ; Stop-ScheduledTask -TaskName BilanPosturo`, puis
   `Get-NetTCPConnection -State Listen -LocalPort 8000 -ErrorAction SilentlyContinue`
   Voir : la seconde commande ne rend rien.
   Sinon : attendre un peu et la relancer.
@@ -221,7 +222,9 @@ est arrêté : la page ne s'afficherait plus.
   et un bandeau `1 bilan en attente d'envoi vers le PC. Il partira automatiquement.` avec
   « Réessayer maintenant ».
   Sinon : recopier mot pour mot ce qui s'affiche.
-- [ ] **F3. Relancer le serveur.** Console : `Start-ScheduledTask -TaskName BilanPosturo`. Laisser la
+- [ ] **F3. Relancer le serveur.** Console :
+  `Enable-ScheduledTask -TaskName BilanPosturo ; Start-ScheduledTask -TaskName BilanPosturo`
+  (sans la première commande, le serveur ne démarrerait plus avec le PC). Laisser la
   page ouverte. La tablette réessaie toutes les 60 secondes.
   Voir : le bandeau disparaît seul. Un message vert bref :
   `Le bilan en attente est maintenant sur le PC : …`. Un fichier **de plus** sur le PC, pas deux.

@@ -172,7 +172,9 @@ la tablette, le favori « Formulaire — secours V1 » reste le premier recours.
 
 ## 6. Retour manuel, si tout le reste a échoué
 
-Arrêter la tâche `BilanPosturo`, puis recopier à la main le contenu de
+Désactiver puis arrêter la tâche `BilanPosturo` (seulement arrêtée, elle relancerait le
+serveur au milieu de la copie ; la réactiver à la fin, commandes dans
+`docs/exploitation.md`), puis recopier à la main le contenu de
 `mise-a-jour\sauvegarde\` sur la racine d'installation (mêmes sous-dossiers :
 `serveur\`, `formulaire\`, `docs\`), **sauf** `inventaire.json` et `installe.json`,
 qui ne se recopient pas sur la racine mais se traitent à part :

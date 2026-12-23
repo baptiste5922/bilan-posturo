@@ -171,6 +171,68 @@ class WindowsReel(unittest.TestCase):
         lancer(maj._systeme32("schtasks.exe"), "/Delete", "/TN", nom, "/F")
         self.assertFalse(pilote.existe())
 
+    def test_la_tache_de_l_installateur_relance_un_serveur_tue(self):
+        """C6-T14 : le texte MÊME de l'installateur pose une tâche jetable (seul
+        l'intervalle est réduit à une minute). Vivant, le programme reste unique ;
+        tué, il est relancé sans geste de personne."""
+        if not est_administrateur():
+            self.fail("le lanceur n'est pas administrateur")
+        with open(os.path.join(PROJET, "installer-demarrage.ps1"), encoding="utf-8-sig") as f:
+            script = f.read()
+        debut = script.index("$action = New-ScheduledTaskAction -Execute $pythonw")
+        fin = script.index("| Out-Null", script.index(
+            "Register-ScheduledTask -TaskName $NOM_TACHE ", debut)) + len("| Out-Null")
+        bloc = script[debut:fin]
+        self.assertEqual(bloc.count("-Minutes 5)"), 1)
+        self.assertEqual(bloc.count("AddMinutes(5)"), 1)
+        bloc = bloc.replace("-Minutes 5)", "-Minutes 1)").replace("AddMinutes(5)", "AddMinutes(1)")
+
+        nom = "BilanPosturo-essai-" + uuid.uuid4().hex[:8]
+        dossier = tempfile.mkdtemp(prefix="bilan-relance-",
+                                   dir=os.path.join(os.environ["SystemRoot"], "Temp"))
+        self.addCleanup(shutil.rmtree, dossier, True)
+        programme = os.path.join(dossier, "faux_serveur.py")
+        with open(programme, "w", encoding="utf-8") as f:
+            f.write("import os, time\n"
+                    "with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),\n"
+                    "                       'pids.txt'), 'a') as f:\n"
+                    "    f.write('%d\\n' % os.getpid())\n"
+                    "time.sleep(600)\n")
+        pose = os.path.join(dossier, "pose.ps1")
+        with open(pose, "w", encoding="utf-8-sig") as f:
+            f.write("$ErrorActionPreference = 'Stop'\n"
+                    "$NOM_TACHE = '%s'\n$pythonw = '%s'\n$serveur = '%s'\n$racine = '%s'\n"
+                    "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' "
+                    "-LogonType ServiceAccount -RunLevel Highest\n%s\n"
+                    % (nom, sys.executable, programme, dossier, bloc))
+        schtasks = maj._systeme32("schtasks.exe")
+        self.addCleanup(lancer, schtasks, "/Delete", "/TN", nom, "/F")
+        self.addCleanup(lancer, schtasks, "/End", "/TN", nom)
+        resultat = lancer("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                          "-File", pose)
+        self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
+        maj.PiloteTachePlanifiee(nom).demarrer()
+
+        def pids():
+            try:
+                with open(os.path.join(dossier, "pids.txt")) as f:
+                    return f.read().split()
+            except OSError:
+                return []
+
+        def attendre(nombre, delai):
+            limite = time.monotonic() + delai
+            while len(pids()) < nombre and time.monotonic() < limite:
+                time.sleep(0.5)
+            return pids()
+
+        self.assertEqual(len(attendre(1, 30)), 1, "la tâche n'a pas démarré")
+        time.sleep(80)      # une relance au moins est passée
+        self.assertEqual(len(pids()), 1, "un second serveur a été lancé à côté du premier")
+        tue = lancer(maj._systeme32("taskkill.exe"), "/F", "/PID", pids()[0])
+        self.assertEqual(tue.returncode, 0, tue.stdout + tue.stderr)
+        self.assertEqual(len(attendre(2, 100)), 2, "le serveur tué n'a pas été relancé")
+
     def test_tache_inexistante(self):
         pilote = maj.PiloteTachePlanifiee("BilanPosturo-absente-" + uuid.uuid4().hex)
         self.assertFalse(pilote.existe())
