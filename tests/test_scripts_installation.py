@@ -1270,6 +1270,223 @@ ECRITURES_HORS_DU_PYTHON = re.compile(
     r"|Register-ScheduledTask|New-NetFirewall\w*|Set-NetFirewall\w*)(?![\w-])", re.IGNORECASE)
 
 
+ETAPES_DE_LA_PREPARATION = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+APPEL_DE_LA_PROTECTION = "$installationPy proteger-racine"
+APPEL_DU_CERTIFICAT = "$installationPy certificat --adresse $adressePc"
+APPEL_DE_LA_PROTECTION_PS = "& $pythonConsole -B $installationPy proteger-racine"
+# Une valeur de l'étape 3 (adresse, MAC, passerelle) dans un message de refus : elle finirait dans
+# une capture d'écran envoyée au support (D-d11 : à l'écran seulement, jamais dans un refus).
+VARIABLES_DE_L_ADRESSE = re.compile(r"\$(?:adresse|adressePc|mac|passerelle|octets|choix)\b", re.IGNORECASE)
+# Une valeur de l'identité (C3-T3d d3) dans un message : même raison, une capture d'écran la porterait
+# au support. `$fichierIdentite` (un chemin) n'en est pas une.
+VARIABLES_DE_L_IDENTITE = re.compile(
+    r"\$(?:identite|logo|nomLogo|sourceLogo|dossierLogo)\b", re.IGNORECASE)
+# Le mot de passe n'a AUCUNE entrée dans ce script : ni paramètre, ni variable d'environnement, ni
+# chaîne sécurisée, ni identifiants PowerShell. Il se tape dans `getpass`, au clavier (D6).
+SECRETS_INTERDITS_A_LA_PREPARATION = re.compile(
+    r"SecureString|Get-Credential|-AsPlainText|\$env:\w*(?:mot|pass|ident|pwd)"
+    r"|--(?:mot|pass|identifiant|password)", re.IGNORECASE)
+APPEL_DE_L_IMPORT = "& $pythonConsole -B $serveurPy --config --identite $fichierIdentite"
+
+
+def defauts_de_l_adresse_et_du_certificat(code, controle):
+    """Les règles des étapes 3 et 5 à 9 (C3-T3d2), jugées sur `code` (commentaires retirés) ;
+    `controle` est la position de l'appel de l'étape 2. Chacune a sa mutation dans
+    `PreparationDuPoste`."""
+    defauts = []
+    # Le magasin de la MACHINE, jamais celui d'un utilisateur : le compte qui installe n'est pas
+    # forcément celui du praticien, et l'import utilisateur ouvre une boîte de dialogue.
+    if "CurrentUser" in code:
+        defauts.append("l'autorité est posée dans le magasin d'un utilisateur (CurrentUser)")
+    if "Cert:\\LocalMachine\\Root" not in code:
+        defauts.append("l'autorité n'est pas posée dans Cert:\\LocalMachine\\Root")
+    # Ordre 5 -> 6 -> 7 -> 8 : la racine est protégée AVANT qu'une clé n'y soit écrite, puis
+    # de nouveau pour que les clés neuves soient réservées à SYSTEM et aux administrateurs.
+    protections = [m.start() for m in re.finditer(re.escape(APPEL_DE_LA_PROTECTION), code)]
+    certificat = code.find(APPEL_DU_CERTIFICAT)
+    magasin = code.find("Import-Certificate")
+    if len(protections) != 2:
+        defauts.append("la racine doit être protégée deux fois (avant et après les clés)")
+    elif certificat < 0 or magasin < 0 or not protections[0] < certificat < protections[1] < magasin:
+        defauts.append("l'ordre protection, certificat, protection, magasin n'est pas respecté")
+    # Rien n'écrit entre l'étape 3 et la protection : c'est ce qui borne la fenêtre où un compte
+    # ordinaire peut encore remplacer ce que SYSTEM exécutera (audit C3-T3d1, observation 1).
+    # L'étape 4 (d3) créera config.json et sera la seule écriture admise dans cet intervalle.
+    # L'étape 4 (d3) est la SEULE à écrire dans cet intervalle, et deux écritures seulement y sont
+    # admises : `serveur.py --config` (qui crée config.json) et la copie du logo sous
+    # `$dossierLogo` (formulaire\\images\\cabinet) ; tout le reste rougit.
+    fin_etape_3 = code.find("Arreter-Si 3")
+    if protections and fin_etape_3 >= 0:
+        entre = code[fin_etape_3:protections[0]]
+        for m in ECRITURES_HORS_DU_PYTHON.finditer(entre):
+            ligne = entre[entre.rfind("\n", 0, m.start()) + 1:entre.find("\n", m.start())]
+            if "--config" in m.group(0) or (m.group(0).lower() == "copy-item"
+                                            and "$dossierLogo" in ligne):
+                continue
+            defauts.append("écriture « %s » entre l'étape 3 et la protection de la racine"
+                           % m.group(0))
+    # La réservation est confirmée par le praticien ou déclarée par la CI, jamais supposée.
+    if not re.search(r'if \(\$ReservationFaite\) \{[^}]*\} else \{\s*\$reponse = Read-Host[^}]*'
+                     r'-ne "oui"\)\s*\{\s*throw', code):
+        defauts.append("la réservation de l'adresse n'est pas confirmée")
+    # L'étape 3 ne choisit qu'une interface en service avec une passerelle, et refuse l'ambiguïté.
+    # C3-T3e e4 : jamais `Get-NetIPConfiguration`, dont une erreur sur une seule carte, attrapée
+    # par le `try` de l'installateur, emporte le relevé entier.
+    if "Get-NetIPConfiguration" in code:
+        defauts.append("le relevé repasse par Get-NetIPConfiguration")
+    if '-DestinationPrefix "0.0.0.0/0"' not in code:
+        defauts.append("la route par défaut n'est pas relevée")
+    # Chaque lecture du réseau sous son propre `try`, et son erreur versée au relevé.
+    for commande in ("Get-NetRoute", "Get-NetAdapter", "Get-NetIPAddress"):
+        appels = re.findall(r"(?<![\w-])%s(?![\w-])" % commande, code)
+        gardes = re.findall(
+            r"try \{\s*\$\w+ = @\(%s [^\n]*-ErrorAction SilentlyContinue "
+            r"-ErrorVariable \+erreursDuReleve\)\s*\} catch \{ \$erreursDuReleve \+= \$_ \}" % commande,
+            code)
+        if len(appels) != 1 or len(gardes) != 1:
+            defauts.append("la lecture par %s n'est pas gardée" % commande)
+    if "if ($adaptateurs.Count -eq 1) { $adaptateur = $adaptateurs[0] }" not in code:
+        defauts.append("deux adaptateurs au même numéro passent pour une carte lisible")
+    # La passerelle affichée : celle de la carte choisie, et de sa route de plus faible métrique.
+    if "$passerelle = @($choix[0].Interface.IPv4DefaultGateway)[0].NextHop" not in code:
+        defauts.append("la passerelle affichée n'est pas celle de la carte choisie")
+    if "Where-Object { $_.InterfaceIndex -eq $index } | Sort-Object -Property RouteMetric)" not in code:
+        defauts.append("la route de plus faible métrique n'est pas la première")
+    # Audit e4, F-1 : une carte virtuelle ou sur liaison est signalée AVANT la confirmation.
+    signalement = re.search(
+        r"if \(\$choix\[0\]\.Interface\.NetAdapter\.HardwareInterface -eq \$false -or "
+        r'\$passerelle -eq "0\.0\.0\.0"\) \{\s*Write-Warning', code)
+    question = code.find("$reponse = Read-Host")
+    if signalement is None or question < 0 or signalement.start() > question:
+        defauts.append("une carte virtuelle n'est pas signalée avant la confirmation")
+    # F-2 : sous un relevé incomplet, le menu et le refus disent quoi faire sans la bonne carte.
+    consigne = re.search(
+        r'if \(\$releveIncomplet\) \{\s*\$sortie = "[^"]*VPN[^"]*"\s*'
+        r'Write-Host "[^"]*n\'en choisir aucune[^"]*\$sortie"\s*'
+        r'\$refusDuNumero = "[^"]*\$sortie"', code)
+    invite = code.find("Read-Host 'Numero de la ligne")
+    if consigne is None or invite < 0 or consigne.start() > invite:
+        defauts.append("le menu ne dit pas quoi faire quand la carte du cabinet manque")
+    if 'throw "$refusDuNumero Aucune adresse' not in code:
+        defauts.append("le refus du numéro ne reprend pas la consigne")
+    # C3-T3e e1 : une carte que Windows n'arrive pas à décrire (Hyper-V) n'arrête pas le relevé ;
+    # elle est signalée, interdit de choisir à la place de la personne, et un relevé en échec ne
+    # se confond pas avec un PC débranché.
+    if not re.search(r"\$illisibles = @\(\$releve \| Where-Object \{ -not \$_\.NetAdapter \}\)\s*"
+                     r"foreach \(\$carte in \$illisibles\) \{\s*Write-Warning", code):
+        defauts.append("une carte illisible n'est plus signalée")
+    if "$releveIncomplet = ($illisibles.Count -gt 0 -or $pannesDuReleve.Count -gt 0) -and -not $Adresse" \
+            not in code or not re.search(r"if \(\$releveIncomplet\) \{\s*throw", code):
+        defauts.append("un relevé incomplet n'interdit plus le choix automatique")
+    if not re.search(r'\$pannesDuReleve = @\(\$erreursDuReleve \| Where-Object \{\s*'
+                     r'"\$\(\$_\.FullyQualifiedErrorId\)" -notlike "CmdletizationQuery_NotFound\*" \}\)', code):
+        defauts.append("une route ou un profil absent passe pour une panne du relevé")
+    if not re.search(r"if \(\$pannesDuReleve\.Count -gt 0\) \{\s*Write-Warning", code):
+        defauts.append("une erreur du relevé n'est plus signalée")
+    if not re.search(r"if \(\$interfaces\.Count -eq 0 -and \(\$illisibles\.Count -gt 0 -or "
+                     r"\$pannesDuReleve\.Count -gt 0\)\) \{\s*throw", code):
+        defauts.append("un relevé en échec se confond avec un PC non relié")
+    # Sous le suivi, l'étape 10 ne demande pas de taper la commande qui va être jouée.
+    retour, consigne = code.find("if ($Suivi) { return }"), code.find('"Preparation terminee.')
+    if retour < 0 or retour > consigne:
+        defauts.append("le double-clic demande encore de taper la commande")
+    # C3-T3e e1 : le suivi est appelé à la fin de chaque étape, et sous lui seul le choix d'une
+    # interface se fait à l'écran, une réponse hors de la liste étant refusée.
+    if not re.search(r"function Arreter-Si\(\[int\]\$etape\) \{\s*"
+                     r"if \(\$Suivi\) \{ & \$Suivi \$etape \$adressePc \$pythonw \}", code):
+        defauts.append("le suivi n'est plus appelé à la fin de chaque étape")
+    if not re.search(r"if \(\(\$choix\.Count -gt 1 -or \$releveIncomplet\) -and \$Suivi\) \{", code):
+        defauts.append("le choix à l'écran n'est pas réservé au suivi")
+    if not re.search(r"-or \[int\]\$numero -gt \$choix\.Count\) \{\s*throw", code):
+        defauts.append("un numéro hors de la liste n'est pas refusé")
+    if not re.search(r'Where-Object \{[^}]*\$_\.NetAdapter\.Status -eq "Up"[^}]*\$_\.IPv4DefaultGateway', code):
+        defauts.append("la passerelle (interface en service) n'est pas exigée")
+    for condition, motif in (("$interfaces.Count -eq 0", "l'absence d'interface n'est pas refusée"),
+                             ("$choix.Count -eq 0", "une adresse désignée introuvable n'est pas refusée"),
+                             ("$choix.Count -gt 1", "plusieurs interfaces ne sont pas refusées")):
+        if not re.search(re.escape(condition) + r"\)\s*\{\s*throw", code):
+            defauts.append(motif)
+    for exigence, motif in (("$octets[0] -eq 10", "les plages privées ne sont pas jugées"),
+                            ("PrefixOrigin", "une adresse posée à la main n'est pas signalée"),
+                            ("NextHop", "la passerelle n'est pas affichée"),
+                            ("MacAddress", "l'adresse MAC n'est pas affichée")):
+        if exigence not in code:
+            defauts.append(motif)
+    for ligne in code.split("\n"):
+        if re.match(r"\s*throw\b", ligne) and VARIABLES_DE_L_ADRESSE.search(ligne):
+            defauts.append("une valeur de l'étape 3 dans un refus : " + ligne.strip()[:60])
+    # L'autorité n'est dite posée qu'une fois relue par son empreinte.
+    if "Thumbprint" not in code or not re.search(
+            r"-not \(Test-Path -LiteralPath \(Join-Path \$magasin \$empreinteAutorite\)\)\)\s*\{\s*throw",
+            code):
+        defauts.append("la présence de l'autorité dans le magasin n'est pas vérifiée par l'empreinte")
+    # « Pour la tablette » : le certificat PUBLIC et sa consigne, jamais une clé.
+    if "Pour la tablette" not in code or "CommonDesktopDirectory" not in code:
+        defauts.append("le dossier Pour la tablette est absent")
+    if re.search(r"\.pem|autorite-cle|cle\.pem|PRIVATE", code, re.IGNORECASE):
+        defauts.append("une clé est nommée dans le script : le dossier Pour la tablette n'en porte jamais")
+    return defauts
+
+
+def defauts_de_l_identite(code):
+    """Les règles de l'étape 4 et du récapitulatif (C3-T3d d3), jugées sur `code` (commentaires
+    retirés). Chacune a sa mutation dans `PreparationDuPoste`."""
+    defauts = []
+    debut = code.find('Write-Host "Etape 4 :')
+    fin = code.find('Write-Host "Etape 5 :')
+    if debut < 0 or fin < debut:
+        return ["l'étape 4 est absente ou hors de sa place"]
+    bloc = code[debut:fin]
+    appel = bloc.find(APPEL_DE_L_IMPORT)
+    # L'identité s'importe, au premier plan, par le serveur lui-même : le script ne la lit que
+    # pour le logo, et ne la recopie jamais dans config.json.
+    if bloc.count(APPEL_DE_L_IMPORT) != 1:
+        defauts.append("l'identité n'est pas importée par serveur.py --config --identite")
+    # Un config.json qui porte déjà un mot de passe est CONSERVÉ : l'appel est dans la branche
+    # `else`, jamais dans la première (M-d3.5 : sinon un rejeu écraserait le mot de passe).
+    saut = re.search(r'if \(\$identifiantsPoses\) \{\s*Write-Host "[^"]*conserve[^"]*"\s*\} else \{', bloc)
+    if saut is None or appel < saut.end():
+        defauts.append("un config.json qui porte un mot de passe n'est pas conservé")
+    # Un mot de passe VIDE n'est pas un mot de passe : la chaîne doit avoir un contenu.
+    if not re.search(r"\$configLue\.mot_de_passe -is \[string\]\) -and \$configLue\.mot_de_passe\.Trim\(\)", bloc):
+        defauts.append("la présence d'un mot de passe n'est pas lue dans config.json")
+    if not re.search(r"catch \{\s*throw \"config\.json est illisible", bloc):
+        defauts.append("un config.json illisible peut être écrasé en silence")
+    if not re.search(r"if \(-not \(Test-Path -LiteralPath \$fichierIdentite\)\) \{\s*throw", bloc):
+        defauts.append("une identité absente du paquet n'est pas refusée")
+    if appel >= 0 and not re.search(r"\$LASTEXITCODE -ne 0\) \{\s*throw", bloc[appel:]):
+        defauts.append("le code de sortie de l'import n'est pas jugé")
+    if appel >= 0 and not re.search(
+            r"-not \(Test-Path -LiteralPath \$fichierConfig\)\) \{\s*throw", bloc[appel:]):
+        defauts.append("config.json n'est pas relu après l'import")
+    # Le logo : sa forme est jugée AVANT la copie, et la destination est sous formulaire\\images\\cabinet.
+    copie = bloc.find("Copy-Item")
+    forme = bloc.find("-notmatch '^images/cabinet/")
+    if copie < 0 or forme < 0 or forme > copie:
+        defauts.append("la forme du logo n'est pas jugée avant sa copie")
+    if "formulaire\\images\\cabinet" not in bloc:
+        defauts.append("le logo n'est pas copié sous formulaire\\images\\cabinet")
+    # Aucune entrée pour un secret, aucune valeur d'identité dans un message.
+    for m in SECRETS_INTERDITS_A_LA_PREPARATION.finditer(code):
+        defauts.append("un secret a une entrée dans le script : « %s »" % m.group(0))
+    for ligne in code.split("\n"):
+        if re.match(r"\s*(?:throw|Write-Host|Write-Warning)\b", ligne) \
+                and VARIABLES_DE_L_IDENTITE.search(ligne):
+            defauts.append("une valeur de l'identité dans un message : " + ligne.strip()[:60])
+    # L'étape 5 suit l'import IMMÉDIATEMENT : entre l'appel et la protection, rien n'écrit.
+    protection = code.find(APPEL_DE_LA_PROTECTION)
+    if appel >= 0 and protection >= 0:
+        apres = code[debut + appel + len(APPEL_DE_L_IMPORT):protection]
+        for m in ECRITURES_HORS_DU_PYTHON.finditer(apres):
+            defauts.append("écriture « %s » entre l'import de l'identité et la protection"
+                           % m.group(0))
+    # Le récapitulatif donne la commande EXACTE de l'installateur, avec le Python embarqué.
+    if 'Write-Host "Etape 10 :' not in code or \
+            'Write-Host "    .\\installer-demarrage.ps1 -Python `\"$pythonw`\""' not in code:
+        defauts.append("le récapitulatif ne donne pas la commande d'installer-demarrage.ps1")
+    return defauts
+
+
 def defauts_de_la_preparation(brut):
     """Les défauts de `preparer-poste.ps1` (octets), liste vide si tout va bien.
 
@@ -1290,14 +1507,16 @@ def defauts_de_la_preparation(brut):
         defauts.append("$ErrorActionPreference = \"Stop\" absent")
     if not re.search(r"^\$racine = \$PSScriptRoot\s*$", texte, re.MULTILINE):
         defauts.append("la racine n'est pas le dossier du script")
-    if not re.search(r"param\(\[int\]\$ArreterApres = 0\)", texte):
-        defauts.append("-ArreterApres absent")
+    if not re.search(r'param\(\[int\]\$ArreterApres = -1, \[string\]\$Adresse = "", '
+                     r"\[switch\]\$ReservationFaite, \[scriptblock\]\$Suivi\)", texte):
+        defauts.append("-ArreterApres, -Adresse, -ReservationFaite ou -Suivi absent")
     code = _retirer_commentaires(texte)
     for m in APPELS_INTERDITS_A_LA_PREPARATION.finditer(code):
         defauts.append("appel interdit « %s »" % m.group(0))
-    etapes = [code.find("Etape %d :" % n) for n in (0, 1, 2)]
+    etapes = [code.find("Etape %d :" % n) for n in ETAPES_DE_LA_PREPARATION]
     if -1 in etapes or etapes != sorted(etapes):
-        defauts.append("les étapes 0, 1 et 2 ne se suivent pas dans l'ordre")
+        defauts.append("les étapes %s ne se suivent pas dans l'ordre"
+                       % ", ".join(str(n) for n in ETAPES_DE_LA_PREPARATION))
     pose = code.find("Expand-Archive")
     controle = code.find("controler-poste --python")
     if pose < 0 or controle < 0 or pose > controle:
@@ -1305,6 +1524,8 @@ def defauts_de_la_preparation(brut):
     for m in ECRITURES_HORS_DU_PYTHON.finditer(code):
         if controle < 0 or m.start() < controle:
             defauts.append("écriture « %s » avant l'étape 2" % m.group(0))
+    defauts += defauts_de_l_adresse_et_du_certificat(code, controle)
+    defauts += defauts_de_l_identite(code)
     # L'empreinte de l'archive est recalculée, comparée à l'épinglée, et refusée si elle
     # diffère : tout cela AVANT d'extraire.
     empreinte = code.find("Get-FileHash")
@@ -1345,6 +1566,55 @@ class PreparationDuPoste(unittest.TestCase):
     def test_le_script_est_conforme(self):
         self.assertEqual(defauts_de_la_preparation(self.brut), [])
 
+    def adresse_est_privee_selon_le_script(self, texte):
+        """Le prédicat `$privee` du script, traduit en Python et évalué : rien n'en est recopié
+        ici, c'est le texte du script qui est jugé."""
+        m = re.search(r"^\$privee = (.+?)^if \(-not \$privee\)", texte, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m, "le prédicat $privee est introuvable")
+        expression = m.group(1).replace("`\r\n", " ").replace("\r\n", " ")
+        for ps, py in (("$octets", "o"), ("-eq", "=="), ("-ge", ">="), ("-le", "<="),
+                       ("-and", "and"), ("-or", "or")):
+            expression = expression.replace(ps, py)
+        self.assertRegex(expression, r"^[ o\[\]0-9()=<>andr]+$")      # rien d'autre à évaluer
+        return lambda a, b: bool(eval(expression, {"__builtins__": {}}, {"o": (a, b)}))
+
+    def ecarts_avec_le_generateur(self, privee):
+        """Les (premier, deuxième octet) où le prédicat du script et les plages IPv4 du
+        générateur ne sont pas d'accord, le bouclage excepté : il vaut pour un certificat, jamais
+        pour l'adresse d'un PC sur le réseau du cabinet."""
+        import ast
+        import ipaddress
+        # La constante se lit dans la SOURCE du générateur : l'importer exigerait `cryptography`,
+        # absente du Python de développement du Mac, et ce test n'en a pas besoin.
+        with open(str(RACINE / "serveur" / "generer_autorite.py"), encoding="utf-8") as f:
+            arbre = ast.parse(f.read())
+        plages = [ast.literal_eval(n.value) for n in arbre.body
+                  if isinstance(n, ast.Assign)
+                  and any(getattr(c, "id", "") == "PLAGES_PERMISES" for c in n.targets)]
+        self.assertEqual(len(plages), 1)
+        reseaux = [ipaddress.ip_network(p) for p in plages[0] if ":" not in p]
+        return [(a, b) for a in range(256) for b in range(256)
+                if privee(a, b) != any(ipaddress.ip_address(bytes((a, b, 0, 1))) in r
+                                       and not r.is_loopback for r in reseaux)]
+
+    def test_les_plages_privees_du_script_sont_celles_du_generateur(self):
+        # Audit C3-T3d2 : la liste était recopiée à la main (`preparer-poste.ps1`), sans lien avec
+        # `PLAGES_PERMISES`. On compare, sur tout l'espace des deux premiers octets, le prédicat
+        # du script aux plages du générateur.
+        privee = self.adresse_est_privee_selon_le_script(self.texte)
+        self.assertEqual(self.ecarts_avec_le_generateur(privee)[:5], [])
+
+    def test_une_plage_retiree_ou_ajoutee_au_script_est_vue(self):
+        # Le témoin : le même juge, sur un script dont une plage change, rougit.
+        for nom, ancien, nouveau in (
+                ("172.16/12 réduite", "$octets[1] -le 31", "$octets[1] -le 30"),
+                ("192.168 élargie", "$octets[1] -eq 168", "$octets[1] -ge 168"),
+                ("10/8 oubliée", "($octets[0] -eq 10) -or", "($octets[0] -eq 11) -or")):
+            with self.subTest(nom):
+                privee = self.adresse_est_privee_selon_le_script(
+                    self.texte.replace(ancien, nouveau, 1))
+                self.assertTrue(self.ecarts_avec_le_generateur(privee))
+
     def test_chaque_regle_rougit_sur_sa_mutation(self):
         crlf = "\r\n"
         mutations = {
@@ -1357,7 +1627,9 @@ class PreparationDuPoste(unittest.TestCase):
             "#Requires retiré": self.muter("#Requires -RunAsAdministrator", "#Requires -Version 5"),
             "ErrorActionPreference retiré": self.muter('$ErrorActionPreference = "Stop"', "$x = 1"),
             "racine ailleurs": self.muter("$racine = $PSScriptRoot", "$racine = (Get-Location).Path"),
-            "-ArreterApres retiré": self.muter("param([int]$ArreterApres = 0)", "param()"),
+            "-ArreterApres retiré": self.muter(
+                'param([int]$ArreterApres = -1, [string]$Adresse = "", [switch]$ReservationFaite, '
+                '[scriptblock]$Suivi)', "param()"),
             "M-d1.7 Set-NetIPAddress": self.muter(
                 "Arreter-Si 0" + crlf, "Arreter-Si 0" + crlf + "Set-NetIPAddress -IPAddress x" + crlf),
             "New-NetIPAddress": self.muter(
@@ -1388,6 +1660,218 @@ class PreparationDuPoste(unittest.TestCase):
         for nom, octets in mutations.items():
             with self.subTest(nom):
                 self.assertTrue(defauts_de_la_preparation(octets), nom)
+
+    def echanger(self, premier, second):
+        """Le texte du script où la PREMIÈRE occurrence de `premier` et l'unique occurrence de
+        `second` ont échangé leur place, en octets."""
+        self.assertEqual(self.texte.count(second), 1, second)
+        echange = self.texte.replace(premier, "@@PREMIER@@", 1).replace(second, premier, 1) \
+            .replace("@@PREMIER@@", second, 1)
+        return echange.encode("utf-8-sig")
+
+    def test_chaque_regle_de_l_adresse_et_du_certificat_rougit_pour_sa_raison(self):
+        """C3-T3d2 : chaque mutation doit faire apparaître le défaut QUI LUI correspond, pas un
+        défaut quelconque : sans cela, une règle qui ne mord plus resterait cachée derrière une
+        autre (le piège le plus coûteux du dépôt)."""
+        crlf = "\r\n"
+        etape_7 = ('Write-Host "Etape 7 : protection des cles."' + crlf
+                   + "& $pythonConsole -B $installationPy proteger-racine")
+        etape_5 = ('Write-Host "Etape 5 : protection du dossier de l\'application."' + crlf
+                   + "& $pythonConsole -B $installationPy proteger-racine")
+        certificat = "& $pythonConsole -B $installationPy certificat --adresse $adressePc"
+        # Les deux appels échangés : le certificat est fabriqué avant la première protection.
+        # (la méthode vit dans la classe : un échange se fait sur le texte, pas sur des octets)
+        mutations = {
+            "M-d2.7 CurrentUser\\Root": (self.muter(
+                'Cert:\\LocalMachine\\Root"', 'Cert:\\CurrentUser\\Root"'), "CurrentUser"),
+            "plus de LocalMachine": (self.muter(
+                'Cert:\\LocalMachine\\Root"', 'Cert:\\Machine\\Root"'), "LocalMachine"),
+            "M-d2.6 étape 7 retirée": (self.muter(etape_7, 'Write-Host "Etape 7 : protection des cles."'),
+                                       "protégée deux fois"),
+            "étape 5 retirée": (self.muter(etape_5, 'Write-Host "Etape 5 : protection du dossier de l\'application."'),
+                                "protégée deux fois"),
+            "certificat avant la première protection": (
+                self.echanger(APPEL_DE_LA_PROTECTION_PS, certificat), "ordre protection"),
+            "écriture entre l'étape 3 et la protection": (self.muter(
+                "Arreter-Si 3" + crlf, "Arreter-Si 3" + crlf + "Set-Content x y" + crlf),
+                "entre l'étape 3"),
+            "réservation jamais demandée": (self.muter("$reponse = Read-Host", "$reponse = Write-Host"),
+                                            "réservation"),
+            "-ReservationFaite retiré": (self.muter(
+                "if ($ReservationFaite) {", "if ($false) {"), "réservation"),
+            "interface sans passerelle admise": (self.muter(
+                "$_.IPv4DefaultGateway -and ", ""), "passerelle"),
+            "plusieurs interfaces admises": (self.muter(
+                "if ($choix.Count -gt 1) {", "if ($choix.Count -gt 99) {"), "plusieurs interfaces"),
+            "le relevé repasse par la fonction de Windows": (self.muter(
+                "$erreursDuReleve = @()" + crlf,
+                "$erreursDuReleve = @()" + crlf + "$x = Get-NetIPConfiguration" + crlf),
+                "repasse par Get-NetIPConfiguration"),
+            "la route par défaut n'est plus demandée": (self.muter(
+                '-DestinationPrefix "0.0.0.0/0" ', ""), "route par défaut"),
+            "la lecture des routes sans son catch": (self.muter(
+                "+erreursDuReleve)" + crlf + "} catch { $erreursDuReleve += $_ }" + crlf + "$releve",
+                "+erreursDuReleve)" + crlf + "} finally { }" + crlf + "$releve"),
+                "Get-NetRoute n'est pas gardée"),
+            "la lecture de la carte sans try": (self.muter(
+                "try {" + crlf + "        $adaptateurs = @(Get-NetAdapter",
+                "if ($true) {" + crlf + "        $adaptateurs = @(Get-NetAdapter"),
+                "Get-NetAdapter n'est pas gardée"),
+            "l'erreur d'une adresse n'est plus versée au relevé": (self.muter(
+                "-AddressFamily IPv4 -ErrorAction SilentlyContinue -ErrorVariable +erreursDuReleve",
+                "-AddressFamily IPv4 -ErrorAction SilentlyContinue"),
+                "Get-NetIPAddress n'est pas gardée"),
+            "la passerelle de la première route du PC": (self.muter(
+                "$passerelle = @($choix[0].Interface.IPv4DefaultGateway)[0].NextHop",
+                "$passerelle = $routes[0].NextHop"), "celle de la carte choisie"),
+            "les routes d'une carte dans l'ordre rendu": (self.muter(
+                " | Sort-Object -Property RouteMetric)", ")"), "plus faible métrique"),
+            "l'adaptateur non matériel passe sans un mot": (self.muter(
+                "HardwareInterface -eq $false -or ", "HardwareInterface -eq $null -or "),
+                "signalée avant la confirmation"),
+            "la route sur liaison passe sans un mot": (self.muter(
+                ' -or $passerelle -eq "0.0.0.0"', ""), "signalée avant la confirmation"),
+            "le menu incomplet n'a plus sa consigne": (self.muter(
+                'Write-Host "Si la carte du cabinet', '$null = "Si la carte du cabinet'),
+                "quand la carte du cabinet manque"),
+            "le refus redevient « taper un numéro »": (self.muter(
+                'throw "$refusDuNumero Aucune adresse',
+                'throw "Numero hors de la liste. Aucune adresse'), "reprend pas la consigne"),
+            "deux adaptateurs au même numéro admis": (self.muter(
+                "if ($adaptateurs.Count -eq 1)", "if ($adaptateurs.Count -ge 1)"),
+                "deux adaptateurs"),
+            "une carte illisible n'est plus signalée": (self.muter(
+                "Write-Warning (\"Windows n'a pas pu", "$null = (\"Windows n'a pas pu"),
+                "plus signalée"),
+            "le choix redevient automatique malgré un relevé incomplet": (self.muter(
+                "if ($releveIncomplet) {" + crlf + "    throw",
+                "if ($false) {" + crlf + "    throw"), "choix automatique"),
+            "une erreur du relevé n'interdit plus le choix": (self.muter(
+                " -or $pannesDuReleve.Count -gt 0) -and -not $Adresse", ") -and -not $Adresse"),
+                "choix automatique"),
+            "toute erreur passe pour une panne": (self.muter(
+                '-notlike "CmdletizationQuery_NotFound*"', '-notlike "Rien*"'), "absent passe"),
+            "une erreur du relevé n'est plus signalée": (self.muter(
+                "if ($pannesDuReleve.Count -gt 0) {", "if ($false) {"), "plus signalée"),
+            "un relevé en échec redit PC non relié": (self.muter(
+                "-or $pannesDuReleve.Count -gt 0)) {", ")) {"), "non relié"),
+            "l'étape 10 demande de nouveau de taper": (self.muter(
+                "if ($Suivi) { return }" + crlf, ""), "de taper la commande"),
+            "le suivi n'est plus appelé": (self.muter(
+                "    if ($Suivi) { & $Suivi $etape $adressePc $pythonw }" + crlf, ""), "suivi"),
+            "le choix à l'écran sans suivi": (self.muter(
+                "$releveIncomplet) -and $Suivi", "$releveIncomplet) -and $true"),
+                "réservé au suivi"),
+            "un numéro hors de la liste admis": (self.muter(
+                " -or [int]$numero -gt $choix.Count", ""), "hors de la liste"),
+            "aucune interface admise": (self.muter(
+                "if ($interfaces.Count -eq 0) {", "if ($interfaces.Count -eq 99) {"),
+                "absence d'interface"),
+            "plages privées non jugées": (self.muter(
+                "$octets[0] -eq 10", "$octets[0] -eq 99"), "plages privées"),
+            "adresse manuelle non signalée": (self.muter("PrefixOrigin", "Prefixe"), "à la main"),
+            "MAC non affichée": (self.muter("MacAddress", "Mac"), "MAC"),
+            "adresse dans un refus": (self.muter(
+                'throw "Reservation non confirmee : la faire',
+                'throw "Reservation non confirmee pour $adressePc : la faire'), "dans un refus"),
+            "passerelle dans un refus": (self.muter(
+                'throw "L\'adresse designee par -Adresse',
+                'throw "$passerelle : L\'adresse designee par -Adresse'), "dans un refus"),
+            "empreinte du magasin non vérifiée": (self.muter(
+                "if (-not (Test-Path -LiteralPath (Join-Path $magasin $empreinteAutorite))) {",
+                "if ($false) {"), "empreinte"),
+            "une clé dans Pour la tablette": (self.muter(
+                'Copy-Item -LiteralPath $fichierAutorite -Destination',
+                'Copy-Item -LiteralPath (Join-Path $racine "cle.pem") -Destination'), "clé"),
+            "dossier Pour la tablette retiré": (self.muter(
+                'Join-Path ([Environment]::GetFolderPath("CommonDesktopDirectory")) "Pour la tablette"',
+                'Join-Path $racine "tablette"'), "Pour la tablette"),
+            "-Adresse retiré": (self.muter('[string]$Adresse = "", ', ""), "-Adresse"),
+        }
+        for nom, (octets, fragment) in mutations.items():
+            with self.subTest(nom):
+                trouves = defauts_de_la_preparation(octets)
+                self.assertTrue(any(fragment in d for d in trouves),
+                                "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
+
+    def test_chaque_regle_de_l_identite_rougit_pour_sa_raison(self):
+        """C3-T3d d3 : chaque mutation de l'étape 4 ou du récapitulatif fait apparaître le défaut
+        QUI LUI correspond (M-d3.5 : un config.json existant réécrit)."""
+        crlf = "\r\n"
+        mutations = {
+            "M-d3.5 le saut du config.json existant est retiré": (self.muter(
+                "if ($identifiantsPoses) {", "if ($false) {"), "n'est pas conservé"),
+            "l'import n'est plus celui de l'atelier": (self.muter(
+                "--config --identite $fichierIdentite", "--config"), "n'est pas importée"),
+            "l'import est joué deux fois": (self.muter(
+                "Arreter-Si 4" + crlf, APPEL_DE_L_IMPORT + crlf + "Arreter-Si 4" + crlf),
+                "n'est pas importée"),
+            "la lecture du mot de passe existant est retirée": (self.muter(
+                "$configLue.mot_de_passe.Trim()", "$true"), "n'est pas lue"),
+            "un config.json illisible est écrasé en silence": (self.muter(
+                'throw "config.json est illisible', 'throw "config illisible'), "écrasé"),
+            "une identité absente n'est plus refusée": (self.muter(
+                "if (-not (Test-Path -LiteralPath $fichierIdentite)) {", "if ($false) {"),
+                "identité absente"),
+            "le code de sortie de l'import n'est plus jugé": (self.muter(
+                "    if ($LASTEXITCODE -ne 0) {" + crlf + '        throw "La saisie',
+                "    if ($false) {" + crlf + '        throw "La saisie'), "code de sortie"),
+            "config.json n'est plus relu": (self.muter(
+                "-not (Test-Path -LiteralPath $fichierConfig)) {", "$false) {"), "relu"),
+            "la forme du logo n'est plus jugée": (self.muter(
+                "-notmatch '^images/cabinet/", "-notmatch '^x/"), "forme du logo"),
+            "le logo sort de formulaire\\images\\cabinet": (self.muter(
+                'Join-Path $racine "formulaire\\images\\cabinet"', 'Join-Path $racine "formulaire"'),
+                "sous formulaire"),
+            "le logo est copié ailleurs": (self.muter(
+                "-Destination (Join-Path $dossierLogo $nomLogo)",
+                "-Destination (Join-Path $racine $nomLogo)"), "entre l'étape 3"),
+            "une écriture après l'import": (self.muter(
+                "Arreter-Si 4" + crlf, "Set-Content x y" + crlf + "Arreter-Si 4" + crlf),
+                "entre l'import de l'identité"),
+            "une valeur d'identité dans un refus": (self.muter(
+                'throw "Le logo de l\'identite n\'a pas la forme attendue.',
+                'throw "Le logo $logo de l\'identite n\'a pas la forme attendue.'),
+                "valeur de l'identité"),
+            "le nom du logo dans un refus": (self.muter(
+                'throw "Le logo designe par l\'identite est absent',
+                'throw "Le logo $nomLogo designe par l\'identite est absent'),
+                "valeur de l'identité"),
+            "un mot de passe en chaîne sécurisée": (self.muter(
+                "Arreter-Si 4" + crlf, "$m = ConvertTo-SecureString x" + crlf + "Arreter-Si 4" + crlf),
+                "secret"),
+            "un mot de passe en variable d'environnement": (self.muter(
+                "Arreter-Si 4" + crlf, "$m = $env:MOT_DE_PASSE" + crlf + "Arreter-Si 4" + crlf),
+                "secret"),
+            "le récapitulatif ne donne plus la commande": (self.muter(
+                "Write-Host \"    .\\installer-demarrage.ps1 -Python", "Write-Host \"    installer"),
+                "récapitulatif"),
+            "le Python de la commande n'est plus passé": (self.muter(
+                "-Python `\"$pythonw`\"\"", "`\"\""), "récapitulatif"),
+        }
+        for nom, (octets, fragment) in mutations.items():
+            with self.subTest(nom):
+                trouves = defauts_de_la_preparation(octets)
+                self.assertTrue(any(fragment in d for d in trouves),
+                                "%s : « %s » attendu dans %s" % (nom, fragment, trouves))
+
+    def test_un_mot_de_passe_en_parametre_rougit(self):
+        # Le mot de passe n'a aucune entrée non interactive (D6) : la signature du script est gardée.
+        for ajout in ("[string]$MotDePasse = \"\"", "[string]$Identifiant = \"\""):
+            with self.subTest(ajout):
+                octets = self.muter("[scriptblock]$Suivi)", "[scriptblock]$Suivi, " + ajout + ")")
+                self.assertTrue(defauts_de_la_preparation(octets))
+
+    def test_la_forme_du_logo_du_script_est_celle_du_serveur(self):
+        # La forme jugée par le script n'est pas une liste tenue à la main : elle se compare, à
+        # l'octet, au motif du serveur (`FORME_LOGO_CLIENT`), ancré en fin de chaîne par `\\z`
+        # (le `$` de .NET accepterait un saut de ligne final).
+        trouve = re.search(r"-notmatch '(\^images/cabinet/[^']*)'", self.texte)
+        self.assertIsNotNone(trouve, "la forme du logo est introuvable dans le script")
+        self.assertEqual(trouve.group(1), "^" + serveur.FORME_LOGO_CLIENT.pattern + "\\z")
+        prefixe = re.search(r'StartsWith\("([^"]*)"\)', self.texte)
+        self.assertIsNotNone(prefixe)
+        self.assertTrue(serveur.FORME_LOGO_CLIENT.pattern.startswith(prefixe.group(1)))
 
     def test_une_etape_avant_les_prealables_ou_dans_le_desordre_rougit(self):
         # Les étapes se lisent dans l'ordre du fichier : 1 avant 0 est un défaut.
@@ -1705,12 +2189,17 @@ DELAI_POWERSHELL = 300
 
 def lancer_powershell(commande, delai=None, nom="powershell", env=None):
     """Lance `commande` ; rend (code de retour, sortie décodée). `env` : l'environnement
-    du processus, celui du test par défaut (voir `environnement_windows_powershell`).
+    du processus ; par défaut celui d'une console administrateur du cabinet, c'est-à-dire
+    celui du test SANS `PSModulePath` (voir `environnement_windows_powershell`) : un Windows
+    PowerShell 5.1 lancé par le pas de PowerShell 7 de la CI en hériterait, et perdrait les
+    cmdlets de `Microsoft.PowerShell.Utility` (C3-T3d2, reliquat de C3-T3d1 : toutes les
+    classes Windows, pas seulement celles de `preparer-poste.ps1`).
 
     Sur expiration, échoue en nommant la sortie partielle capturée avant
     l'arrêt : sans elle, on ne sait pas ce que PowerShell faisait (C7-T6).
     """
     delai = DELAI_POWERSHELL if delai is None else delai
+    env = environnement_windows_powershell() if env is None else env
     debut = time.monotonic()
     try:
         resultat = subprocess.run(
@@ -1774,6 +2263,21 @@ class LanceurPowershell(unittest.TestCase):
         code, sortie = lancer_powershell(faux, nom="essai-env", env=env)
         self.assertEqual(code, 0, sortie)
         self.assertIn("ABSENT present", sortie)
+
+    def test_sans_environnement_donne_psmodulepath_est_retire_par_defaut(self):
+        # Toutes les classes Windows passent par ici : aucune ne doit hériter du PSModulePath de
+        # PowerShell 7, dont la CI lance « Run tests ». Le témoin : un environnement explicite
+        # est rendu tel quel.
+        faux = [sys.executable, "-c",
+                "import os; print(next((v for k, v in os.environ.items() "
+                "if k.upper() == 'PSMODULEPATH'), 'ABSENT'), os.environ.get('TEMOIN', 'ABSENT'))"]
+        with unittest.mock.patch.dict(os.environ, {"PSModulePath": "C:\\PS7\\Modules",
+                                                   "TEMOIN": "present"}):
+            code, sortie = lancer_powershell(faux, nom="essai-defaut")
+            self.assertEqual(code, 0, sortie)
+            self.assertIn("ABSENT present", sortie)
+            code, sortie = lancer_powershell(faux, nom="essai-explicite", env=dict(os.environ))
+            self.assertIn("C:\\PS7\\Modules present", sortie)
 
     def test_psmodulepath_est_retire_quelle_que_soit_la_casse(self):
         for nom in ("PSModulePath", "PSMODULEPATH", "psmodulepath"):

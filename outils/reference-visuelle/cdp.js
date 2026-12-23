@@ -52,52 +52,9 @@ async function portEstOccupe(port) {
     }
 }
 
-/**
- * Démarre Chrome et rend un canal de pilotage.
- *
- * `largeur`/`hauteur` fixent la fenêtre : le rendu du PDF passe par
- * html2canvas, donc la taille de la zone visible change la mise en page.
- */
-async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
-                              dossierTelechargement, visible = false } = {}) {
-    // Un port qui ne refuse pas la connexion est refusé, jamais réutilisé : un
-    // Chrome laissé par un essai précédent tourne à une fenêtre inconnue, et
-    // `--window-size` n'a alors aucun effet. C'est ainsi qu'un verdict « au
-    // pixel » a donné 6 pages au lieu de 3 (R2 de l'audit de C1-T6). La sonde
-    // passe avant tout le reste pour que le refus se joue aussi hors macOS,
-    // donc en CI, et sans créer de profil temporaire.
-    const occupe = await portEstOccupe(port);
-    if (occupe) {
-        throw new Error("Le port " + port + " est déjà occupé (un Chrome laissé par "
-            + "un essai précédent ?) : cdp.js ne pilote qu'un Chrome qu'il a lancé "
-            + "lui-même, à une fenêtre connue. Fermez ce processus (lsof -ti tcp:"
-            + port + ") ou choisissez un autre port.");
-    }
-
-    if (!fs.existsSync(CHROME)) {
-        throw new Error("Google Chrome n'est pas installé dans /Applications.");
-    }
-
-    const profil = fs.mkdtempSync(path.join(os.tmpdir(), "profil-chrome-"));
-    const arguments_ = [
-        "--remote-debugging-port=" + port,
-        "--user-data-dir=" + profil,
-        "--no-first-run", "--no-default-browser-check",
-        "--disable-background-networking", "--disable-sync",
-        "--window-size=" + largeur + "," + hauteur,
-        "about:blank"
-    ];
-    if (!visible) arguments_.unshift("--headless=new");
-
-    const processus = spawn(CHROME, arguments_, { stdio: "ignore" });
-
-    // 240 essais × 250 ms = une minute de patience au premier démarrage.
-    const version = await lireJson("http://127.0.0.1:" + port + "/json/version", 240);
-    const onglets = await lireJson("http://127.0.0.1:" + port + "/json/list");
-    const page = onglets.find((o) => o.type === "page");
-    if (!page) throw new Error("aucun onglet trouvé");
-
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
+/** Branche le canal de pilotage d'un onglet, à son adresse de débogage. */
+async function ouvrirCanal(url) {
+    const ws = new WebSocket(url);
     await new Promise((ok, non) => {
         ws.addEventListener("open", ok, { once: true });
         ws.addEventListener("error", () => non(new Error("canal refusé")), { once: true });
@@ -155,15 +112,6 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
         });
     }
 
-    await cmd("Page.enable");
-    await cmd("Runtime.enable");
-    if (dossierTelechargement) {
-        fs.mkdirSync(dossierTelechargement, { recursive: true });
-        await cmd("Browser.setDownloadBehavior", {
-            behavior: "allow", downloadPath: dossierTelechargement, eventsEnabled: true
-        });
-    }
-
     /**
      * S'abonne à un évènement du protocole, pour tous ses passages. Rend la
      * fonction qui désabonne. Les évènements d'un domaine (Log, Audits) ne
@@ -192,6 +140,79 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
         return r.result.value;
     }
 
+    return { ws, cmd, attendre, ecouter, evaluer };
+}
+
+/**
+ * Démarre Chrome et rend un canal de pilotage.
+ *
+ * `largeur`/`hauteur` fixent la fenêtre : le rendu du PDF passe par
+ * html2canvas, donc la taille de la zone visible change la mise en page.
+ *
+ * Facultatifs (C7-T3a) : `chemin` désigne un autre exécutable ; `profil` un
+ * dossier de profil fourni, donc réutilisable d'un lancement à l'autre (sans
+ * lui, un profil neuf à chaque fois) ; `argumentsChrome` s'ajoute à la ligne
+ * de commande ; `auLancement` reçoit le processus dès sa naissance, avant que
+ * Chrome ne réponde, pour que l'appelant puisse l'arrêter à coup sûr.
+ */
+async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
+                              dossierTelechargement, visible = false,
+                              chemin = CHROME, profil: profilFourni,
+                              argumentsChrome = [], auLancement } = {}) {
+    // Un port qui ne refuse pas la connexion est refusé, jamais réutilisé : un
+    // Chrome laissé par un essai précédent tourne à une fenêtre inconnue, et
+    // `--window-size` n'a alors aucun effet. C'est ainsi qu'un verdict « au
+    // pixel » a donné 6 pages au lieu de 3 (R2 de l'audit de C1-T6). La sonde
+    // passe avant tout le reste pour que le refus se joue aussi hors macOS,
+    // donc en CI, et sans créer de profil temporaire.
+    const occupe = await portEstOccupe(port);
+    if (occupe) {
+        throw new Error("Le port " + port + " est déjà occupé (un Chrome laissé par "
+            + "un essai précédent ?) : cdp.js ne pilote qu'un Chrome qu'il a lancé "
+            + "lui-même, à une fenêtre connue. Fermez ce processus (lsof -ti tcp:"
+            + port + ") ou choisissez un autre port.");
+    }
+
+    if (!fs.existsSync(chemin)) {
+        throw new Error(chemin === CHROME
+            ? "Google Chrome n'est pas installé dans /Applications."
+            : "Chrome introuvable : " + chemin);
+    }
+
+    const profil = profilFourni || fs.mkdtempSync(path.join(os.tmpdir(), "profil-chrome-"));
+    const arguments_ = [
+        "--remote-debugging-port=" + port,
+        "--user-data-dir=" + profil,
+        "--no-first-run", "--no-default-browser-check",
+        "--disable-background-networking", "--disable-sync",
+        "--window-size=" + largeur + "," + hauteur,
+        ...argumentsChrome,
+        "about:blank"
+    ];
+    if (!visible) arguments_.unshift("--headless=new");
+
+    const processus = spawn(chemin, arguments_, { stdio: "ignore" });
+    const sorti = new Promise((ok) => processus.once("exit", ok));
+    if (auLancement) auLancement(processus);
+
+    // 240 essais × 250 ms = une minute de patience au premier démarrage.
+    const version = await lireJson("http://127.0.0.1:" + port + "/json/version", 240);
+    const onglets = await lireJson("http://127.0.0.1:" + port + "/json/list");
+    const page = onglets.find((o) => o.type === "page");
+    if (!page) throw new Error("aucun onglet trouvé");
+
+    const canal = await ouvrirCanal(page.webSocketDebuggerUrl);
+    const { ws, cmd, attendre, ecouter, evaluer } = canal;
+
+    await cmd("Page.enable");
+    await cmd("Runtime.enable");
+    if (dossierTelechargement) {
+        fs.mkdirSync(dossierTelechargement, { recursive: true });
+        await cmd("Browser.setDownloadBehavior", {
+            behavior: "allow", downloadPath: dossierTelechargement, eventsEnabled: true
+        });
+    }
+
     async function aller(url) {
         const chargement = attendre("Page.loadEventFired");
         await cmd("Page.navigate", { url });
@@ -204,8 +225,37 @@ async function ouvrirChrome({ port = 9222, largeur = 1280, hauteur = 900,
         try { processus.kill(); } catch (e) {}
     }
 
-    return { cmd, attendre, ecouter, evaluer, aller, fermer, pause,
-             navigateur: version["User-Agent"], profil };
+    /**
+     * Ferme Chrome comme la personne le ferait : `Browser.close` laisse au
+     * profil le temps d'être écrit, ce qu'un processus tué ne garantit pas.
+     * Ne rend la main qu'une fois le processus sorti.
+     */
+    async function fermerProprement(delai = 15000) {
+        if (processus.exitCode !== null || processus.signalCode !== null) return;
+        // Le canal peut tomber avant la réponse : seule la sortie compte.
+        cmd("Browser.close").catch(() => {});
+        let minuterie;
+        const aTemps = await Promise.race([
+            sorti.then(() => true),
+            new Promise((ok) => { minuterie = setTimeout(() => ok(false), delai); })
+        ]);
+        clearTimeout(minuterie);
+        fermer();
+        if (!aTemps) throw new Error("Chrome ne s'est pas fermé en " + delai + " ms");
+    }
+
+    /** Ouvre un second onglet du même profil et rend son canal. */
+    async function ouvrirOnglet() {
+        const { targetId } = await cmd("Target.createTarget", { url: "about:blank" });
+        const onglet = await ouvrirCanal(
+            "ws://127.0.0.1:" + port + "/devtools/page/" + targetId);
+        await onglet.cmd("Page.enable");
+        await onglet.cmd("Runtime.enable");
+        return onglet;
+    }
+
+    return { cmd, attendre, ecouter, evaluer, aller, fermer, fermerProprement,
+             ouvrirOnglet, pause, navigateur: version["User-Agent"], profil };
 }
 
 module.exports = { ouvrirChrome, portEstOccupe, pause };

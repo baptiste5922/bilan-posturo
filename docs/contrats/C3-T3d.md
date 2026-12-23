@@ -22,6 +22,12 @@ mise à niveau elle-même, prévue vers le 26 décembre.
 > | **d2 — Adresse, certificat, magasin** | Adresse, MAC et passerelle affichées, réservation confirmée (D3) ; certificat obtenu sans ligne de commande ; contraintes de nom sur une autorité neuve ; autorité dans `Cert:\LocalMachine\Root` ; dossier « Pour la tablette » (D5 voie (a)) | M | Enchaînement, empreintes des roues, contraintes acceptées par OpenSSL et par la réémission C3-T2b | **Chrome Android sur un appareil réel** accepte l'autorité qui porte les contraintes |
 > | **d3 — Identité importée et paquet poste nu** | `serveur.py --config --identite` ; `faire-paquet.sh --poste-nu --atelier` ; bout en bout en CI (préparation, puis `installer-demarrage.ps1`, puis `/sante`) ; fiche d'essai | S | Bout en bout, hors saisie du mot de passe | La saisie par le praticien, le chronométrage, la tablette |
 >
+> **Empilement (21 décembre 2026).** **d3 est empilée sur d2** : la branche `c3-t3d3-identite` part de
+> `c3-t3d2-adresse-certificat` (`560751b`), parce que l'étape 4 de `preparer-poste.ps1`, la fabrication
+> du paquet poste nu et le bout en bout s'appuient sur l'étape 3 et les étapes 5 à 9 (adresse, roues,
+> certificat, magasin) de d2. **Il faut fusionner d2 avant d3** ; fusionner d3 seule ferait entrer d2
+> avec elle.
+>
 > **C3-T3d est livrée** quand d1, d2 et d3 sont fusionnées. La partie VM (fiche
 > `docs/essais/C3-T3d-windows.md`, critère 8.d3.7) **ne conditionne pas la fusion, mais
 > l'envoi d'un paquet au prospect**, comme 8.11 de C3-T3b.
@@ -448,6 +454,44 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
     réelle**, l'autorité contrainte s'installe depuis « Pour la tablette » et Chrome
     ouvre `https://<adresse>:<port>/` sans avertissement. Échec → §11, d2.
 
+> **Notes d'implémentation de d2 (20 décembre 2026) — écarts au texte ci-dessus, consignés au
+> lieu d'être absorbés.**
+>
+> 1. **Étape 15 : le générateur tourne dans un processus fils, pas par un `import` dans le
+>    processus d'`installation.py`.** Sous Windows, un `.pyd` chargé (`_rust.pyd` de `cryptography`,
+>    `_cffi_backend`) ne s'efface pas tant que son processus vit : le `shutil.rmtree` du `finally`
+>    échouerait, et le dossier des roues, du code, resterait à la racine. Le fils
+>    (`python -I -B -X utf8 -c …`) importe le `generer_autorite` du dossier `serveur` **de la racine
+>    donnée**, jamais celui d'où le module a été lancé, et rend la main avant l'effacement. La garde
+>    dérivée des imports (`test_maj.py`) ne voit plus `generer_autorite` dans un `import` de
+>    `installation.py` : un test dédié lit les imports du programme du fils (une chaîne, jugée par
+>    `ast`) et exige que chacun soit une pièce indispensable.
+> 2. **Étape 15 : `sys.path.append`, non `sys.path.insert(0, …)`.** Le dossier des roues vient en
+>    dernier : rien de ce qu'il contient ne masque la bibliothèque standard ni un de nos modules.
+> 3. **Étape 15 : `os.mkdir` à la place de `tempfile.mkdtemp`.** D'après la documentation d'`os.mkdir`
+>    (3.13), un mode `0o700` — celui de `mkdtemp` — pose sous Windows des droits propres au compte
+>    courant, non hérités de la racine protégée ; `defauts_de_droits` jugerait ce compte « non sûr ».
+>    Sans `mode`, le dossier hérite de la racine, que l'étape 5 a réservée aux administrateurs, et
+>    c'est cet héritage que l'on juge.
+> 4. **Étape 13 : les adresses se jugent avant toute création.** Telle qu'écrite, `main` créait
+>    l'autorité (clé comprise) puis refusait l'adresse : une adresse publique laissait derrière elle
+>    une autorité neuve. `noms_alternatifs(adresses)` est appelée d'abord.
+> 5. **Étape 13 : l'adresse refusée n'est pas répétée par `installation.py`.** Le message du
+>    générateur la cite (contrat) ; le refus de `certificat` la remplace par `<adresse>`
+>    (`installation.py` : « jamais d'adresse IP »).
+> 6. **Audit de d2 (20 décembre 2026) : deux ajouts au périmètre, tenus par l'audit.**
+>    `proteger-racine` protège et relit `fournitures\` quand il existe (le contrat ne le
+>    prévoyait pas : un paquet extrait sans élévation le laissait à un compte ordinaire), et
+>    `certificat` le juge avant toute lecture (`controler_les_fournitures`). Les deux clés que le
+>    générateur écrit sont créées vides puis réservées à SY et BA (`reserver_les_cles`) AVANT son
+>    lancement : l'étape 7 reste, pour le reste de la racine, et aucun octet de clé n'est écrit sous
+>    un droit plus large. **Réserve** (réaudit, versée à la ROADMAP, « fenêtre du fichier vide ») :
+>    le fichier existe vide, aux droits hérités, le temps des trois `icacls` ; un descripteur qu'un
+>    programme déjà actif dans une session ordinaire y aurait ouvert dans cet intervalle resterait
+>    valable et lirait la clé écrite ensuite. À reprendre avant l'envoi au prospect.
+> 7. **M4 de la revue de d1 : cache et trois essais** pour les fournitures de la CI Windows,
+>    et `lancer_powershell` retire `PSModulePath` **par défaut**, pour toutes les classes.
+
 ### d3 — Identité importée et paquet poste nu
 
 19. **`serveur.py --config --identite <fichier>`.** `argparse` : `--identite` n'est
@@ -460,7 +504,8 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
     passe (deux `getpass`) sont demandés comme aujourd'hui ; l'avertissement de logo
     (l. 1001-1006) reste. Le récapitulatif affiche « Identité du cabinet importée
     (7 champs) » et **aucune valeur d'identité**. Sans `--identite`, comportement
-    inchangé à l'octet près. *Bon si* : `git diff --numstat` ≤ 70 ajouts ; tests purs
+    inchangé : mêmes clés, mêmes valeurs, mêmes phrases ; seuls les sauts de ligne de `config.json`
+    sont toujours LF (écriture binaire, voulue : voir la note 6, sous Windows le mode texte donnait CRLF). *Bon si* : `git diff --numstat` ≤ 70 ajouts ; tests purs
     avec `input`/`getpass` simulés, sous `-O` aussi.
 
 20. **Étape 4 de `preparer-poste.ps1`.** Si `config.json` existe avec un `mot_de_passe`
@@ -496,6 +541,74 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
     `installer-demarrage.ps1 -Python …`) ; `LocalMachine\Root` à la place de
     `CurrentUser\Root` (l. 55-56) ; fiche, partie d3 : sur VM neuve, chronométrage du
     paquet extrait jusqu'à `/sante`, praticien fictif qui saisit son mot de passe.
+
+> **Notes d'implémentation de d3 (21 décembre 2026) — écarts au texte ci-dessus, consignés au
+> lieu d'être absorbés.**
+>
+> 1. **Étape 19 : le refus précède toute saisie.** `definir_mot_de_passe(fichier)` juge l'identité
+>    AVANT de demander l'identifiant, donc avant toute saisie : un fichier refusé ne fait rien taper et
+>    n'écrit rien. Le message dit les clés (tronquées à 40 caractères, cinq au plus, échappées par
+>    `ascii`), jamais une valeur. `serveur.py` : **+77 lignes pour un plafond de 70** (écart justifié, voir la note 6), `--identite` seulement.
+> 2. **Étape 21 : `fournitures.py` gagne DEUX commandes, pas une.** `identite` (contrat) et
+>    `assembler`, que le contrat n'avait pas prévue : `rapatrier` vers un cache y laisse les versions
+>    d'avant, et `installation.py certificat` **refuse tout fichier en trop** parmi les roues. Copier
+>    le cache entier livrerait une roue que le poste nu refuserait au premier lancement. `assembler`
+>    recalcule chaque empreinte, copie EXACTEMENT le jeu épinglé et `epingles.json` à l'octet, et rien
+>    d'autre.
+> 3. **Étape 21 : tout se prépare avant la première copie.** L'identité, le cache et l'assemblage sont
+>    jugés AVANT de fabriquer le paquet standard : un refus (atelier dans le dépôt, code 2 ; identité
+>    fausse, fournitures non conformes, code 1) ne laisse ni archive ni dossier. Après la fabrication,
+>    un contrôle de l'archive efface LES DEUX. Le paquet standard est lui-même jugé (aucun
+>    `fournitures/`, aucun `preparer-poste.ps1`) : D-d3 se tient sur l'archive, pas sur l'intention.
+>    Le paquet poste nu est la copie du standard avant son archivage, plus ses pièces propres : l'archive
+>    standard est identique à l'octet, avec ou sans l'option (test).
+> 4. **Étape 20 : trois ajouts de prudence.** Un `config.json` **illisible** est refusé, jamais écrasé
+>    (c'est peut-être celui d'un cabinet) ; la forme du logo est jugée par le script (`\z`, car le `$`
+>    de .NET accepte un saut de ligne final) avant d'en faire un chemin, et comparée par un test au
+>    motif `FORME_LOGO_CLIENT` du serveur ; l'étape s'arrête sur `-ArreterApres 4`, sans effet autrement.
+> 5. **Étape 22 : le bout en bout ne joue pas la saisie.** `getpass` lit la console : le test écrit
+>    `config.json`, donc l'étape 4 y est jouée dans son chemin de SAUT. Ses chemins de REFUS (identité
+>    fautive, absente, logo de mauvaise forme, mot de passe vide, `config.json` illisible) sont joués
+>    pour de bon par `IdentiteDuPosteNuSousWindows`, avec le vrai Python embarqué, et s'arrêtent avant
+>    toute saisie. **Ce que la CI ne prouve pas** : l'appel à `getpass` sous Windows, donc 8.d3.7 sur
+>    VM. Pour qu'un test Windows puisse rougir alors que le bac est créé en administrateur,
+>    `config.json` est d'abord laissé à un compte ordinaire (propriétaire Utilisateurs) : c'est ce
+>    que laisse l'étape 4 réelle, et l'étape 5 doit le rendre à SYSTEM et aux administrateurs.
+> 6. **Reprise de l'audit de sécurité de d3 (21 décembre 2026, CONFORME SOUS RÉSERVE : 1 moyen, 3
+>    faibles), tous corrigés :**
+>    - **Moyen — `config.json` tronqué.** Un `"praticien": "A\ud800"` est du JSON et de l'UTF-8
+>      valides ; `lire_identite_importee` l'acceptait, puis `json.dump` levait au milieu de l'écriture.
+>      Corrigé en deux temps : (a) l'identité est **réencodée en UTF-8 dès la validation** (une valeur
+>      non encodable est un refus, avant toute saisie) ; (b) `definir_mot_de_passe` **encode tout le
+>      contenu avant d'ouvrir `config.json`**. **Écart justifié :** le remplacement par fichier
+>      temporaire et `os.replace` (`ecrire_atomiquement`) n'a PAS été retenu. Sous Windows, le fichier
+>      remplacé reçoit les droits **hérités de la racine**, qui accorde la lecture aux comptes
+>      ordinaires : `config.json`, réservé à SYSTEM et aux administrateurs par l'étape 5, perdrait sa
+>      réservation à la première relance de `--config` sur un cabinet installé. L'écriture reste donc
+>      sur place (les droits et l'inode sont conservés), et le seul reliquat est une panne d'entrée-sortie
+>      pendant l'écriture (disque plein), comme avant d3. **Conséquence connue (revue de d3) :** l'écriture est binaire (octets UTF-8 encodés avant l'ouverture) : sous Windows,
+>      `config.json` sort en LF et non plus en CRLF, avec ou sans `--identite`. Aucun lecteur ne s'en soucie (JSON), et le mode texte
+>      rouvrirait l'écart d'encodage que ce correctif ferme. Éprouvé : `test_un_config_json_reserve_le_reste…`
+>      (Windows, CI) rejoue la vraie fonction sur un `config.json` réservé.
+>    - **Plafond des 70 lignes de `serveur.py` : 77 ajouts** (`git diff --numstat` contre d2), soit 7 de
+>      plus, tous ceux du correctif ci-dessus et du `RecursionError` ci-dessous ; le contrat dit de
+>      signaler plutôt que de tasser.
+>    - **Faible — logo de blancs.** `fournitures.py identite` suit désormais le **verdict** de
+>      `valider_logo` (chemin servi), non la chaîne brute : un champ de blancs est « pas de logo » (code 0,
+>      « aucun à joindre »), comme au démarrage du serveur et dans `preparer-poste.ps1`. Le jugement
+>      précède toujours l'écriture.
+>    - **Faible — `RecursionError`.** Sous Python 3.9, un JSON imbriqué sous le plafond de 64 Kio levait
+>      `RecursionError` : désormais un refus (« JSON en UTF-8 attendu »), sur tous les Python pris en charge.
+>    - **Faible — rattacher un paquet poste nu à son client.** Le nom devient
+>      `BilanPosturo-poste-nu-<client>-AAAA-MM-JJ.zip` (le client est l'identifiant technique
+>      `cabinet-NN`, validé par le script, jamais un nom de personne) : deux cabinets fabriqués le même
+>      jour ne s'écrasent plus. **Choisi plutôt qu'un repère affiché à l'étape 4** : il n'ajoute aucune
+>      ligne à `serveur.py` (plafond), n'affiche rien d'une identité (8.d3.3) et se compare à l'œil à la
+>      fiche du client avant l'envoi ; l'étape 4 ne saurait confirmer l'identité sans la montrer. Le
+>      nom du paquet **standard** est inchangé.
+> 7. **Le recouvrement de `TIERS.md` n'est pas traité** (relevé par l'audit de d1) : le paquet poste nu
+>    redistribue le Python embarqué ; `TIERS.md` ne cite pas encore sa licence. Hors périmètre de d3,
+>    versé à la feuille de route.
 
 ## 7. Décisions de conception
 
@@ -714,6 +827,14 @@ ni un `.ps1`/`.bat` depuis le dépôt** : tout essai se fait dans un bac copié 
   niveau, jamais entre les deux** : la fiche du pilote doit être jouée sur le SHA qui
   part. Règle de gel : §0.1 de `docs/production/mise-a-niveau-cabinet-01.md` (étiquette
   `candidat-cabinet-01`).
+- **Gel de d2 et de d3 (étiquette `candidat-cabinet-01`).** L'étiquette fige le code livré au
+  pilote vers le 26 décembre 2026. d2 modifie `serveur/installation.py`, `serveur/generer_autorite.py`
+  et `docs/LISEZMOI.txt`, qui partent au pilote dans le paquet standard : **la branche
+  `c3-t3d2-adresse-certificat` ne se fusionne dans `main` qu'APRÈS la mise à niveau du pilote**,
+  jamais avant, et ne se pousse jamais sur `main`. Le pilote n'appelle ni `certificat`, ni
+  `preparer-poste.ps1`, et garde son autorité d'aujourd'hui (sans contrainte de nom : une autorité
+  relue n'est jamais touchée, D-d7) ; seul `generer_autorite.py`, s'il était relancé pour une
+  nouvelle adresse, refuserait désormais une adresse hors des réseaux privés. Même règle pour d3.
 - **Au pilote, si F1 gêne** : `demarrer-serveur.bat "<chemin complet de python.exe>"`
   part toujours, quelle que soit la détection. **Si F2 refuse** : le refus arrive avant
   tout effet, la tâche existante tourne ; installer depuis le chemin réel du dossier.

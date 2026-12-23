@@ -1,6 +1,9 @@
 BILAN POSTUROLOGIQUE — Installation sur le PC du cabinet
 =========================================================
 
+Dossier nommé BilanPosturo-poste-nu-… : n'installez RIEN, allez
+directement à la section POSTE NU, plus bas.
+
 Ce dossier contient tout le nécessaire. Rien d'autre à installer
 que Python 3 (python.org), plus une bibliothèque servant
 uniquement aux certificats.
@@ -52,8 +55,16 @@ PREMIÈRE INSTALLATION — dans l'ordre
 
        Android — Réglages, Sécurité, Chiffrement et identifiants,
                  Installer depuis la mémoire, Certificat CA
-       Windows — Import-Certificate -FilePath autorite.crt
-                 -CertStoreLocation Cert:\CurrentUser\Root
+       Windows — dans une console PowerShell ouverte EN
+                 ADMINISTRATEUR (le magasin du PC, sans boîte de
+                 dialogue, quel que soit le compte qui s'en sert) :
+                 Import-Certificate -FilePath autorite.crt
+                 -CertStoreLocation Cert:\LocalMachine\Root
+
+   L'autorité du cabinet ne certifie que le réseau local : une
+   adresse publique est refusée à l'étape 6, et une autorité créée
+   à partir de maintenant ne vaut pour aucun site d'Internet, même
+   si sa clé était volée.
 
 8. Démarrer :
 
@@ -97,6 +108,98 @@ PREMIÈRE INSTALLATION — dans l'ordre
 
    Sans ce chemin, demarrer-serveur.bat refuse de démarrer en
    console administrateur.
+
+
+POSTE NU — un PC Windows sans Python (paquet « poste nu »)
+-----------------------------------------------------------
+
+Le paquet « poste nu » (BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ.zip, fabriqué
+par l'éditeur pour ce cabinet) remplace les étapes 1 à 6, 8 et 9
+ci-dessus : il porte son propre Python, et l'identité du cabinet
+déjà préparée. L'étape 7 reste à faire pour la TABLETTE : l'autorité
+s'y installe toujours à la main (voir plus haut).
+Il ne se met jamais à jour tout seul : il ne sert qu'à installer.
+
+Avant de commencer : le disque du PC doit être protégé (BitLocker ou
+« chiffrement de l'appareil » de Windows), et la box doit permettre de
+réserver l'adresse du PC.
+
+1. Ouvrir le menu du fichier .zip (bouton droit) et choisir
+   « Extraire tout… ». Dans la case du dossier de destination,
+   effacer ce qui est proposé, taper C:\ puis « Extraire ». Le dossier doit se trouver à la racine
+   du disque (C:\BilanPosturo-poste-nu-…), nulle part ailleurs : ni
+   Bureau, ni Documents, ni Téléchargements. Ne plus le déplacer ni
+   le renommer après l'installation.
+
+2. Ouvrir ce dossier et double-cliquer sur « Installer » (type
+   « Script de commande Windows »). Si Windows demande confirmation
+   avant d'ouvrir un fichier venu d'Internet, confirmer. S'il refuse
+   de l'ouvrir, ne rien désactiver : appeler le support.
+
+3. Répondre « Oui » à l'autorisation d'administrateur.
+
+4. Une seconde fenêtre s'ouvre. Elle demande seulement :
+   - un numéro, si le PC est relié au réseau de deux façons (Wi-Fi
+     et câble) : celui du réseau du cabinet ;
+   - « oui », une fois l'adresse affichée RÉSERVÉE dans la box ;
+   - l'identifiant, puis le mot de passe deux fois : c'est le
+     praticien qui les tape. Le mot de passe compte 8 caractères
+     au moins ; rien ne s'affiche en le tapant.
+
+5. À la fin, la fenêtre affiche l'adresse à ouvrir sur la tablette
+   (https://…). Installer d'abord l'autorité sur la tablette : le
+   fichier est dans le dossier « Pour la tablette », sur le Bureau.
+
+   Si la fenêtre dit « ATTENTION : Windows classe ce reseau
+   'Public' » : la tablette ne joindra pas le PC. Passer le réseau
+   en « Privé » (Paramètres, Réseau et Internet, propriétés de la
+   connexion). Rien à réinstaller.
+
+Si l'installation s'arrête (erreur, fenêtre fermée, PC éteint),
+relire le message, puis double-cliquer de nouveau sur « Installer » :
+elle reprend. Ce qui est acquis n'est pas redemandé. Si la fenêtre
+dit que le PC porte déjà une installation, taper « oui ». Le fichier
+installation.log, dans le même dossier, peut être envoyé au support :
+il ne contient ni adresse, ni nom, ni mot de passe.
+
+Si la PREMIÈRE installation s'arrête sur une erreur, ce qu'elle avait
+posé (démarrage automatique, règle de pare-feu, autorité du PC, dossier
+« Pour la tablette ») est retiré aussitôt ; la configuration et les clés
+restent, et rien n'est à retaper. Une installation déjà en service, même
+apparue pendant que la fenêtre attendait, n'est jamais défaite. Si la
+fenêtre a été fermée par sa croix, ou si le PC s'est éteint, rien n'a pu
+être retiré : relancer « Installer » suffit.
+
+Terminer l'installation avant de quitter le PC : tant qu'elle n'est
+pas allée au bout, le fichier de configuration peut rester lisible et
+modifiable par la session Windows.
+
+En secours, si le double-clic ne fonctionne pas, les mêmes scripts se
+lancent à la main, dans une console WINDOWS POWERSHELL (pas
+PowerShell 7) ouverte EN ADMINISTRATEUR :
+
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+       cd C:\<dossier du paquet>
+       Get-ChildItem -Recurse | Unblock-File
+       .\preparer-poste.ps1
+       .\installer-demarrage.ps1 -Python "<chemin affiché à la fin>"
+
+La seconde commande est écrite, avec le chemin exact du Python, à la
+fin de la première. Ne pas s'en servir pendant qu'une fenêtre
+« Installer » est ouverte : la fermer d'abord.
+
+POUR RETIRER L'APPLICATION DE CE PC : vérifier d'abord sur la tablette
+qu'aucun bilan n'attend l'envoi (un bilan encore en attente ne partirait
+plus). Puis, hors consultation, ouvrir le même
+dossier, double-cliquer sur « Desinstaller », répondre « Oui », puis
+taper « desinstaller ». Sont retirés : le démarrage automatique, la
+règle de pare-feu, l'autorité du magasin de ce PC, les fichiers de « Pour
+la tablette » et le Python embarqué. RESTENT dans le dossier les
+bilans, la configuration et les clés : ne pas le supprimer sans avoir
+mis les bilans à l'abri. L'autorité reste aussi sur chaque tablette, à
+retirer à la main (Réglages, Sécurité, Chiffrement et identifiants,
+Identifiants de confiance, onglet Utilisateur). « Installer » remet
+l'application en service avec la même autorité.
 
 
 CHAQUE MATIN

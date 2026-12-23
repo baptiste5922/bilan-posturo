@@ -552,12 +552,27 @@ class PiecesIndispensablesDerivees(unittest.TestCase):
                 self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
 
     def test_les_pieces_de_l_installation_a_distance_sont_indispensables(self):
-        # generer_autorite.py ne sera cité que par la commande `certificat` d'installation.py
-        # (C3-T3d2), qui l'importe depuis son dossier ; le jour où cet import existe, la
-        # fermeture des imports le verra. D'ici là, cette ligne seule le garde.
+        # Une dernière ligne, explicite : si les gardes dérivées ci-dessous tombaient, celle-ci
+        # tiendrait encore.
         for piece in ("serveur/installation.py", "serveur/generer_autorite.py"):
             with self.subTest(piece=piece):
                 self.assertIn(piece, maj.PIECES_INDISPENSABLES)
+
+    def test_ce_que_la_commande_certificat_lance_en_processus_fils_est_indispensable(self):
+        # C3-T3d2 : `installation.py certificat` ne IMPORTE pas `generer_autorite` (un `.pyd`
+        # chargé ne s'efface pas sous Windows, d'où un processus à part) : la fermeture des imports
+        # ne le voit donc pas. Le programme du fils est une chaîne ; on en lit les imports dans son
+        # arbre syntaxique, jamais dans une liste recopiée.
+        import installation
+        arbre = ast.parse(installation.CODE_DU_GENERATEUR)
+        importes = {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
+        voisins = {os.path.splitext(n)[0] for n in os.listdir(os.path.join(PROJET, "serveur"))
+                   if n.endswith(".py")}
+        locaux = importes & voisins
+        self.assertEqual(locaux, {"generer_autorite"})
+        for nom in sorted(locaux):
+            with self.subTest(piece=nom):
+                self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
 
     def test_la_fermeture_suit_les_imports_paresseux_et_transitifs(self):
         self.assertEqual(
@@ -955,11 +970,10 @@ class ArretCoteClient(Installation):
             os.remove(chemin)
             self.demande_lue = demande
             time.sleep(delai_avant)
+            # Par la fonction du vrai serveur, qui reprend un remplacement refusé : le client
+            # relit ce fichier en permanence.
             for v in (verdict, "arrete") if verdict == "accepte" else (verdict,):
-                serveur.ecrire_atomiquement(
-                    os.path.join(self.dossier, "arret.reponse"),
-                    json.dumps({"jeton": demande["jeton"], "verdict": v,
-                                "motif": motif}).encode())
+                serveur.ecrire_reponse_arret(self.dossier, demande["jeton"], v, motif)
                 time.sleep(0.1)
 
         fil = threading.Thread(target=serveur_factice)
@@ -983,6 +997,37 @@ class ArretCoteClient(Installation):
         self.repondre("accepte")
         DEMANDER_ARRET_REEL(self.racine, 1, 0, True, delai_reponse=5, delai_arret=5)
         self.assertTrue(self.demande_lue["demarrage"])
+
+    def test_la_reponse_arrive_malgre_un_remplacement_refuse(self):
+        """Sous Windows, remplacer un fichier qu'un lecteur tient ouvert est refusé, et le
+        client relit `arret.reponse` toutes les 50 ms : « arrete » se perdait, et
+        l'acceptation finissait en ARRET_SANS_REPONSE (run 51151598374). Le refus est simulé
+        ici, sur les trois systèmes : le vrai serveur reprend, le faux doit faire de même."""
+        self.patch(maj, "PAUSE_APRES_ARRET_SECONDES", 0)
+        self.patch(maj, "port_ferme", lambda port: True)
+        reel, refus = os.replace, []
+
+        def remplacer(source, destination):
+            if str(destination).endswith("arret.reponse") and os.path.exists(destination) \
+                    and not refus:
+                refus.append(destination)
+                raise PermissionError(13, "fichier tenu par un lecteur")
+            return reel(source, destination)
+
+        self.patch(serveur.os, "replace", remplacer)
+        self.repondre("accepte")
+        DEMANDER_ARRET_REEL(self.racine, 1, 0, False, delai_reponse=5, delai_arret=5)
+        self.assertEqual(len(refus), 1, "le refus simulé n'a pas eu lieu : rien n'est prouvé")
+
+    @unittest.skipUnless(os.name == "nt", "partage des fichiers de Windows")
+    def test_windows_refuse_de_remplacer_une_reponse_tenue(self):
+        # Le témoin de la simulation ci-dessus : le refus qu'elle imite existe bien.
+        chemin = os.path.join(self.dossier, "arret.reponse")
+        serveur.ecrire_atomiquement(chemin, b"{}")
+        with open(chemin, "rb"):
+            with self.assertRaises(PermissionError):
+                serveur.ecrire_atomiquement(chemin, b"{}")
+        serveur.ecrire_atomiquement(chemin, b"{}")
 
     def test_serveur_qui_ne_repond_pas(self):
         with self.assertRaises(maj.Refus) as contexte:
@@ -1923,7 +1968,9 @@ class GardeApresAcceptation(Installation):
         ports = iter([False, False, True])
         self.patch(maj, "port_ferme", lambda port: next(ports))
         self.patch(maj.time, "sleep", lambda secondes: None)
-        self.assertTrue(maj.assurer_serveur(self.pilote, 1, 5))
+        # Sans ce contexte, la relance s'écrit dans le journal.log du dépôt.
+        with maj.contexte_serveur(self.racine):
+            self.assertTrue(maj.assurer_serveur(self.pilote, 1, 5))
         self.assertEqual(self.pilote.appels, ["demarrer"])
         with self.assertRaises(StopIteration):
             next(ports)
@@ -1933,7 +1980,8 @@ class GardeApresAcceptation(Installation):
             def demarrer(self):
                 raise RuntimeError("tâche introuvable")
 
-        self.assertFalse(maj.assurer_serveur(Panne(), 1, 1))
+        with maj.contexte_serveur(self.racine):
+            self.assertFalse(maj.assurer_serveur(Panne(), 1, 1))
 
 
 class SauvegardeCourante(Installation):
@@ -2332,9 +2380,7 @@ class ArretEnCours(Installation):
                         jeton = json.load(f)["jeton"]
                 except (OSError, ValueError, KeyError):
                     time.sleep(0.01)
-            serveur.ecrire_atomiquement(
-                os.path.join(self.dossier, serveur.REPONSE_ARRET),
-                json.dumps({"jeton": jeton, "verdict": "refuse", "motif": "activite"}).encode())
+            serveur.ecrire_reponse_arret(self.dossier, jeton, "refuse", "activite")
 
         fil = threading.Thread(target=refuser)
         fil.start()

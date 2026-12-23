@@ -4,6 +4,9 @@ POSTURAL ASSESSMENT — Installing on the practice PC
 English translation of LISEZMOI.txt, which is the version shipped
 to the practice and the reference for installation.
 
+Folder named BilanPosturo-poste-nu-...: install NOTHING, go
+straight to the BARE PC section below.
+
 This folder contains everything needed. Nothing to install but
 Python 3 (python.org), plus one library for the certificates only.
 
@@ -53,8 +56,16 @@ FIRST INSTALLATION — in this order
 
        Android — Settings, Security, Encryption & credentials,
                  Install from storage, CA certificate
-       Windows — Import-Certificate -FilePath autorite.crt
-                 -CertStoreLocation Cert:\CurrentUser\Root
+       Windows — in a PowerShell console opened AS ADMINISTRATOR
+                 (the PC-wide store, no dialog box, whichever
+                 account uses it):
+                 Import-Certificate -FilePath autorite.crt
+                 -CertStoreLocation Cert:\LocalMachine\Root
+
+   The cabinet authority only certifies the local network: a
+   public address is refused at step 6, and an authority created
+   from now on is worthless for any Internet site, even if its key
+   were stolen.
 
 8. Start:
 
@@ -97,6 +108,98 @@ FIRST INSTALLATION — in this order
 
    Without that path, demarrer-serveur.bat refuses to start in an
    administrator console.
+
+
+BARE PC — a Windows PC with no Python ("bare PC" package)
+---------------------------------------------------------
+
+The "bare PC" package (BilanPosturo-poste-nu-cabinet-NN-YYYY-MM-DD.zip, built by
+the publisher for this practice) replaces steps 1 to 6, 8 and 9
+above: it carries its own Python, and the practice identity already
+prepared. Step 7 is still to be done for the TABLET: the authority is
+still installed there by hand (see above).
+It never updates itself: it is only used to install.
+
+Before starting: the PC's disk must be protected (BitLocker or
+Windows "device encryption"), and the box must allow reserving the
+PC's address.
+
+1. Open the .zip file's menu (secondary button) and choose
+   "Extract all...". In the destination folder box, erase the
+   suggestion, type C:\ then "Extract". The
+   folder must sit at the root of the drive
+   (C:\BilanPosturo-poste-nu-...), nowhere else: not on the Desktop,
+   in Documents or in Downloads. Do not move or rename it once
+   installed.
+
+2. Open that folder and double-click "Installer" (type "Windows
+   Command Script"). If Windows asks for confirmation before opening
+   a file from the Internet, confirm. If it refuses to open it, turn
+   nothing off: call support.
+
+3. Answer "Yes" to the administrator prompt.
+
+4. A second window opens (its messages are in French). It only asks:
+   - a number, if the PC is connected to the network twice (Wi-Fi
+     and cable): the one of the practice network;
+   - "oui", once the address shown is RESERVED in the box;
+   - the user name, then the password twice: the practitioner types
+     them. The password is at least 8 characters long; nothing shows
+     while typing it.
+
+5. At the end, the window shows the address to open on the tablet
+   (https://...). Install the authority on the tablet first: the file
+   is in the "Pour la tablette" folder, on the Desktop.
+
+   If the window says "ATTENTION : Windows classe ce reseau
+   'Public'": the tablet will not reach the PC. Set the network to
+   "Private" (Settings, Network & internet, connection properties).
+   Nothing to reinstall.
+
+If the installation stops (error, window closed, PC switched off),
+read the message, then double-click "Installer" again: it resumes.
+What is already done is not asked again. If the window says the PC
+already has an installation, type "oui". The installation.log file, in
+the same folder, may be sent to support: it holds no address, no name
+and no password.
+
+If the FIRST installation stops on an error, what it had put in place
+(automatic start, firewall rule, the authority on the PC, the "Pour la
+tablette" folder) is removed at once; the configuration and the keys
+stay, and nothing has to be typed again. A running installation, even
+one that appeared while the window was waiting, is never undone. If the
+window was closed with its cross, or the PC was switched off, nothing
+could be removed: just run "Installer" again.
+
+Finish the installation before leaving the PC: until it has gone
+through, the configuration file may stay readable and writable by the
+Windows session.
+
+As a fallback, if double-clicking does not work, the same scripts run
+by hand, in a WINDOWS POWERSHELL console (not PowerShell 7) opened AS
+ADMINISTRATOR:
+
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+       cd C:\<package folder>
+       Get-ChildItem -Recurse | Unblock-File
+       .\preparer-poste.ps1
+       .\installer-demarrage.ps1 -Python "<path shown at the end>"
+
+The second command is printed, with the exact Python path, at the end
+of the first one. Do not use them while an "Installer" window is open:
+close it first.
+
+TO REMOVE THE APPLICATION FROM THIS PC: first check on the tablet that no
+assessment is waiting to be sent (one still waiting would never leave).
+Then, outside consultation hours, open
+the same folder, double-click "Desinstaller", answer "Yes", then type
+"desinstaller". Removed: the automatic start, the firewall rule, the
+authority from this PC's store, the files in "Pour la tablette" and the
+embedded Python. KEPT in the folder: the assessments, the configuration
+and the keys: do not delete it before moving the assessments to safety.
+The authority also stays on each tablet, to be removed by hand
+(Settings, Security, Encryption & credentials, Trusted credentials, User
+tab). "Installer" puts the application back with the same authority.
 
 
 EVERY MORNING
