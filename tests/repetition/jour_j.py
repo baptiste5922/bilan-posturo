@@ -341,7 +341,7 @@ def installer_aout(paquet, version_python, racine=RACINE):
     # portée « utilisateur seul » est la même (même compte, même profil).
     code = subprocess.run([installe, "/quiet", "InstallAllUsers=0", "PrependPath=1",
                            "Include_test=0", "InstallLauncherAllUsers=0"],
-                          stdin=subprocess.DEVNULL, timeout=600).returncode
+                          capture_output=True, stdin=subprocess.DEVNULL, timeout=600).returncode
     dire("installeur d'août, code", code)
     R.adapter("Annexe B.1 : Python d'août installé par « /quiet InstallAllUsers=0 » lancé élevé "
               "(mêmes options que « Install Now » avec « Add python.exe to PATH »).")
@@ -538,7 +538,8 @@ class Seance(object):
         if not os.path.exists(python):
             R.noter("Contournement du pilote : installation silencieuse InstallAllUsers=1.")
             subprocess.run([destination, "/quiet", "InstallAllUsers=1", "PrependPath=1",
-                            "Include_test=0"], stdin=subprocess.DEVNULL, timeout=600)
+                            "Include_test=0"], capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=600)
         e, _, _, d = self.jouer("3.5", self.ordinaire, self.bloc("3", 1))
         ok = "Python 3.14.11" in e and re.search(r"^True", e, re.M) is not None
         R.juger("3.5", "version et pythonw.exe", "Python 3.14.11, True", "conforme" if ok else "non", ok, d)

@@ -30,7 +30,7 @@ def python_en_silence(seance):
     destination = os.path.join(j.REP, "python-3.14.11-amd64.exe")
     j.telecharger("https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe", destination)
     subprocess.run([destination, "/quiet", "InstallAllUsers=1", "PrependPath=1", "Include_test=0"],
-                   stdin=subprocess.DEVNULL, timeout=900)
+                   capture_output=True, stdin=subprocess.DEVNULL, timeout=900)
     R.juger("prép", "Python 3.14.11 pour tous, en silence", "présent", "présent",
             os.path.exists(r"C:\Program Files\Python314\pythonw.exe"))
 

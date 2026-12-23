@@ -22,6 +22,9 @@ jobs:
           - os: windows-11-arm
             embarque: arm64
             python_aout: "3.14.7"
+          - os: windows-2025
+            embarque: amd64
+            python_aout: "3.13.17"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -62,3 +65,30 @@ jobs:
       - name: Pannes et variante B
         shell: pwsh
         run: C:\rep\py\pilote.exe -u tests\repetition\pannes.py --scenario ${{ matrix.scenario }}
+
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            embarque: amd64
+          - os: windows-11-arm
+            embarque: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Python embarqué du pilote (hors PATH et hors registre)
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          New-Item -ItemType Directory C:\rep\py | Out-Null
+          Invoke-WebRequest https://www.python.org/ftp/python/3.13.9/python-3.13.9-embed-${{ matrix.embarque }}.zip -OutFile C:\rep\embarque.zip
+          Expand-Archive C:\rep\embarque.zip C:\rep\py
+          Rename-Item C:\rep\py\python.exe pilote.exe
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Les trois voies du §3
+        shell: pwsh
+        run: C:\rep\py\pilote.exe -u tests\repetition\experience_python.py

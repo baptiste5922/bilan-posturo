@@ -110,12 +110,13 @@ def _attendre(condition, delai):
     return None
 
 
-def suivre_la_fiche(executable, dire):
+def suivre_la_fiche(executable, dire, mineur="3.14"):
     """Déroule le §3 ; rend {« ecarts »: [...], « chemin »: ...}."""
     ecarts, resultat = [], {"ecarts": None, "chemin": None, "premier": ""}
-    processus = subprocess.Popen([executable])
+    processus = subprocess.Popen([executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
     try:
-        fenetre = _attendre(lambda: next((f for f in fenetres("Python 3.14")
+        fenetre = _attendre(lambda: next((f for f in fenetres("Python " + mineur)
                                           if _trouver(f, "Cancel") or _trouver(f, "Close")),
                                          None), 90)
         if fenetre is None:
@@ -124,6 +125,8 @@ def suivre_la_fiche(executable, dire):
         time.sleep(3)
         resultat["premier"] = decrire(fenetre)
         dire("Premier écran de l'installeur :\n" + resultat["premier"])
+        if _trouver(fenetre, "Upgrade Now"):
+            ecarts.append("§3.3 : l'installeur propose « Upgrade Now » : il voit un Python " + mineur + " déjà là")
         if not _cocher(fenetre, "Use admin privileges when installing py", dire):
             ecarts.append("§3.3 : « Use admin privileges when installing py.exe » absente ou "
                           "non cochable")
@@ -140,8 +143,8 @@ def suivre_la_fiche(executable, dire):
             _cocher(fenetre, case, dire)
         _cliquer(_trouver(fenetre, "Next")[0])
         dire("Écran « Advanced Options », à l'ouverture :\n" + decrire(fenetre))
-        if not _cocher(fenetre, "Install Python 3.14 for all users", dire):
-            ecarts.append("§3.4 : « Install Python 3.14 for all users » absente ou non cochable")
+        if not _cocher(fenetre, "Install Python {} for all users".format(mineur), dire):
+            ecarts.append("§3.4 : « Install Python {} for all users » absente ou grisée".format(mineur))
         champ = next((t for _, c, t, _, _ in controles(fenetre) if c == "Edit" and "\\" in t), None)
         resultat["chemin"] = champ
         dire("Chemin affiché par l'installeur : {}".format(champ))
