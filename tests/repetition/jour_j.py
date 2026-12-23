@@ -729,7 +729,7 @@ class Seance(object):
         if os.path.exists(profil):
             attendu = "Un compte ordinaire pourrait modifier"
         else:       # désinstallé au §3 : il n'y a plus de Python de profil à refuser
-            attendu = "pythonw.exe est introuvable"
+            attendu = "python.exe introuvable a cote de pythonw.exe"
         R.juger("B.3", "-Verifier avec le Python de profil", "refus « {} »".format(attendu),
                 "refus attendu" if attendu in e else "code {}".format(code), attendu in e, d)
 
