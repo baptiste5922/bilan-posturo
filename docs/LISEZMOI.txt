@@ -162,6 +162,14 @@ dit que le PC porte déjà une installation, taper « oui ». Le fichier
 installation.log, dans le même dossier, peut être envoyé au support :
 il ne contient ni adresse, ni nom, ni mot de passe.
 
+Si la PREMIÈRE installation s'arrête sur une erreur, ce qu'elle avait
+posé (démarrage automatique, règle de pare-feu, autorité du PC, dossier
+« Pour la tablette ») est retiré aussitôt ; la configuration et les clés
+restent, et rien n'est à retaper. Une installation déjà en service, même
+apparue pendant que la fenêtre attendait, n'est jamais défaite. Si la
+fenêtre a été fermée par sa croix, ou si le PC s'est éteint, rien n'a pu
+être retiré : relancer « Installer » suffit.
+
 Terminer l'installation avant de quitter le PC : tant qu'elle n'est
 pas allée au bout, le fichier de configuration peut rester lisible et
 modifiable par la session Windows.
@@ -177,7 +185,21 @@ PowerShell 7) ouverte EN ADMINISTRATEUR :
        .\installer-demarrage.ps1 -Python "<chemin affiché à la fin>"
 
 La seconde commande est écrite, avec le chemin exact du Python, à la
-fin de la première.
+fin de la première. Ne pas s'en servir pendant qu'une fenêtre
+« Installer » est ouverte : la fermer d'abord.
+
+POUR RETIRER L'APPLICATION DE CE PC : vérifier d'abord sur la tablette
+qu'aucun bilan n'attend l'envoi (un bilan encore en attente ne partirait
+plus). Puis, hors consultation, ouvrir le même
+dossier, double-cliquer sur « Desinstaller », répondre « Oui », puis
+taper « desinstaller ». Sont retirés : le démarrage automatique, la
+règle de pare-feu, l'autorité du magasin de ce PC, les fichiers de « Pour
+la tablette » et le Python embarqué. RESTENT dans le dossier les
+bilans, la configuration et les clés : ne pas le supprimer sans avoir
+mis les bilans à l'abri. L'autorité reste aussi sur chaque tablette, à
+retirer à la main (Réglages, Sécurité, Chiffrement et identifiants,
+Identifiants de confiance, onglet Utilisateur). « Installer » remet
+l'application en service avec la même autorité.
 
 
 CHAQUE MATIN

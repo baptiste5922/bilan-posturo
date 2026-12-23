@@ -558,9 +558,9 @@ e1.3, e1.4, E-2 et 8.e1.8 là où elles les contredisent.
    double-clic, `-Adresse` en console). Un relevé en échec ne dit plus « PC non relié ».
 6. **Réseau Public** signalé sous l'adresse finale. **Dérogation BitLocker** : le refus
    d'`installer-demarrage.ps1` qui la propose est remplacé à l'écran, sans toucher ce script.
-7. **8.e1.8, borne dépassée** : `preparer-poste.ps1` compte 39 ajouts et non 25 au plus. Les points
-   5 ci-dessus, le mot de passe annoncé et le retour avant les textes de l'étape 10 les
-   expliquent ; chacun a son test.
+7. **8.e1.8, borne dépassée** : `preparer-poste.ps1` compte 46 ajouts (et 4 retraits) et non 25
+   ajouts au plus. Les points 5 ci-dessus, le mot de passe annoncé, le retour avant les textes de
+   l'étape 10 et la suite R-1 et R-2 du réaudit les expliquent ; chacun a son test.
 
 **Résidus acceptés.**
 
@@ -573,3 +573,77 @@ e1.3, e1.4, E-2 et 8.e1.8 là où elles les contredisent.
 - Un `certificat` ou une `cle_privee` renommés à la main dans `config.json` ne comptent pas comme
   traces ; la tâche, le magasin et « Pour la tablette » restent jugés.
 
+
+## Notes d'implémentation — e2 (22 décembre 2026)
+
+Ces notes **priment** sur e2.1, e2.2 et sur la ligne M-e2.3 là où elles les complètent ou les
+contredisent.
+
+1. **L'annulation a trois conditions**, aucune ne suffisant seule : l'installation n'a pas abouti,
+   CETTE exécution a commencé sans cabinet en service (`$enService` faux, planificateur lisible), et
+   le témoin est là (exigence issue de l'audit d'e1).
+2. **Elle ne retire que ce qui n'existait pas avant elle.** `installer-poste.ps1` relève, avant le
+   premier effet, la règle de pare-feu, les empreintes du magasin `LocalMachine\Root` et les deux
+   fichiers de « Pour la tablette », et les passe à `desinstaller-poste.ps1 -Annulation -Avant`.
+   Une tâche `BilanPosturo` ou `BilanPosturo-MiseAJour` déjà là, ou une lecture en échec, vaut doute :
+   rien n'est annulé et l'écran le dit. **Conséquence :** ce qu'une tentative antérieure tuée avait
+   posé n'est pas retiré par l'annulation d'une reprise ; `Desinstaller.cmd` le retire.
+3. **Verrou partagé.** La désinstallation prend toujours `Global\BilanPosturo-installation`.
+   Appelée par l'installation, elle tourne sur le même fil : un mutex de Windows y est repris, puis
+   rendu une seule fois. Aucun cas particulier dans le code ; la CI le prouve (annulation réussie
+   pendant que l'installation tient le verrou).
+4. **Refus ajoutés à la désinstallation** : planificateur muet (même relevé qu'à l'installation),
+   `desinstaller-demarrage.ps1` absent, `-Annulation` sans `-Avant`. Les tâches sont relues après
+   `desinstaller-demarrage.ps1`, qui tait les erreurs du planificateur.
+5. **Python retiré sous le nom `.partiel`** : le dossier est renommé avant d'être effacé, pour
+   qu'un retrait interrompu ne laisse jamais un Python incomplet que `preparer-poste.ps1`
+   réutiliserait tel quel.
+6. **« Pour la tablette » qui est un lien** : rien n'y est retiré. Les dossiers de Windows sont
+   demandés à Windows (`GetFolderPath`), pas aux variables d'environnement.
+7. **Pièces exigées par l'installation** : `desinstaller-poste.ps1` et `desinstaller-demarrage.ps1`
+   s'ajoutent à la liste d'e1.3, point 3.
+8. **Réussite** : acquise dès que `/sante` répond, avant le retrait du témoin, pour qu'un témoin qui
+   ne s'efface pas ne fasse pas annuler une installation qui marche.
+9. **`Consigner` existe en deux copies**, comparées à l'octet par un test. La liste gagne
+   l'événement `RETRAIT` et le script `desinstaller-poste.ps1`. Le retrait écrit aussi `ECHEC` et
+   `FIN` ; en annulation, `FIN` reste celle de l'installation.
+10. **M-e2.3 et M-e2.4 rencontrent une seconde garde.** Retirer la seule condition sur le témoin ne
+    rend pas 8.e2.6 rouge (les deux autres tiennent) : la garde statique la voit. Voir
+    `docs/audits/C3-T3e2-mises-en-echec.md`.
+
+## Notes d'implémentation — e2, corrections d'audit et de revue (22 décembre 2026)
+
+Ces notes **priment** sur celles qui précèdent quand elles les contredisent
+(`docs/audits/C3-T3e2.md`, `docs/revues/C3-T3e2.md`).
+
+1. **L'annulation ne retire que ce que CETTE exécution a pu poser**, d'après les étapes entamées :
+   les tâches et la règle seulement si elle a lancé `installer-demarrage.ps1` ; le magasin dès que
+   l'étape 7 est finie ; « Pour la tablette » dès que la 8 l'est. Rien d'entamé : rien n'est appelé.
+2. **Les tâches sont relues deux fois** : juste avant de lancer `installer-demarrage.ps1`, et juste
+   avant d'annuler. Une tâche que cette exécution n'a pas posée est celle d'un cabinet en service :
+   rien n'est défait, et l'écran le dit.
+3. **Le sujet est exigé en plus de l'empreinte** avant de retirer une racine.
+4. **Les autorités du bilan qui restent** sont comptées et annoncées, jamais retirées par leur nom.
+   La ligne `RETRAIT etape=3` porte alors `code=<nombre>` : clé et forme déjà dans la liste fermée.
+5. **Sans `autorite.crt` du bilan dans le dossier**, « Pour la tablette » est laissée.
+6. **Avant tout effet**, un programme du Python embarqué qui n'est pas le serveur de la tâche de ce
+   dossier (tâche « en cours », `pythonw.exe`, ligne de commande finissant par le `serveur.py` du
+   dossier) arrête le retrait. Un programme apparu ensuite arrête l'étape 5 sans être tué.
+   L'annulation n'arrête aucun processus et ne fait pas ce contrôle.
+7. **`desinstaller-demarrage.ps1` est appelé avec `6>$null`**, admis pour ce seul appel.
+8. **Un seul motif et une seule consigne**, affichés après l'annulation.
+
+**Résidus acceptés, non corrigés :**
+- entre la liste des processus et leur arrêt, un numéro réattribué viserait un autre programme ;
+- un cabinet sans tâche (démarrage à la main) dont la réinstallation échoue après l'étape 5 garde
+  des droits resserrés : `config.json` et les clés ne se lisent plus sans élévation
+  (`installer-demarrage.ps1`, depuis C3-T3b) ;
+- entre la réponse de `/sante`, **à l'intérieur** d'`installer-demarrage.ps1`, et la réussite notée par
+  l'installation, un Ctrl+C ou une erreur annule une première installation qui répond : il n'y a
+  pas de ligne à déplacer dans `installer-poste.ps1`, et le script du pilote ne change pas ;
+- une installation menée par une autre console **pendant** que celle-ci exécute
+  `installer-demarrage.ps1` n'est pas vue ;
+- une tâche `BilanPosturo-…` ajoutée à la main bloque le retrait à la relecture, après l'arrêt du
+  serveur : à dire au support ;
+- la suppression récursive n'efface rien derrière une jonction sous Windows PowerShell
+  5.1.26100 (mesuré, run 50981250015) ; **Windows 10 n'est pas mesuré** (fiche §11.5).

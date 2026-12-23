@@ -78,5 +78,16 @@ Deux tests neufs étaient faux à leur premier passage, et la CI l'a dit : le fa
 `Get-NetConnectionProfile` était aussi appelé par `Get-NetIPConfiguration` (runs 50944534135,
 50948587774) ; les sous-cas des traces s'enchaînaient quand le premier rougissait.
 
+## Réaudit : R-1 et R-2 (22 décembre 2026)
+
+Jouées après le réaudit, avec les corrections de `1e6ff10` : branches jetables, supprimées ensuite, CI
+réduite à `windows-latest`, Python 3.14. Reportées ici à l'occasion d'e2.
+
+| Constat | Mutation | Rougit | Run |
+|---|---|---|---|
+| R-1 planificateur muet | relevé des tâches en `-ErrorAction SilentlyContinue` | `test_un_planificateur_muet…` et les deux gardes statiques | 50956504535 |
+| R-2 erreur du relevé sans carte rendue | `$releveIncomplet` ne regarde plus les erreurs | `test_une_erreur_du_releve_interdit_le_choix_automatique` | 50956504535 |
+| R-2, l'autre sens | le filtre des erreurs bénignes rendu inopérant | `test_le_releve_reel…`, `test_une_absence_de_route…`, `test_un_releve_en_echec…` | 50956513766 |
+
 **Non mesuré.** Aucun essai sur un vrai PC : ni double-clic, ni deux fenêtres à la main, ni carte
 Hyper-V réelle, ni réseau réellement classé Public.

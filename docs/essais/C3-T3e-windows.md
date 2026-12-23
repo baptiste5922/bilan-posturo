@@ -1,12 +1,13 @@
 # C3-T3e — fiche d'essai sur Windows (le geste unique)
 
-**Statut :** partie e1 écrite le 22 décembre 2026, **à jouer par Baptiste** (critère 8.e1.9). La
-partie e2 (désinstallation) s'ajoutera avec e2.
+**Statut :** parties e1 et e2 écrites le 22 décembre 2026, **à jouer par Baptiste** (critères 8.e1.9
+et 8.e2.7).
 
-Elle **ne conditionne pas la fusion** d'e1 (la CI joue l'enchaînement, les refus, la reprise et le
-journal) ; elle conditionne, avec 8.11 de C3-T3b et 8.d3.7, **l'envoi d'un paquet au prospect**.
-Seule une machine virtuelle prouve ce qui suit : le double-clic, l'invite d'autorisation,
-SmartScreen et Smart App Control, la saisie au clavier, Ctrl+C, une fenêtre fermée, la durée.
+Elle **ne conditionne pas la fusion** d'e1 et d'e2 (la CI joue l'enchaînement, les refus, la reprise,
+le journal, le retrait et l'annulation) ; elle conditionne, avec 8.11 de C3-T3b et 8.d3.7, **l'envoi
+d'un paquet au prospect**. Seule une machine virtuelle prouve ce qui suit : le double-clic, l'invite
+d'autorisation, SmartScreen et Smart App Control, la saisie au clavier, Ctrl+C, une fenêtre fermée,
+la réinstallation avec une vraie tablette, la durée.
 
 **Ne jamais jouer cette fiche sur le PC du cabinet pilote**, ni avec l'identité d'un vrai cabinet.
 
@@ -41,8 +42,8 @@ ou seulement `...\WindowsApps\python.exe` (l'alias du Store).
 
 ## 1. Fabriquer le paquet (sur le Mac)
 
-Se placer sur la branche qui porte le double-clic, tant qu'elle n'est pas fusionnée
-(`git switch c3-t3e1-double-clic` ; sur `main`, ni `--poste-nu` ni `Installer.cmd`). Un atelier **fictif, hors du dépôt** :
+Se placer sur la branche qui porte le double-clic et le retour, tant qu'elle n'est pas fusionnée
+(`git switch c3-t3e2-retour` ; sur `main`, ni `--poste-nu` ni `Installer.cmd`). Un atelier **fictif, hors du dépôt** :
 
 ```sh
 mkdir -p ~/essai-atelier/images/cabinet ~/essai-partage
@@ -113,7 +114,8 @@ Dans ce dossier, les deux noms voisins sont `Installer` (le seul à double-cliqu
 ## 6. Ctrl+C à l'étape 4, puis fenêtre fermée à l'étape 6
 
 1. À l'invite `Identifiant [...]` (étape 4) : **l'invite s'affiche-t-elle ?** C'est le point
-   principal. Faire **Ctrl+C**. Relever ce qui s'affiche et si la fenêtre reste ouverte.
+   principal. Faire **Ctrl+C**. Relever ce qui s'affiche et si la fenêtre reste ouverte. Rien n'a
+   encore été posé sur le PC : **aucune** ligne « Annulation » n'est attendue (elle vient au §11.3).
 2. Console administrateur : `Get-Content C:\BilanPosturo-poste-nu-*\installation.en-cours` rend
    `autorite=neuve`.
 3. Double-cliquer sur « Installer » (réponses comme au §5). Attendu : `Python embarque deja en
@@ -205,7 +207,85 @@ fichiers cités. **Ne rien contourner** : la suite revient à la décision R1 du
 Si le réglage « Activé » n'est pas proposé (déjà désactivé sur cette image), le relever : il ne se
 rallume pas sans réinstaller Windows.
 
-## 11. Retour arrière complet
+## 11. Le retour (e2)
+
+**Partir d'un poste installé par les §2 à §8, et d'une tablette qui porte SON autorité.** Les §9 bis.3
+et §10 restaurent l'instantané « neuf », qui fabrique une **autre** autorité : restaurer « neuf »,
+rejouer §2, §4, §5 et §7, puis sur la tablette retirer l'ancienne autorité et installer celle-ci (§8).
+Sans cela, la tablette avertirait au §11.2 et 8.e2.7 serait jugé raté à tort.
+
+### 11.1 Désinstaller par le double-clic
+
+1. Déposer un bilan d'essai depuis la tablette. Relever son nom dans `bilans\`.
+2. Double-cliquer sur « Desinstaller ». Relever **mot pour mot** les avertissements. Répondre « Non »
+   à l'autorisation : « Autorisation refusee : rien n'a ete touche ».
+3. Recommencer, « Oui ». La fenêtre annonce ce qui part et ce qui reste. Taper autre chose que
+   `desinstaller` : « Desinstallation abandonnee », et la tablette répond toujours.
+4. Recommencer et taper `désinstaller`, avec son accent. Attendu : « Verifier d'abord sur la
+   tablette qu'aucun bilan n'attend l'envoi » avant la question ; puis « Demarrage automatique
+   retire. », **aucune** phrase sur `demarrer-serveur.bat` ni sur `Remove-NetFirewallRule` ; à la
+   fin, « Desinstallation terminee. » Si « Il reste … autorite(s) du bilan » s'affiche, le relever :
+   une autorité d'un essai précédent est restée au magasin.
+5. Contrôles, console administrateur :
+   ```powershell
+   Get-ScheduledTask -TaskName 'BilanPosturo*'                          # rien
+   Get-NetFirewallRule -DisplayName 'Bilan posturologique'              # erreur « introuvable »
+   Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -like "*Bilan*" }   # rien
+   Test-Path "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Pour la tablette"   # False
+   Test-Path "C:\Program Files\BilanPosturo"                            # False
+   ```
+   Le dossier du paquet existe toujours, avec le bilan de l'étape 1, `config.json` et les clés.
+   Si « Python embarque est encore tenu » s'affiche (antivirus), le relever, redémarrer, relancer.
+
+### 11.2 Réinstaller
+
+Double-cliquer sur « Installer ». Attendu : ni l'identifiant ni le mot de passe ne sont redemandés.
+Sur la tablette, **sans réinstaller l'autorité**, l'adresse répond sans avertissement (8.e2.7).
+
+### 11.3 L'annulation sur la vraie console
+
+Restaurer « neuf », rejouer §2 et §4 (paquet extrait, rien d'installé). Jouer une installation
+(§5) et faire **Ctrl+C** dès que « Demarrage du serveur... » s'affiche (les tâches sont alors
+enregistrées). Relever : « Annulation : … » s'affiche-t-il ? La fenêtre reste-t-elle ouverte ? Puis
+contrôler comme au 11.1, point 5, **sauf** `Program Files`, qui reste, et le bilan :
+
+```powershell
+Get-Content C:\BilanPosturo-poste-nu-*\installation.log | Select-String "RETRAIT|FIN"
+```
+
+Attendu : `RETRAIT etape=1` à `4`, puis `FIN`.
+
+Double-cliquer sur « Installer » : il reprend et va au bout. Puis, **avant l'essai de la croix**,
+« Desinstaller » (sans quoi il s'agirait d'une réinstallation, qu'aucune annulation ne concerne).
+Relancer « Installer » et **fermer la fenêtre par la croix** pendant « Demarrage du serveur... » :
+rien n'est annulé (la fenêtre est tuée). Relancer « Installer » : il demande « Taper oui pour
+reinstaller » (les tâches sont restées) ; **taper `oui`**, Entrée seule abandonnerait. Il va au bout.
+
+### 11.4 Les commandes de secours pendant qu'une fenêtre attend
+
+« Desinstaller », puis « Installer » jusqu'à la question de la réservation, et **ne pas répondre**.
+Dans une console administrateur, mener au bout les deux commandes de secours de `LISEZMOI.txt`
+(`preparer-poste.ps1`, puis `installer-demarrage.ps1`) ; vérifier que la tablette répond. Revenir à la
+première fenêtre et faire **Ctrl+C** (puis, à un second essai, Entrée). Attendu : « Une autre
+installation est apparue en service … rien n'est annule. », et **la tablette répond toujours**.
+
+### 11.5 Une jonction dans le Python embarqué
+
+Sous Windows 10 surtout (la CI ne mesure que Windows Server 2025). Console administrateur :
+
+```powershell
+New-Item -ItemType Directory C:\cible-jonction | Out-Null; Set-Content C:\cible-jonction\temoin.txt x
+$p = (Get-ChildItem "C:\Program Files\BilanPosturo" -Directory)[0].FullName
+cmd /c mklink /J "$p\lien-essai" C:\cible-jonction
+```
+
+« Desinstaller ». Attendu : `C:\Program Files\BilanPosturo` a disparu et
+`C:\cible-jonction\temoin.txt` **existe toujours**. Supprimer ensuite `C:\cible-jonction`.
+
+## 12. Retour arrière complet
+
+Le plus simple est « Desinstaller » (11.1), puis supprimer le dossier. Les commandes ci-dessous font
+le même retrait à la main, si le double-clic est en cause.
 
 Console **administrateur**, **dans cet ordre** (la suppression du dossier vient en dernier :
 l'empreinte de l'autorité se lit dans `autorite.crt`).

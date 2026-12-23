@@ -143,7 +143,9 @@ restarted up to five times — and `BilanPosturo-MiseAJour` — the update clien
 hour at most, **inactive until an update address is configured**. It also opens the
 firewall port and prints the address to use on the tablet.
 `.\desinstaller-demarrage.ps1` removes both tasks (the update one first, and it refuses
-while an update is running) and reverts to manual start.
+while an update is running) and reverts to manual start. On a "bare PC" installation,
+`Desinstaller.cmd` removes everything the installation put on the PC and keeps the
+application folder.
 
 The installer also refuses to finish if the volume holding the PDFs
 (`dossier_pdf`) is not protected by BitLocker, unless it is rerun with
@@ -353,8 +355,8 @@ bilan-posturo/
 │   │                       `sh outils/faire-paquet.sh cabinet-01` (client is required);
 │   │                       `--poste-nu --atelier <workshop folder>` also builds the "bare PC"
 │   │                       package for a Windows PC with no Python (it carries `Installer.cmd`,
-│   │                       the setup scripts, the pinned embedded Python and the client's identity,
-│   │                       C3-T3d, C3-T3e)
+│   │                       `Desinstaller.cmd`, the setup scripts, the pinned embedded Python and the
+│   │                       client's identity, C3-T3d, C3-T3e)
 │   ├── partager-paquet.sh  serves that archive over the local network
 │   ├── signer-paquet.py    publisher tool: key, signature, check of a package
 │   │                       (`docs/cle-publication.md`, French)
@@ -366,7 +368,11 @@ bilan-posturo/
 ├── tests/                  Python for the server, Node for the delivery queue
 ├── demarrer-serveur.bat    manual Windows launcher, useful to see errors
 ├── Installer.cmd           "bare PC" double-click: asks for elevation (only in that package)
-├── installer-poste.ps1     runs the two setup scripts in turn, resumes, keeps installation.log
+├── installer-poste.ps1     runs the two setup scripts in turn, resumes, keeps installation.log,
+│                           undoes a first installation that fails
+├── Desinstaller.cmd        "bare PC" double-click to remove it (only in that package)
+├── desinstaller-poste.ps1  removes tasks, firewall rule, authority, embedded Python; keeps the
+│                           assessments, the configuration and the keys
 ├── preparer-poste.ps1      "bare PC" setup (only in that package): Python, identity, certificate, store
 ├── installer-demarrage.ps1 registers the two scheduled tasks and the firewall rule
 ├── desinstaller-demarrage.ps1
