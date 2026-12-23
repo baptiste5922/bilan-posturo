@@ -9,7 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
- *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c)
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11, Q1 à Q7, E2c, E2d)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -76,6 +76,8 @@ const MUTATIONS = {
     // Après le réaudit (§7.5) : au moins une par décision Q1 à Q6, Q7 pour l'identifiant.
     E2c: { attendu: "E2c", quoi: "le message d'attente garde la cause de l'export",
            avant: "attente.redire(tournee.cause);", apres: "" },
+    E2d: { attendu: "E2d", quoi: "un bilan que la tournée vient de refuser est redit en attente",
+          avant: "&& !tournee.resultats[attente.id]) {", apres: ") {" },
     Q1: { attendu: "Q1", quoi: "« C'est fait » acquitte sans demander",
           avant: "if (!confirm(\"Avez-vous", apres: "if (false && !confirm(\"Avez-vous" },
     Q2: { attendu: "Q2a", quoi: "le refusé quitte la file dans la tournée qui l'inscrit",
@@ -1260,6 +1262,32 @@ async function casApresAudit() {
         pc.depot = motDePasseRefuse;
         await c.ecoulerFile();
         assert.strictEqual(vu(c), null);
+    });
+
+    await cas("E2d un bilan que la tournée vient de refuser n'est pas redit en "
+            + "attente", async () => {
+        // E5 et E7 tiennent le bandeau : R3 ne les recouvre pas.
+        for (const [texte, regler] of [
+            [E5, (t) => { t.base._pannes.getAll = "requete"; }],
+            [E7, (t) => { t.c._tablette.echec = true; }]
+        ]) {
+            const tablette = await demarrer(await poste());
+            const { c, pc, base } = tablette;
+            pc.eteindre();
+            regler(tablette);
+            await exporter(c, "Jour");
+            assert.strictEqual(vu(c), texte(MUET));
+
+            // Un autre onglet ajoute un bilan ; le PC refuse le premier, puis
+            // bute sur le second : « Il partira tout seul » serait faux.
+            delete base._pannes.getAll;
+            await c.mettreEnFile("y", nomDe("Autre"));
+            pc.allumer();
+            pc.depot = (nom) => (nom === nomDe("Jour") ? refuse() : reponse(503, {}));
+            const tournee = await c.ecoulerFile();
+            assert.deepStrictEqual([tournee.refuses, tournee.cause], [1, "ecriture"]);
+            assert.strictEqual(vu(c), texte(MUET), "le message n'est pas redit");
+        }
     });
 }
 

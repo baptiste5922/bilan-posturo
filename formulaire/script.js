@@ -1166,8 +1166,10 @@ function actualiserAttente(tournee, entrees) {
             && !entrees.some(function (e) { return e.id === attente.id; })) {
         document.getElementById("zone-messages").hidden = true;
         annoncer.attente = null;
-    } else if (tournee.cause && tournee.cause !== attente.cause) {
+    } else if (tournee.cause && tournee.cause !== attente.cause
+               && !tournee.resultats[attente.id]) {
         // « Vérifiez que le PC est allumé » ne tient plus quand il répond 401.
+        // Un bilan que la tournée vient de trancher, refusé, n'attend plus.
         attente.redire(tournee.cause);
     }
 }
