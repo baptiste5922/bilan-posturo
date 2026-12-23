@@ -147,3 +147,57 @@ J1 à J9 et K1 à K11 rejouées : toutes rouges. K7 et K9 rougissent désormais 
 | J1, J2, J4, J8, J9 | N10, N11, N13 ; P5 ; N6 ; N3, N12 ; N5 |
 | K1, K5, K11 | N11 à N16 ; N13 ; N12 |
 
+
+## e2 (serveur)
+
+**Méthode.** S1 à S10 mutent `serveur.py` dans un clone sans `origin`, motif présent exactement
+une fois, `tests/test_depot_fiable.py` entier rejoué à chaque fois, témoin avant et après. Joué
+sans et avec `-O`, mêmes résultats. macOS 26.7, Python 3.14, Chrome 159, Node 24.
+
+### 1. Les cas d'abord
+
+Sur `serveur.py` d'e1 : 10 échecs et 18 erreurs sur 26 cas. Rouges : V1, V3, V4 (lecture
+refusée), V5 à V11, la garde du verrou. Verts, parce qu'ils gardent un comportement déjà
+présent : V2, V4 (dossier, lien), l'arrêt au premier nom libre.
+
+### 2. Mutations du serveur
+
+| Id | Mutation | Attendu | Rougit (sans et avec `-O`) |
+|---|---|---|---|
+| témoin avant | aucune | vert | aucun (26 cas) |
+| S1 | `jeter_corps` ne fait rien | V8 ; P10 sous Windows | V8, V8 bis, V9, les trois V10 ; P10 sous Windows (19 refus perdus sur 20) |
+| S2 | délai total retiré, délai par lecture seul | V10 | V10, délai total |
+| S3 | plafond d'octets retiré | V10 | V10, plafond |
+| S4 | `jeter_corps` appelée avant `sortir_depot` | V9 | V9 |
+| S5 | comparaison de la taille seule | V2 | V2, V3 (deux cas), V5 |
+| S6 | `_verrou_depot` retiré | V5 | V5, V6, la garde du verrou |
+| S7 | lecture impossible tenue pour « identique » | V4 | V4, lecture refusée |
+| S8 | 400 rétabli pour le transfert interrompu | V11 | V11 (les deux cas) |
+| S9 | seul le premier nom est comparé | V3 | V3 |
+| S10 | nom du fichier dans le détail technique | V7 | V7 |
+| témoin après | aucune | vert | aucun |
+
+S2 ne fait pas rougir le cas « au milieu d'un enregistrement TLS » : CPython borne déjà chaque
+lecture TLS entière, et non chaque octet reçu. Ce cas garde ce comportement de la bibliothèque.
+
+### 3. Vrai Chrome, sur le code d'e2
+
+Témoin avant et après : 20 cas, aucun échec.
+
+| Id | Rougit |
+|---|---|
+| M1 | N2 à N7, N11, N12, N15, N16, P5 |
+| M2 ; M3 | N6 ; N1 à N7 |
+| M4, M5 ; M6 ; M7 | N8 ; N7 ; N1 à N7 et P5 |
+| J1, J2, J4, J8, J9 | N10, N11, N13 ; P5 ; N6 ; N3, N12 ; N5 |
+| K1, K5, K11 | N11 à N16 ; N13 ; N12 |
+| Q1 ; Q2 ; Q2s | N11, N14 ; N15, N16 ; N16 |
+| Q3 ; Q3c | N10, N11, N13, N17 ; N17 |
+| S1 | rien sur le Mac, où la perte est rare ; P10 sous Windows |
+
+### 4. Constat 5 de l'audit d'e1
+
+Cas E2c de `tests/test_file_depots.js` (E2, E5 et E7 redits avec la cause du dernier essai),
+rouge avant la correction ; la mutation `E2c` le rougit seul. J1 à J9, K1 à K11 et Q1 à Q7
+rejouées sur les doubles : toutes rouges (K7 et K9 toujours dès les sept premiers cas, comme
+sur e1).
