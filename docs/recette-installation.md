@@ -159,7 +159,9 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
   Sinon : si le formulaire s'affiche, arrêter et appeler le support.
 - [ ] **C5. Le bon mot de passe.**
   Voir : « Bilan Posturologique », le nom et les coordonnées du praticien en tête, et en bas
-  `Bilan posturo — version …`. Noter la version.
+  `Bilan posturo — version …`. Noter la version. Sur le PC, ouvrir `<dossier>\docs\PAQUET.txt`
+  et relever ses quatre lignes (client, version, date de fabrication, commit) : le client doit
+  être celui de A1.
   Sinon : « Chargement du formulaire… » qui reste : recharger une fois. En-tête vide : arrêter,
   l'export sera refusé.
 - [ ] **C6. La santé du serveur.** Dans un autre onglet : `https://<adresse>:8000/sante`
@@ -169,9 +171,10 @@ Dans le doute, s'arrêter et noter la réserve sur la fiche.
   (l'onglet, lui, s'appelle `Template_bilan`).
   Voir : le raccourci ouvre le formulaire.
   Sinon : créer un favori Chrome à la place.
-- [ ] **C8. Favori de secours** (seulement si le formulaire du client est celui du cabinet pilote,
-  voir I1). Favori « Formulaire — secours V1 » sur `https://<adresse>:8000/index-v1.html`.
-  Voir : le favori ouvre un formulaire.
+- [ ] **C8. Favori de secours.** Favori « Formulaire — secours V1 » sur
+  `https://<adresse>:8000/index-v1.html`. Les messages du formulaire le nomment.
+  Voir : au cabinet pilote (`cabinet-01`), le favori ouvre un formulaire ; chez tout autre client,
+  la page « Ce cabinet n'a pas de formulaire de secours. ».
   Sinon : noter la réserve.
 
 ### D. Un bilan complet
@@ -270,10 +273,11 @@ est arrêté : la page ne s'afficherait plus.
 
 ### I. Le retour arrière, connu du client
 
-- [ ] **I1. Le formulaire de secours.** `index-v1.html` est le **formulaire du cabinet pilote**,
-  gelé. Il ne reprend pas le formulaire d'un autre client.
-  Voir : pour ce formulaire-là seulement, le praticien ouvre le favori de C8.
-  Sinon : pour un autre client, il n'y a **pas** de formulaire de secours. Le dire et le noter.
+- [ ] **I1. La page de secours.** `index-v1.html` s'ouvre chez tous, mais n'est un **formulaire**
+  qu'au cabinet pilote (V1 gelée). Chez tout autre client, c'est une page qui dit quoi faire.
+  Voir : le praticien ouvre le favori de C8, et revient au formulaire.
+  Sinon : noter la réserve. Chez un autre client que le pilote, dire qu'il n'y a **pas** de
+  formulaire de secours : un bilan se note sur papier en attendant le support.
 - [ ] **I2. Qui appeler, et quoi envoyer.**
   Voir : le praticien a le numéro du support. Il sait envoyer `installation.log` et `technique.log`.
   Jamais `journal.log` (il nomme des patients), jamais `config.json` ni les fichiers `.pem`.
@@ -313,8 +317,8 @@ Les journaux gardent le nom d'essai. C'est normal, ne pas les modifier.
   Sinon : recommencer la démonstration.
 - [ ] **K2. Ses adresses à lui.** Remettre sur papier `https://<adresse>:8000` et
   `<dossier>\bilans`.
-  Voir : la feuille est rangée près du PC. Le mode d'emploi du paquet
-  (`docs\Mode_emploi.md`) montre l'adresse et le dossier **d'un autre cabinet** : le dire.
+  Voir : la feuille est rangée près du PC. Le mode d'emploi du paquet (`docs\Mode_emploi.md`)
+  ne porte ni adresse ni dossier : il renvoie à cette feuille.
   Sinon : l'écrire avec lui.
 - [ ] **K3. Sauvegarde.** Ajouter `<dossier>\bilans` à la sauvegarde du cabinet (A9).
   Voir : le dossier est dans la liste sauvegardée. Ni `config.json`, ni `cle.pem`, ni `journal.log`

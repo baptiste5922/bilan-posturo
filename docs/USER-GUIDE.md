@@ -2,8 +2,9 @@
 
 Tablet-based assessment recording, with automatic saving to the practice PC.
 
-> English translation of `Mode_emploi.md`. The French version is the one
-> shipped to the practice and is the reference for day-to-day use.
+> **Not shipped in any package.** Translation of the documentation as it stood
+> before task C9-T4; the French files (`Mode_emploi.md` for the practitioner,
+> `exploitation.md` for the publisher) are the reference.
 
 ---
 
@@ -17,7 +18,7 @@ open, nothing to leave running.
 From the tablet or from the PC, open:
 
 ```
-https://192.168.1.13:8000/sante
+https://<address>:8000/sante
 ```
 
 `{"etat":"ok"}` means the server is running. This is the only check worth
@@ -75,7 +76,7 @@ footprints are saved into the final PDF.
 
 Tap the PDF generation button at the bottom of the form. Two things happen:
 
-1. The PDF is sent to the PC and lands in `C:\Bilan_entrants`
+1. The PDF is sent to the PC and lands in `<assessment folder>`
 2. A copy is downloaded onto the tablet
 
 A coloured banner then says where the assessment is (the messages themselves
@@ -178,11 +179,11 @@ This is the step not to forget. It takes two minutes.
 
 ### On the PC
 
-Open `C:\Bilan_entrants`: the day's assessments are there, named
+Open `<assessment folder>`: the day's assessments are there, named
 `Bilan_2026-08-22_Dupont-Lea.pdf`.
 
 Move them to their permanent filing location (by patient, by year — whatever
-the practice uses). `C:\Bilan_entrants` should be **empty** at the end of the
+the practice uses). `<assessment folder>` should be **empty** at the end of the
 day: that is what makes it obvious at a glance what is still to be filed.
 
 ### On the tablet
@@ -342,7 +343,7 @@ plugging it back in and reloading the page is then enough.)
 
 **2. Preferred repair: restore the old address.** In the router's interface,
 reserve the original address for the PC (static DHCP lease: bind the PC's Wi-Fi
-MAC address to `192.168.1.13`), then restart the PC or reconnect its network.
+MAC address to `<address>`), then restart the PC or reconnect its network.
 **Nothing has to be reissued or reinstalled**, the tablet's shortcut works
 again, and the assessment queue and the draft in progress are preserved: the
 tablet files them by the shortcut's address, and that is the address you got
@@ -489,7 +490,7 @@ a **PC address that has changed**), reissue with the PC's **current** address
 certificate:
 
 ```powershell
-python serveur/generer_autorite.py 192.168.1.13
+python serveur/generer_autorite.py <address>
 Stop-ScheduledTask  -TaskName BilanPosturo
 Start-ScheduledTask -TaskName BilanPosturo
 ```
@@ -658,8 +659,8 @@ To be excluded from any Git repository.
 
 | | |
 |---|---|
-| Tablet address | `https://192.168.1.13:8000` |
-| Assessments arrive in | `C:\Bilan_entrants` |
+| Tablet address | `https://<address>:8000` |
+| Assessments arrive in | `<assessment folder>` |
 | Project folder | `C:\BilanPosturo` |
 | Start | `demarrer-serveur.bat` |
 | Fallback | *Formulaire — secours V1* bookmark, or `index-v1.html` |

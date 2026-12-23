@@ -1981,14 +1981,15 @@ class DroitsDeLInstallateur(unittest.TestCase):
         self.assertTrue(a.group(1).startswith("BilanPosturo-"))
 
     def test_l_en_tete_ne_conseille_plus_le_clic_droit(self):
-        for chemin in (SCRIPT_INSTALLATION, RACINE / "docs" / "LISEZMOI.txt"):
+        for chemin in (SCRIPT_INSTALLATION, RACINE / "docs" / "LISEZMOI.txt",
+                       RACINE / "docs" / "exploitation.md"):
             self.assertEqual(
                 len(re.findall("clic droit", _lire_script(chemin), re.IGNORECASE)), 0, chemin.name)
         self.assertEqual(
             len(re.findall("right-click", (RACINE / "docs" / "READ-ME-FIRST.txt").read_text(
                 encoding="utf-8"), re.IGNORECASE)), 0)
         self.assertGreaterEqual(
-            (RACINE / "docs" / "LISEZMOI.txt").read_text(encoding="utf-8").count(
+            (RACINE / "docs" / "exploitation.md").read_text(encoding="utf-8").count(
                 "pour tous les utilisateurs"), 1)
         self.assertGreaterEqual(
             len(re.findall("for all users", (RACINE / "docs" / "READ-ME-FIRST.txt").read_text(
@@ -2015,13 +2016,17 @@ class DroitsDeLInstallateur(unittest.TestCase):
 
     def test_les_fiches_donnent_un_python_controle_pour_toute_commande_elevee(self):
         # Audit C3-T3b (moyen) : « python … --config » en console administrateur exécuterait
-        # le Python du PATH, que rien n'a contrôlé.
-        for nom in ("LISEZMOI.txt", "READ-ME-FIRST.txt", "Mode_emploi.md", "USER-GUIDE.md",
-                    "recette-installation.md"):
+        # le Python du PATH, que rien n'a contrôlé. Depuis C9-T4, les fiches livrées
+        # (LISEZMOI, mode d'emploi) ne font plus lancer de commande Python : la consigne
+        # vit dans exploitation.md, l'interdit les vise toujours.
+        porteuses = ("exploitation.md", "READ-ME-FIRST.txt", "USER-GUIDE.md",
+                     "recette-installation.md")
+        for nom in porteuses + ("LISEZMOI.txt", "Mode_emploi.md"):
             texte = (RACINE / "docs" / nom).read_text(encoding="utf-8")
             with self.subTest(nom):
-                self.assertIn("python.exe", texte)
-                self.assertRegex(texte, r"(?i)(PATH)")
+                if nom in porteuses:
+                    self.assertIn("python.exe", texte)
+                    self.assertRegex(texte, r"(?i)(PATH)")
                 # Un paragraphe qui parle de console administrateur ne fait jamais lancer
                 # « python serveur\\serveur.py » nu (ni « python3 »).
                 for paragraphe in re.split(r"\n\s*\n", texte):
@@ -2046,7 +2051,7 @@ class DroitsDeLInstallateur(unittest.TestCase):
     def test_le_retour_arriere_dit_qu_il_rouvre_la_faille(self):
         # Audit C3-T3b (faible) : `icacls /inheritance:e` rend à la racine le droit de
         # modification des utilisateurs authentifiés de C:\ ; la tâche SYSTEM tourne encore.
-        for nom in ("Mode_emploi.md", "USER-GUIDE.md", "recette-installation.md"):
+        for nom in ("exploitation.md", "USER-GUIDE.md", "recette-installation.md"):
             texte = (RACINE / "docs" / nom).read_text(encoding="utf-8")
             with self.subTest(nom):
                 i = texte.index("/inheritance:e")

@@ -1,46 +1,29 @@
 # Bilan posturologique — mode d'emploi
 
-Système de saisie des bilans sur tablette, avec enregistrement automatique sur
-le PC du cabinet.
-
----
+L'adresse du formulaire et le dossier des bilans de votre cabinet sont sur la
+feuille remise à l'installation.
 
 ## 1. Chaque matin — rien à faire
 
 Le serveur démarre avec le PC et se relance tout seul s'il s'arrête. Aucune
 fenêtre à ouvrir, rien à laisser tourner.
 
+Ne double-cliquez pas sur `demarrer-serveur.bat` : ce fichier est réservé au
+support.
+
 ### Vérifier qu'il répond, en cas de doute
 
-Depuis la tablette ou depuis le PC, ouvrir :
-
-```
-https://192.168.1.13:8000/sante
-```
+Sur la tablette, ouvrez l'adresse du formulaire suivie de `/sante`.
 
 La réponse `{"etat":"ok"}` signifie que le serveur tourne. C'est la seule
 vérification utile : elle répond même sans identifiant.
 
-### Le relancer à la main
+### Si la tablette ne trouve plus le PC
 
-Si la tablette n'arrive pas à se connecter, sur le PC, dans PowerShell :
-
-```powershell
-Start-ScheduledTask -TaskName BilanPosturo
-```
-
-Pour voir un éventuel message d'erreur, double-cliquer plutôt sur
-`demarrer-serveur.bat` : le serveur s'exécute alors dans une fenêtre visible.
-
-| Message | Que faire |
-|---|---|
-| `Port 8000 indisponible` | Le serveur tourne déjà, il n'y a rien à faire. |
-| `certificat.pem introuvable` | Voir la section Maintenance. |
-| `config.json absent` | Voir la section Maintenance. |
-| `Refus de démarrer : le dossier formulaire mène…` | Voir la section Maintenance ; ne pas déplacer ni remplacer le dossier `formulaire` par un raccourci. |
-| `Refus de démarrer : le dossier des bilans (dossier_pdf) se trouve dans le dossier formulaire…` | Voir la section Maintenance ; dans `config.json`, remettre `"dossier_pdf": "bilans"`, puis relancer la tâche. |
-
----
+1. Vérifiez que le PC est allumé.
+2. Sur le PC : menu Démarrer, **Redémarrer** (pas « Arrêter »).
+3. Sur la tablette, ouvrez l'adresse du formulaire suivie de `/sante`.
+4. Toujours rien : appelez le support.
 
 ## 2. Pendant la consultation — remplir le bilan
 
@@ -60,24 +43,23 @@ et les empreintes sont enregistrées dans le PDF final.
 > Un message rouge qui parle du **brouillon** (« Un brouillon illisible a été
 > écarté », « Bilan restauré, sauf … », « Ce brouillon ne correspond pas… »,
 > « La restauration du brouillon a échoué… ») concerne seulement la saisie
-> précédente : le formulaire fonctionne, il n'y a pas lieu de passer au
-> formulaire de secours. Vérifier ce qui a été repris, et compléter ou
+> précédente : le formulaire fonctionne, il n'y a pas lieu de passer à la
+> page de secours. Vérifier ce qui a été repris, et compléter ou
 > ressaisir ce qui manque (par exemple un trait qui n'a pas pu être relu).
 
-> **Si le formulaire ne s'affiche pas, ou qu'un message rouge le dit,**
-> toucher le favori **« Formulaire — secours V1 »** — ou, s'il a disparu,
-> ajouter `index-v1.html` à la fin de l'adresse habituelle. C'est le même
-> formulaire, le même brouillon, le même dépôt ; la saisie en cours est
-> reprise.
-
----
+> **Si le formulaire ne s'affiche pas, ou qu'un message rouge le dit :**
+> rechargez la page.
+> Sinon, touchez le favori **« Formulaire — secours V1 »**, ou ajoutez
+> `index-v1.html` à la fin de l'adresse habituelle.
+> La page qui s'ouvre dit comment continuer.
+> La saisie en cours est gardée dans la tablette.
 
 ## 3. En fin de consultation — générer le bilan
 
 Toucher le bouton de génération du PDF en bas du formulaire. Deux choses se
 produisent :
 
-1. Le PDF part vers le PC et arrive dans `C:\Bilan_entrants`
+1. Le PDF part vers le PC et arrive dans le dossier des bilans
 2. Une copie est téléchargée sur la tablette
 
 Un bandeau de couleur dit ensuite où est le bilan :
@@ -143,9 +125,9 @@ bandeau des bilans à transférer y sont.
 > navigateur montre une erreur, sans bandeau. Les bilans en attente ne sont pas
 > perdus ; ils repartent au prochain chargement réussi, PC allumé.
 
-> **Un cadre « abonnement » en haut de la page** (cabinets abonnés seulement). Il
-> n'apparaît que si l'abonnement du cabinet touche à sa fin ou si la licence est à
-> vérifier ; il n'est jamais dans le PDF.
+> **Un cadre « abonnement » en haut de la page** (cabinets abonnés seulement) paraît
+> quand l'abonnement touche à sa fin ou que la licence est à vérifier. Il n'est
+> jamais dans le PDF.
 >
 > - **« L'abonnement de ce poste a pris fin le … L'export des bilans reste possible
 >   jusqu'au … (N jours). »** — l'abonnement est terminé, mais rien ne change pendant
@@ -166,19 +148,17 @@ bandeau des bilans à transférer y sont.
 > le PC et sur la tablette, ceux en attente partent seuls, et la saisie en cours reste
 > dans le brouillon.
 
----
-
 ## 4. En fin de journée — classer les bilans
 
 C'est l'étape à ne pas oublier. Elle prend deux minutes.
 
 ### Sur le PC
 
-Ouvrir `C:\Bilan_entrants` : les bilans de la journée s'y trouvent, nommés
+Ouvrir le dossier des bilans : les bilans de la journée s'y trouvent, nommés
 `Bilan_2026-08-22_Dupont-Lea.pdf`.
 
 Les déplacer vers le dossier de classement définitif (par patient, par année —
-selon l'organisation du cabinet). `C:\Bilan_entrants` doit être **vide** en fin
+selon l'organisation du cabinet). Le dossier des bilans doit être **vide** en fin
 de journée : c'est ce qui permet de voir d'un coup d'œil ce qui reste à
 classer.
 
@@ -196,8 +176,6 @@ commençant par `Bilan_`, et les supprimer.
 
 À faire une fois par semaine au minimum.
 
----
-
 ## 5. Vérification hebdomadaire
 
 Le vendredi, contrôler que le nombre de bilans classés correspond au nombre de
@@ -205,480 +183,78 @@ consultations de la semaine.
 
 Ouvrir d'abord le formulaire : cela relance l'envoi des bilans en attente et
 montre le bandeau des bilans. Un bilan que le PC n'a pas reçu y est soit « en
-attente », soit « à transférer à la main » (refusé par le PC, ou impossible à
-garder dans la tablette).
+attente », soit annoncé « … ne partira pas tout seul » (refusé par le PC, ou
+impossible à garder dans la tablette).
 
 Si un bilan manque malgré tout, la copie locale se trouve dans les
 Téléchargements de la tablette et peut être transférée à la main.
 
----
-
-## Maintenance — pour Baptiste
-
-### Le démarrage automatique
-
-Installé une fois pour toutes, en administrateur :
-
-```powershell
-.\installer-demarrage.ps1
-```
-
-Il crée **deux** tâches planifiées, toutes deux sous le compte SYSTEM :
-`BilanPosturo` (démarrage du PC, relance automatique jusqu'à cinq fois) et
-`BilanPosturo-MiseAJour`, le client de mise à jour (`python serveur\maj.py verifier`,
-trois minutes après le démarrage puis toutes les heures, une heure d'exécution au plus).
-La seconde **ne fait rien tant qu'aucune adresse de mise à jour n'est écrite** dans
-`config.json` (aucune connexion : voir `docs/mise-a-jour.md`). L'installateur crée aussi la
-règle de pare-feu. Pour revenir au lancement manuel : `.\desinstaller-demarrage.ps1`, qui
-retire d'abord la tâche de mise à jour et **refuse** tant qu'elle tourne (réessayer dans
-quelques minutes).
-
-**Droits (C3-T3b).** La tâche exécute, sous SYSTEM, `pythonw.exe` et `serveur\serveur.py` :
-l'installateur refuse donc de l'enregistrer tant qu'un compte ordinaire peut modifier le
-Python lancé, ses dossiers parents, le dossier de l'application, `serveur\` ou `formulaire\`.
-Python doit être installé **pour tous les utilisateurs** (`C:\Program Files\Python3xx`) ;
-sinon l'installateur refuse avec un message qui nomme le geste, et `-Python <chemin de
-pythonw.exe>` désigne une installation qui l'est. **Aucune dérogation** : il n'y a pas de motif
-d'exécuter sous SYSTEM un code que l'utilisateur peut modifier. L'installateur pose ensuite
-lui-même des droits restreints (SYSTEM et administrateurs : contrôle total ; utilisateurs :
-lecture ; `config.json`, `cle.pem` et `autorite-cle.pem` : SYSTEM et administrateurs seulement ;
-`bilans\` : modification pour les utilisateurs, le praticien garde ses PDF), les relit, puis
-vérifie que `dossier_pdf` est inscriptible **par SYSTEM** (une tâche jetable
-`BilanPosturo-Sonde`, retirée aussitôt) et, en fin, que `/sante` répond avec un certificat
-signé par l'autorité du cabinet. `mise-a-jour\` n'est jamais touché.
-
-**Où placer le dossier.** À la racine d'un disque (`C:\BilanPosturo`), jamais sous
-Téléchargements, Documents ou Bureau : l'installateur contrôle aussi les **parents** du dossier de
-l'application, et refuse tant qu'un compte ordinaire peut en renommer un (un programme de sa session
-poserait alors un autre `BilanPosturo`, exécuté ensuite par SYSTEM). Même contrôle pour les parents
-de Python, qui ne doit pas non plus être un environnement virtuel (`pyvenv.cfg`).
-
-**Conséquence au quotidien :** le dossier de l'application n'est plus modifiable par un compte
-ordinaire. Les commandes qui y écrivent se lancent dans une **console administrateur**, avec le
-**chemin complet du `python.exe` que l'installateur a contrôlé** (à côté du `pythonw.exe` de sa
-ligne `Python :`), **jamais** avec `python` seul : le Python du `PATH` n'a pas été contrôlé et un
-programme de la session a pu le modifier (`sitecustomize.py`). Par exemple
-`& "C:\Program Files\Python313\python.exe" serveur\serveur.py --config` ou
-`demarrer-serveur.bat "C:\Program Files\Python313\python.exe"` ; sans ce chemin,
-`demarrer-serveur.bat` refuse de démarrer en console administrateur.
-
-**Retour arrière**, seulement si un droit gêne vraiment le praticien : désinstaller d'abord la
-tâche (`.\desinstaller-demarrage.ps1`), puis, console administrateur,
-`icacls C:\BilanPosturo /inheritance:e` (l'héritage de `C:\` revient ; `mise-a-jour\`, protégé,
-n'est pas touché). **Ce geste rouvre la faille que cette tranche ferme** : l'héritage de `C:\`
-rend aux utilisateurs authentifiés le droit de modifier `serveur\`, que la tâche SYSTEM exécute,
-tant qu'elle est installée. Relancer `.\installer-demarrage.ps1` dès que la cause est levée.
-
-**Ce premier geste ne suffit pas.** L'installateur réserve à SYSTEM et aux administrateurs la
-configuration et les clés, qui n'héritent donc de rien : `demarrer-serveur.bat` sans élévation ne
-peut plus les lire. Les rouvrir une à une, après le premier geste (noms par défaut, voir
-`config.json`) :
-`icacls C:\BilanPosturo\config.json /reset`, `icacls C:\BilanPosturo\cle.pem /reset`,
-`icacls C:\BilanPosturo\autorite-cle.pem /reset`. **Ce second geste rouvre à tous les comptes du
-PC, en lecture et en écriture,** l'empreinte du mot de passe, l'identité du cabinet et les clés
-privées. Relancer l'installateur les réserve de nouveau. Un refus de l'installateur qui survient
-**après un premier droit posé** le dit et donne ces deux gestes.
-
-Avant une installation à distance, faire passer le contrôle seul : il vérifie
-l'emplacement du script, `config.json`, `pythonw.exe` et ses droits, le dossier des bilans
-(emplacement, lecteur) et le port, puis s'arrête avant les droits, les tâches planifiées et le
-pare-feu, sans rien modifier. La sonde sous SYSTEM est une tâche : elle n'existe donc pas en
-`-Verifier`, seulement à l'installation.
-
-```powershell
-.\installer-demarrage.ps1 -Verifier   # contrôle seul, ne modifie rien
-.\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"
-```
-
-```powershell
-Get-ScheduledTask -TaskName BilanPosturo          # état
-Get-ScheduledTaskInfo -TaskName BilanPosturo      # dernier résultat, heure
-Stop-ScheduledTask  -TaskName BilanPosturo        # arrêt
-Start-ScheduledTask -TaskName BilanPosturo        # relance
-```
-
-La tâche tourne sous `pythonw.exe`, sans console : tout ce que le serveur a à
-dire est dans `journal.log`. Après une modification de `config.json` ou du
-certificat, il faut arrêter puis relancer la tâche.
-
-Conséquence du compte SYSTEM : `dossier_pdf` doit être un chemin local absolu
-ou un chemin UNC (`\\serveur\partage\...`). Un lecteur réseau mappé sur la
-session du praticien n'existe pas pour SYSTEM.
-
-### Le serveur refuse de démarrer
-
-Symptôme : le formulaire ne s'ouvre pas, `Get-ScheduledTaskInfo` montre un
-dernier résultat `1`. Sous la tâche planifiée, il n'y a pas de console : le
-motif est dans la **dernière ligne de `technique.log`**, qui peut s'envoyer,
-de la forme `… DEMARRAGE_REFUSE refus motif=<motif>`. `journal.log`, sur
-place, donne en plus les chemins en cause ; `demarrer-serveur.bat` affiche le
-même message à l'écran.
-
-| Motif | Cause | Geste |
-|---|---|---|
-| `racine-cabinet` | le dossier `formulaire` est un raccourci, un lien ou une jonction qui mène au dossier d'installation ou au-dessus : `config.json` et les journaux seraient servis à la tablette | supprimer ce `formulaire`, puis recopier le dossier `formulaire` du paquet conservé : un vrai dossier |
-| `dossier-pdf` | `dossier_pdf` désigne un dossier situé dans `formulaire` : les bilans seraient servis à la tablette | dans `config.json`, remettre `"dossier_pdf": "bilans"` (ou un autre chemin hors de `formulaire`) |
-| `indetermine` | l'emplacement de `formulaire` n'a pas pu être vérifié | vérifier les droits sur le dossier d'installation ; à défaut, recopier le `serveur/serveur.py` de la version précédente depuis le paquet conservé |
-
-Puis `Start-ScheduledTask -TaskName BilanPosturo`, et vérifier que
-`https://<adresse>:8000/sante` répond. Les bilans faits pendant la panne sont
-restés dans la file d'attente de la tablette : ils partent seuls au retour du
-serveur.
+## Quand quelque chose ne va pas
 
 ### L'adresse du PC a changé
 
-Symptôme : la tablette affiche `ERR_CONNECTION_TIMED_OUT` ou un avertissement
-de sécurité, alors que rien n'a été modifié. Une erreur
-`ERR_CONNECTION_REFUSED` désigne au contraire un PC joignable dont le serveur
-est arrêté : c'est la tâche planifiée qu'il faut regarder, pas l'adresse.
+Signe : le PC est allumé, mais la tablette ne le trouve plus, ou elle affiche un
+avertissement de sécurité.
 
-**1. Confirmer.** Le serveur le note lui-même, au plus six heures après le
-changement : la dernière ligne `CERTIFICAT` de `technique.log` porte
-`adresse=changee`. Le même verdict se lit sur la page d'état, **sur le PC**, à
-`https://localhost:8000/etat` (remplacer `8000` par le port de `config.json`) :
-le certificat couvre toujours `localhost`, la
-page reste donc ouverte même quand l'adresse du PC a changé. (`changee` peut
-aussi vouloir dire qu'une interface est débranchée, Wi-Fi coupé ou câble
-arraché : la rebrancher et recharger la page suffit alors.)
+**Le meilleur geste : rendre au PC son ancienne adresse.**
 
-**2. Réparation préférée : rétablir l'ancienne adresse.** Dans l'interface de
-la box, réserver l'adresse d'origine au PC (DHCP statique : associer l'adresse
-MAC du Wi-Fi du PC à `192.168.1.13`), puis redémarrer le PC ou reconnecter son
-réseau. **Rien n'est à réémettre ni à réinstaller**, le favori de la tablette
-redevient bon, et la file d'attente des bilans et le brouillon en cours sont
-préservés : la tablette les range selon l'adresse du favori, et c'est cette
-adresse que l'on a retrouvée.
+1. Dans la box, réservez de nouveau l'ancienne adresse pour le PC.
+2. Redémarrez le PC.
 
-**3. À défaut, réémettre le certificat avec la nouvelle adresse :**
+Les bilans en attente et la saisie en cours sont alors gardés.
 
-```powershell
-ipconfig | findstr IPv4
-python serveur/generer_autorite.py <la_nouvelle_IP>
-Stop-ScheduledTask  -TaskName BilanPosturo
-Start-ScheduledTask -TaskName BilanPosturo
-```
+« adresse changée » sur la page d'état ? Vérifiez d'abord le Wi-Fi et le câble.
 
-L'autorité de certification est réutilisée : **rien à réinstaller sur la
-tablette**. Il faut en revanche changer le favori de la tablette pour la
-nouvelle adresse, puis vérifier que `https://<la_nouvelle_IP>:8000/sante`
-répond.
+**Si l'ancienne adresse ne peut pas revenir.** Avec une adresse neuve, la tablette
+ne montre plus les bilans en attente ni la saisie en cours. N'effacez rien. Si un
+bilan attendait, appelez d'abord le support. Sinon, ouvrez le dossier de
+l'application sur le PC.
 
-**Attention : les bilans restés en file d'attente sous l'ancienne adresse ne
-partiront pas depuis le nouveau favori.** La tablette garde la file et le
-brouillon séparément pour chaque adresse : un favori neuf ouvre une file
-vide, et l'ancien favori ne charge plus rien. On ne peut donc pas vérifier, ce
-matin-là, s'il reste des bilans en attente : **les tenir pour présents**.
-Choisir l'étape 2 chaque fois que l'ancienne adresse peut être rétablie ; elle
-les envoie d'elle-même. L'étape 3 ne convient que si la file est vide de façon
-certaine, par exemple parce qu'un onglet de l'ancien favori, resté ouvert,
-l'affiche vide.
+S'il contient « Installer » :
 
-Pour éviter que cela se reproduise, faire la réservation de l'étape 2 dès que
-tout fonctionne.
+1. Double-cliquez sur « Installer ».
+2. Répondez « Oui » à Windows.
+3. Tapez `oui` pour réinstaller.
+4. Réservez dans la box l'adresse affichée, puis tapez `oui`.
+5. Sur la tablette, changez le favori pour l'adresse affichée à la fin.
 
-### Changer le mot de passe
-
-```powershell
-python serveur/serveur.py --config
-```
+S'il ne le contient pas : appelez le support.
 
 ### Le certificat serveur expire
 
-Validité 825 jours. Le serveur veille lui-même sur la date : la ligne
-`CERTIFICAT echeance=<jeton> jours=<n> adresse=<jeton>` de `technique.log`, et
-la ligne « Échéance du certificat » de la page d'état, disent où l'on en est.
-**Il réémet aussi le certificat tout seul** quand il approche de l'expiration
-(réémission automatique, voir plus bas) : dans le cas ordinaire, il n'y a
-aucun geste à faire.
+- Rien à faire : le PC le renouvelle tout seul.
+- Si l'alerte dure plus d'une journée, envoyez `technique.log` au support.
+- Si le support vous le demande, relancez « Installer », comme ci-dessus.
 
-| Jeton | Sens | Geste |
-|---|---|---|
-| `valide` | 30 jours ou plus devant soi | rien |
-| `a-renouveler` | moins de 30 jours | rien : le serveur le réémet seul, cinq minutes après son démarrage puis toutes les six heures tant qu'il n'a pas réussi |
-| `urgent` | 14 jours ou moins | rien si la ligne « Réémission du certificat » de la page d'état dit `reemis` ; sinon envoyer `technique.log` au support |
-| `expire` | la date est passée | la réémission automatique aurait dû avoir lieu : envoyer `technique.log` au support, ou réémettre à la main (plus bas). Le serveur répond encore, mais la tablette affiche un avertissement de sécurité à chaque ouverture |
-| `inconnue` | la date n'a pas pu être lue | envoyer `technique.log` au support |
+### Mot de passe oublié
 
-Réglage `"reemission_automatique": false` : aucune réémission ne viendra. La page
-d'état le dit (« Réémission du certificat » : `desactivee`), et ses phrases
-`a-renouveler`, `urgent` et `expire` renvoient alors au geste à la main (« Réémettre
-à la main » plus bas), sans attendre une réémission automatique.
-
-Un certificat expiré **n'arrête pas** le serveur : il démarre et laisse la ligne
-`CERTIFICAT echeance=expire`. Au démarrage, en console, un certificat `urgent`
-ou `expire` est signalé par `AVERTISSEMENT : certificat …`.
-
-#### La réémission automatique
-
-Dès que le certificat a moins de 30 jours devant lui, le serveur en fabrique un
-neuf, depuis l'autorité du cabinet (`autorite.crt` et `autorite-cle.pem`, à la
-racine), sans réseau et sans que personne n'ait rien à faire :
-
-- le certificat neuf porte **la même clé, la même autorité et les mêmes
-  adresses** que l'ancien ; seuls la date et le numéro de série changent. Une
-  réémission automatique ne change donc **jamais** une adresse : si l'adresse du
-  PC a changé, suivre « L'adresse du PC a changé » plus haut ;
-- avant de s'en servir, le serveur le fait vérifier par TLS contre
-  `autorite.crt`, avec la vraie clé du serveur. Un certificat qui ne passerait
-  pas cette vérification n'est jamais mis en service ;
-- l'ancien est gardé à côté, sous le nom `certificat.precedent.pem` ;
-- elle se déclenche aussi quand le certificat servi **ne commence pas encore** à
-  l'heure du PC (voir « une horloge du PC en avance » plus bas) ;
-- le neuf sert aux connexions suivantes, **sans redémarrage** et sans couper les
-  connexions en cours ;
-- une ligne de `technique.log` en rend compte : `REEMISSION resultat=reemis`, ou
-  `REEMISSION resultat=echec etape=<jeton>`, et la page d'état la reprend
-  (« Réémission du certificat » : `aucune`, `reemis`, `echec`, ou `desactivee` si
-  le réglage est à `false`, valeur que `technique.log` n'écrit jamais). Aucune adresse
-  ni aucun chemin n'y figure.
-
-Un échec est retenté six heures plus tard, et l'ancien certificat reste servi.
-L'étape dit où cela s'est arrêté : `module` (le fichier `serveur/certificat.py`
-manque ou est cassé), `lecture` (le certificat en place n'est pas lisible tel
-quel, par exemple s'il porte deux certificats), `fichier-change` (le fichier a
-été remplacé à la main depuis le démarrage : la réémission ne l'écrase jamais),
-`horloge` (l'horloge du PC est antérieure à l'installation de l'autorité,
-ou à plus d'un an après la date d'expiration du certificat servi. Si l'horloge
-du PC est juste, c'est que ce certificat a été fabriqué pendant que l'horloge
-retardait de plusieurs années : rendre l'ancien, « Retour arrière »
-ci-dessous), `autorite`
-(`autorite.crt` illisible ou qui n'est pas l'émetteur du certificat),
-`cle-autorite` (`autorite-cle.pem` absente, chiffrée, ou qui n'est pas la clé de
-cette autorité), `signature`, `verification` (la vérification TLS a refusé le
-certificat neuf), `ecriture` (le fichier n'a pas pu être remplacé, par exemple
-tenu par un antivirus), `rechargement` (le fichier neuf est en place ; le
-serveur retente de le charger au passage suivant, et le prochain démarrage le
-charge de toute façon), `inattendue`. Si un échec dure plus
-d'une journée, envoyer `technique.log` au support.
-
-**Une horloge du PC en avance** fait un certificat « pas encore valide » : si
-le PC saute en avant (pile du BIOS, mauvais réglage) à un moment où le
-certificat est dans la fenêtre de réémission, le serveur en fabrique un neuf qui
-commence à cette fausse date, et **la tablette refuse ce certificat, sans
-simple avertissement, tant que la vraie date n'a pas rattrapé la fausse**.
-L'heure corrigée, le serveur s'en aperçoit tout seul : un certificat servi qui
-ne commence pas encore à l'heure du PC est réémis au passage suivant (au plus
-six heures plus tard, cinq minutes après un démarrage), avec les mêmes adresses.
-Le temps de la panne est donc celui de l'écart : en attendant, corriger la
-date du PC, relancer le serveur pour hâter le passage, ou rendre l'ancien
-certificat (« Retour arrière » ci-dessous). Une horloge revenue **avant**
-l'installation de l'autorité (1970, 2000) est refusée : étape `horloge`, rien
-n'est écrit.
-
-**Retour arrière.** Pour que le serveur ne touche plus jamais au certificat (et
-n'ouvre plus la clé de l'autorité) : dans `config.json`, mettre
-`"reemission_automatique": false`, puis arrêter et relancer la tâche planifiée.
-Seul `true` active la réémission ; le certificat en place reste servi, et la veille
-continue d'alerter. Si la tablette refuse un certificat réémis (ce que la
-vérification doit exclure), rendre l'ancien. **Mettre d'abord
-`"reemission_automatique": false` dans `config.json`** : sans cela, l'ancien
-certificat est encore dans la fenêtre de réémission, et le serveur le réémet de
-nouveau cinq minutes après la relance, ce que la tablette refuse encore. Puis, en
-PowerShell administrateur dans le dossier de l'application, rendre l'ancien et
-relancer :
-
-```powershell
-Copy-Item certificat.precedent.pem certificat.pem -Force
-Stop-ScheduledTask  -TaskName BilanPosturo
-Start-ScheduledTask -TaskName BilanPosturo
-```
-
-`certificat.precedent.pem` garde le certificat d'avant **la dernière** réémission :
-une seconde réémission l'écrase. Après une réparation d'horloge (voir plus haut),
-c'est donc le certificat « pas encore valide » qui s'y trouve, et il ne sert plus
-de retour arrière.
-
-#### Réémettre à la main
-
-À défaut de réémission automatique (réglage à `false`, étape d'échec qui dure,
-ou **adresse du PC qui a changé**), réémettre avec l'adresse **actuelle** du PC
-(`ipconfig | findstr IPv4`), puis relancer le serveur pour qu'il charge le
-certificat neuf :
-
-```powershell
-python serveur/generer_autorite.py 192.168.1.13
-Stop-ScheduledTask  -TaskName BilanPosturo
-Start-ScheduledTask -TaskName BilanPosturo
-```
-
-L'autorité, elle, est valable 10 ans. La page d'état rend compte du certificat
-**servi** : celui que le serveur a chargé au dernier démarrage, ou que sa
-réémission automatique a mis en place depuis. Après une réémission **à la main**,
-tant que le serveur n'a pas été relancé, elle affiche encore l'ancienne date.
-
-### Consulter le journal
-
-`C:\BilanPosturo\journal.log` conserve chaque requête et chaque erreur.
-Y chercher `TLS refusé` ou `Traceback` en cas de problème inexpliqué.
-
-Il est archivé en `journal.log.1` et un nouveau journal commence dès qu'il
-dépasse 5 Mo, **ou** dès que sa première ligne a plus d'un mois (30 jours).
-Les archives plus anciennes sont décalées (`.2`, `.3`, …) et **aucune ligne
-n'est conservée plus de six mois** : une archive est supprimée dès que sa
-première ligne a plus de six mois (180 jours) moins un jour. La vérification
-a lieu au démarrage du serveur, à chaque nouvelle archive, à l'écriture du
-journal (au plus une fois par jour) et, serveur en marche, toutes les six
-heures même si plus rien ne s'écrit. Un serveur arrêté ne purge rien avant son
-prochain démarrage. Au plus sept générations d'archives
-coexistent en régime normal. La suppression est définitive, et elle se fait
-archive par archive : une ligne récente peut donc disparaître jusqu'à un mois
-avant ses six mois, si elle partage son archive avec une ligne plus ancienne.
-**Exception, la première fois :** au premier démarrage après la mise à jour,
-tout l'historique d'avant devient une seule archive, qui part en bloc quand sa
-première ligne atteint la limite. Les lignes les plus récentes de cette
-archive peuvent alors partir jusqu'à plusieurs mois avant leurs six mois.
-Les appels à `/sante`, qui arrivent en continu depuis chaque
-tablette allumée, n'y figurent pas.
-
-La durée se règle dans `config.json`, par la ligne
-`"conservation_journaux_mois"` (entier de 1 à 120, **6 par défaut**) ; une
-valeur invalide est ignorée et remplacée par 6. Elle vaut pour les deux
-journaux. Relancer le serveur après modification.
-
-### Quelle version est installée ?
-
-Elle s'affiche en tout petit au bas du formulaire, sur la tablette
-(« Bilan posturo — version 1.1.0 »), et sur chaque ligne `DEMARRAGE` de
-`technique.log` (`version=1.1.0`). Le numéro vit dans un seul fichier,
-`formulaire/version.json` : c'est la première chose que demande l'assistance.
+Appelez le support.
 
 ### Le second journal, celui qu'on peut envoyer
 
-Un deuxième fichier, `C:\BilanPosturo\technique.log`, vit à côté du premier.
-Il note les démarrages, les arrêts et les incidents techniques (certificat,
-authentification, dépôts), mais **jamais une adresse, jamais un nom de
-fichier, jamais rien qui tienne de vos patientes et patients**. C'est la
-différence entre les deux : `journal.log` ne doit jamais quitter le cabinet ;
-`technique.log` le peut, par courriel, à l'assistance, pour un diagnostic à
-distance sans qu'aucune donnée de santé ne sorte du PC.
+`technique.log` est dans le dossier de l'application, sur le PC.
+Il ne contient ni adresse, ni nom de fichier, ni rien de vos patientes et
+patients.
+Vous pouvez l'envoyer par courriel au support.
 
-Quand le serveur réémet seul le certificat, il y laisse aussi une ligne
-`REEMISSION resultat=reemis` ou `REEMISSION resultat=echec etape=<jeton>` (voir
-« Le certificat serveur expire »), sans adresse ni chemin.
+### Consulter le journal
 
-Chaque démarrage y laisse une ligne `CERTIFICAT echeance=… jours=… adresse=…` :
-l'échéance du certificat (`valide`, `a-renouveler`, `urgent`, `expire`,
-`inconnue`), le nombre de jours qui restent, et si le certificat couvre encore
-une adresse du PC (`conforme`, `changee`, `indetermine`). Le serveur la
-réécrit ensuite quand l'état change, et une fois par jour tant qu'il n'est pas
-normal (`valide` et `conforme`) : un état anormal figure donc toujours dans un
-extrait récent. Jamais l'adresse elle-même.
-
-Il tourne et se purge exactement comme l'autre journal : archivé au-delà de
-5 Mo ou d'un mois, et plus aucune ligne conservée au-delà de six mois
-(`"conservation_journaux_mois"`, voir plus haut). Une seule durée vaut pour
-les deux fichiers.
-
-Un envoi de bilan qui s'arrête en pleine émission (tablette mise en veille,
-Wi-Fi perdu) et reste silencieux plus de deux minutes est abandonné par le
-serveur : `technique.log` porte alors la ligne `DEPOT refus
-motif=transfert-interrompu`, sans adresse. La tablette garde le bilan et le
-renvoie, qu'elle ait reçu ou non la réponse du serveur. Un bilan que le PC a
-déjà n'est pas écrit une seconde fois : la ligne est alors `DEPOT deja-recu`. Un
-envoi lent mais qui avance n'est jamais coupé, quelle que soit sa durée. Une
-connexion que le navigateur ouvre par anticipation et n'utilise pas ne laisse
-aucune ligne.
-
-Pour le désactiver (il ne devrait pas y avoir de raison, mais le retour en
-arrière existe) : ouvrir `config.json` à la racine, ajouter ou mettre à
-`false` la ligne `"journal_technique"`, enregistrer, relancer le serveur. Le
-fichier déjà écrit peut rester tel quel ; il n'est simplement plus alimenté.
+`journal.log`, dans le même dossier, note chaque demande et chaque erreur.
+Il nomme les fichiers des bilans : **ne l'envoyez à personne.**
+Aucune ligne n'y est gardée plus de six mois, tant que le PC tourne.
 
 ### La page d'état
 
-Une page de diagnostic, en lecture seule, pour nommer un incident en une
-minute pendant une séance d'assistance. Sur le PC du cabinet, dans un
-navigateur : `https://localhost:8000/etat` (remplacer `8000` par le port de
-`config.json`), avec l'identifiant et le mot de passe habituels. Sans eux, la
-page répond « non autorisé » comme tout le reste : seule la sonde de santé
-`/sante` est ouverte à tous.
-
-Elle dit, ligne à ligne :
-
-- **Version** — la même que celle du pied de formulaire et de `technique.log` ;
-- **Serveur démarré le** — la date du dernier démarrage (la ligne `ARRET` du
-  journal n'est presque jamais écrite : cette date la remplace) ;
-- **Dernier bilan reçu** — « aucun depuis le démarrage » tant que rien n'est
-  arrivé ; la valeur est perdue à chaque redémarrage ;
-- **Espace libre** du disque qui porte le dossier des PDF ;
-- **Certificat valable jusqu'au** — avec les jours restants, et la mention
-  « à renouveler » sous 30 jours (voir « Le certificat serveur expire ») ;
-- **Échéance du certificat** — `valide`, `a-renouveler`, `urgent`, `expire` ou
-  `inconnue`, avec la phrase qui dit quoi faire (voir « Le certificat serveur
-  expire ») ; la même valeur que la ligne `CERTIFICAT` de `technique.log` ;
-- **Réémission du certificat** — `aucune` (rien n'a été nécessaire depuis le
-  démarrage), `reemis`, `echec` ou `desactivee` (réglage
-  `reemission_automatique` à `false` : aucune réémission ne viendra, le geste est
-  manuel), avec la phrase qui dit quoi faire (voir « Le certificat serveur
-  expire ») ; elle vient de la réémission automatique et se remet à `aucune` (ou à
-  `desactivee`) à chaque démarrage du serveur ;
-- **Empreinte du certificat** — la même que celle des lignes `DEMARRAGE` de
-  `technique.log` ;
-- **Adresse du PC et certificat** — `conforme` (le certificat couvre une
-  adresse que le PC porte), `adresse changée` (il n'en couvre aucune que le PC
-  porte en ce moment : soit l'adresse a changé, et il faut suivre « L'adresse
-  du PC a changé » plus haut ; soit une interface réseau est débranchée, Wi-Fi
-  coupé ou câble arraché sous Windows, et il suffit de la rebrancher puis de
-  recharger la page) ou `indéterminé` (rien à comparer : le certificat ne
-  porte que `localhost`, ou il n'a pas pu être lu) ;
-- **Identité du cabinet** — « non renseignée » signifie que l'export des
-  bilans est refusé : lancer `python serveur/serveur.py --config` ;
-- **Licence** — « inactive » pour un cabinet sans abonnement géré (le cas du cabinet
-  pilote : rien n'est actif) ; sinon le mode (`avertir` ou `exiger`) puis l'état :
-  « valide jusqu'au … », « en grâce » (avec le dernier jour d'export), « expirée »,
-  « aucune licence trouvée » ou « licence illisible ou refusée » (le motif, en un mot,
-  est dans `technique.log`, ligne `LICENCE`). Dans tous les cas sauf « expirée » en mode
-  `exiger`, l'export reste possible. Si le mode affiché est « inactive » alors que le
-  cabinet devrait avoir un abonnement géré, vérifier l'orthographe du réglage
-  `licence_mode` (`docs/configuration.md`, §9). La fiche de l'éditeur est
-  `docs/cle-licence.md` ;
-- **Mise à jour** — où en est la dernière mise à jour du serveur
-  (`docs/mise-a-jour.md`) : « aucune mise à jour enregistrée » tant que la tâche de
-  mise à jour n'a jamais tourné (c'est le cas d'un poste neuf, jusqu'à son premier
-  passage, trois minutes après le démarrage) ; ensuite l'étape (`repos` : rien en cours),
-  le dernier résultat (`appliquee`, `revenue` : défaite seule, `refusee`, `reportee`), un
-  code en majuscules qui dit pourquoi, la version concernée, la date, et « **dernier
-  contrôle le …** » : la date du dernier contrôle réussi auprès de l'adresse de
-  publication. **`reportee` avec le code `DESACTIVEE` est l'état normal d'un poste dont
-  la mise à jour n'est pas activée, ce n'est pas une panne** ; `HORS_PLAGE` dit qu'une
-  version attend la nuit. Si la date du dernier contrôle a plus d'une demi-journée alors
-  que la mise à jour est activée, regarder la tâche `BilanPosturo-MiseAJour` et le réseau.
-  **`echec-retour`** ou **`état illisible`** demandent une intervention : lancer
-  `python serveur\maj.py etat` et suivre `docs/mise-a-jour.md` ;
-- les **30 dernières lignes de `technique.log`**.
-
-Rien de ce qui s'y lit n'identifie une patiente, un patient, un fichier ou une
-adresse : elle peut être photographiée ou copiée dans un courriel, comme
-`technique.log`. Elle n'écrit rien et ne déclenche rien.
-
-Pour la lire par un programme, la demander avec l'en-tête
-`Accept: application/json`.
-
-Pour la désactiver : dans `config.json`, ajouter ou mettre à `false` la ligne
-`"page_etat"`, puis arrêter et relancer la tâche planifiée. `/etat` répond
-alors comme avant son existence (« non autorisé » sans identifiants, « type de
-fichier non servi » avec).
+Sur le PC, ouvrez `https://localhost:8000/etat`.
+Tapez l'identifiant et le mot de passe du cabinet.
+La page dit en clair ce qui va et ce qui ne va pas.
+Elle ne montre aucun nom de patient ni aucune adresse.
+Une capture d'écran peut être envoyée au support.
 
 ### Fichiers à ne jamais diffuser
 
-- `autorite-cle.pem` — permet de fabriquer de faux certificats
-- `cle.pem` — clé du serveur
-- `config.json` — contient l'empreinte du mot de passe
-- `licence-abonnement.json` — la licence d'abonnement : elle nomme le cabinet
-  (`cabinet-NN`). Pas un secret, mais jamais dans un dépôt. À reprendre, avec
-  `config.json`, lors d'un remplacement de PC
-
-À exclure de tout dépôt Git.
-
----
-
-## Aide-mémoire
-
-| | |
-|---|---|
-| Adresse tablette | `https://192.168.1.13:8000` |
-| Arrivée des bilans | `C:\Bilan_entrants` |
-| Dossier du projet | `C:\BilanPosturo` |
-| Démarrer | `demarrer-serveur.bat` |
-| Arrêter | Fermer la fenêtre noire, ou `Ctrl+C` |
-| Secours | favori *Formulaire — secours V1*, ou `index-v1.html` |
+- `journal.log` — il nomme les bilans des patients
+- `config.json` — il contient l'empreinte du mot de passe
+- `cle.pem` et `autorite-cle.pem` — les clés du cabinet
+- `licence-abonnement.json` — il nomme le cabinet
+- le dossier des bilans — des données de santé

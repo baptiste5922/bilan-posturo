@@ -147,7 +147,8 @@ class ParametreDeConfiguration(unittest.TestCase):
 
 
 class Documentation(unittest.TestCase):
-    """Les trois documents disent la durée, et plus « pas en durée »."""
+    """Les documents disent la durée, et plus « pas en durée ». Depuis C9-T4, la partie
+    technique vit dans docs/exploitation.md et le mode d'emploi est au praticien seul."""
 
     RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -156,13 +157,14 @@ class Documentation(unittest.TestCase):
             return f.read()
 
     def test_la_cle_est_documentee_partout(self):
-        for chemin in (("README.md",), ("docs", "Mode_emploi.md"),
+        for chemin in (("README.md",), ("docs", "exploitation.md"),
                        ("docs", "USER-GUIDE.md")):
             with self.subTest(document=chemin[-1]):
                 self.assertIn("conservation_journaux_mois", self.lire(*chemin))
 
     def test_plus_de_pas_en_duree(self):
-        for chemin in (("docs", "Mode_emploi.md"), ("docs", "USER-GUIDE.md")):
+        for chemin in (("docs", "Mode_emploi.md"), ("docs", "exploitation.md"),
+                       ("docs", "USER-GUIDE.md")):
             texte = self.lire(*chemin)
             with self.subTest(document=chemin[-1]):
                 self.assertNotIn("pas en durée", texte)
@@ -183,13 +185,13 @@ class Documentation(unittest.TestCase):
         self.assertIn("Serveur arrêté", self.lire("docs", "LISEZMOI.txt"))
         self.assertIn("is stopped", self.lire("docs", "READ-ME-FIRST.txt"))
         self.assertIn("Exception, la première fois",
-                      self.lire("docs", "Mode_emploi.md"))
+                      self.lire("docs", "exploitation.md"))
         self.assertIn("Exception, the first time",
                       self.lire("docs", "USER-GUIDE.md"))
 
     def test_la_duree_documentee_est_celle_du_defaut(self):
         self.assertIn("{} par défaut".format(serveur.CONSERVATION_MOIS_DEFAUT),
-                      self.lire("docs", "Mode_emploi.md"))
+                      self.lire("docs", "exploitation.md"))
         self.assertIn("{} by default".format(serveur.CONSERVATION_MOIS_DEFAUT),
                       self.lire("docs", "USER-GUIDE.md"))
 

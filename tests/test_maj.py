@@ -468,14 +468,24 @@ class ListeDerivee(unittest.TestCase):
         refuses = [c for c in chemins if not maj.chemin_admis(c)]
         self.assertEqual(refuses, [])
 
+    # C9-T4 (D5) : la traduction anglaise de la fiche d'installation ne part plus. `maj.py` ne
+    # change pas : son entrée reste admise, un paquet d'avant la porte encore. Seule exception,
+    # et gardée à l'envers : si le fichier revenait dans le paquet, ce test rougirait.
+    ADMIS_MAIS_NON_LIVRES = ("READ-ME-FIRST.txt",)
+
     def test_chaque_entree_de_la_liste_blanche_apparait_dans_le_paquet(self):
         chemins = self.chemins_du_paquet()
         for prefixe in maj.PREFIXES_ADMIS:
             with self.subTest(prefixe=prefixe):
                 self.assertTrue([c for c in chemins if c.startswith(prefixe)])
+        for nom in self.ADMIS_MAIS_NON_LIVRES:
+            with self.subTest(non_livre=nom):
+                self.assertIn(nom, maj.FICHIERS_RACINE_ADMIS)
+                self.assertNotIn(nom, chemins)
         for nom in maj.FICHIERS_RACINE_ADMIS:
-            with self.subTest(fichier=nom):
-                self.assertIn(nom, chemins)
+            if nom not in self.ADMIS_MAIS_NON_LIVRES:
+                with self.subTest(fichier=nom):
+                    self.assertIn(nom, chemins)
 
     def test_maj_py_est_dans_le_paquet(self):
         self.assertIn("serveur/maj.py", self.chemins_du_paquet())

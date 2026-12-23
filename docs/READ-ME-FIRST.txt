@@ -1,8 +1,8 @@
 POSTURAL ASSESSMENT — Installing on the practice PC
 ====================================================
 
-English translation of LISEZMOI.txt, which is the version shipped
-to the practice and the reference for installation.
+NOT SHIPPED IN ANY PACKAGE. Translation of the documentation as it
+stood before task C9-T4; the French files are the reference.
 
 Folder named BilanPosturo-poste-nu-...: install NOTHING, go
 straight to the BARE PC section below.

@@ -8,8 +8,8 @@ chaque fois que l'adresse IP du PC change. En passant par une autorité, seule
 l'autorité est installée sur les appareils, une fois pour toutes : changer
 d'adresse ne demande plus qu'à regénérer le certificat serveur côté PC.
 
-    python3 serveur/generer_autorite.py 192.168.1.13
-    python3 serveur/generer_autorite.py 192.168.1.11 192.168.1.13
+    python3 serveur/generer_autorite.py <adresse>
+    python3 serveur/generer_autorite.py <adresse> <seconde adresse>
 
 Produit dans le dossier du projet :
     autorite.crt        à installer sur la tablette et sur le PC

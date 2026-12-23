@@ -1,154 +1,54 @@
 BILAN POSTUROLOGIQUE — Installation sur le PC du cabinet
 =========================================================
 
-Dossier nommé BilanPosturo-poste-nu-… : n'installez RIEN, allez
-directement à la section POSTE NU, plus bas.
+Pour l'usage de chaque jour et les pannes, lire
+docs\Mode_emploi.md.
 
-Ce dossier contient tout le nécessaire. Rien d'autre à installer
-que Python 3 (python.org), plus une bibliothèque servant
-uniquement aux certificats.
-
-Python doit être installé pour tous les utilisateurs : à
-l'installation, choisir « Customize installation » puis cocher
-« Install Python for all users » (il se place alors dans
-C:\Program Files). Le serveur tourne sous le compte SYSTEM de
-Windows : un Python installé pour l'utilisateur seul se trouve
-dans son profil, où n'importe quel programme de sa session peut
-le modifier. L'installation du démarrage automatique (étape 9) le
-refuse, avec un message qui dit quoi faire.
+Dossier sans fichier "Installer" : c'est un paquet de mise à
+jour, il s'installe avec le support.
 
 
-PREMIÈRE INSTALLATION — dans l'ordre
+POSTE NU — un PC Windows sans Python
 ------------------------------------
 
-1. Renommer ce dossier en :  BilanPosturo
-   et le placer à la racine d'un disque : C:\BilanPosturo. Pas
-   dans Téléchargements, Documents ni Bureau : un programme de la
-   session du praticien pourrait renommer ces dossiers, et
-   l'installateur du démarrage automatique (étape 9) le refuse.
+Ce dossier porte son propre Python, et l'identité du cabinet déjà
+préparée : il n'y a RIEN d'autre à installer. Il ne se met jamais
+à jour tout seul : il ne sert qu'à installer.
 
-2. Ouvrir un terminal (PowerShell sous Windows) et s'y placer :
-
-       cd C:\BilanPosturo
-
-3. Installer la bibliothèque qui fabrique les certificats :
-
-       python3 -m pip install cryptography
-
-4. Définir l'identifiant et le mot de passe :
-
-       python3 serveur/serveur.py --config
-
-5. Relever l'adresse IP de ce PC (commande : ipconfig) et la
-   RÉSERVER sur la box, pour qu'elle ne change plus.
-
-6. SEULEMENT ENSUITE, générer le certificat de chiffrement avec
-   cette adresse :
-
-       python3 serveur/generer_autorite.py 192.168.1.42
-
-   L'ordre compte : le certificat est lié à l'adresse IP. S'il est
-   créé avant que l'adresse soit fixée, il faudra le refaire.
-
-7. Installer autorite.crt sur la tablette et sur ce PC, sans quoi
-   le navigateur refusera la connexion :
-
-       Android — Réglages, Sécurité, Chiffrement et identifiants,
-                 Installer depuis la mémoire, Certificat CA
-       Windows — dans une console PowerShell ouverte EN
-                 ADMINISTRATEUR (le magasin du PC, sans boîte de
-                 dialogue, quel que soit le compte qui s'en sert) :
-                 Import-Certificate -FilePath autorite.crt
-                 -CertStoreLocation Cert:\LocalMachine\Root
-
-   L'autorité du cabinet ne certifie que le réseau local : une
-   adresse publique est refusée à l'étape 6, et une autorité créée
-   à partir de maintenant ne vaut pour aucun site d'Internet, même
-   si sa clé était volée.
-
-8. Démarrer :
-
-       python3 serveur/serveur.py
-
-   L'adresse affichée doit commencer par https.
-
-9. Installer le démarrage automatique, pour ne plus avoir à lancer
-   le serveur à la main. Ouvrir une console PowerShell EN
-   ADMINISTRATEUR (menu Démarrer, taper PowerShell, puis
-   « Exécuter en tant qu'administrateur »), se placer dans le
-   dossier et lancer :
-
-       cd C:\BilanPosturo
-       .\installer-demarrage.ps1
-
-   Le script contrôle d'abord les droits de ce que le serveur
-   exécutera, puis les pose lui-même sur le dossier de
-   l'application. Si Python n'est pas installé pour tous les
-   utilisateurs, il refuse : réinstaller Python comme indiqué plus
-   haut, ou donner le chemin d'une installation qui l'est :
-
-       .\installer-demarrage.ps1 -Python "C:\Program Files\Python313\pythonw.exe"
-
-   Le serveur démarre alors avec le PC, même sans session ouverte,
-   et se relance tout seul s'il s'arrête. Le script ouvre aussi le
-   port dans le pare-feu et affiche l'adresse à utiliser sur la
-   tablette.
-
-   Après cette étape, le dossier de l'application n'est plus
-   modifiable par un compte ordinaire. Les commandes qui y
-   écrivent se lancent dans une console administrateur, avec le
-   CHEMIN COMPLET du python.exe que l'installateur a contrôlé
-   (celui qui est à côté du pythonw.exe de sa ligne « Python : »),
-   jamais avec « python » seul : le Python du PATH n'a pas été
-   contrôlé, et un programme de la session a pu le modifier. Par
-   exemple :
-
-       & "C:\Program Files\Python313\python.exe" serveur\serveur.py --config
-       demarrer-serveur.bat "C:\Program Files\Python313\python.exe"
-
-   Sans ce chemin, demarrer-serveur.bat refuse de démarrer en
-   console administrateur.
-
-
-POSTE NU — un PC Windows sans Python (paquet « poste nu »)
------------------------------------------------------------
-
-Le paquet « poste nu » (BilanPosturo-poste-nu-cabinet-NN-AAAA-MM-JJ.zip, fabriqué
-par l'éditeur pour ce cabinet) remplace les étapes 1 à 6, 8 et 9
-ci-dessus : il porte son propre Python, et l'identité du cabinet
-déjà préparée. L'étape 7 reste à faire pour la TABLETTE : l'autorité
-s'y installe toujours à la main (voir plus haut).
-Il ne se met jamais à jour tout seul : il ne sert qu'à installer.
-
-Avant de commencer : le disque du PC doit être protégé (BitLocker ou
-« chiffrement de l'appareil » de Windows), et la box doit permettre de
-réserver l'adresse du PC.
+Avant de commencer : le disque du PC doit être protégé (BitLocker
+ou « chiffrement de l'appareil » de Windows), et la box doit
+permettre de réserver l'adresse du PC.
 
 1. Ouvrir le menu du fichier .zip (bouton droit) et choisir
    « Extraire tout… ». Dans la case du dossier de destination,
-   effacer ce qui est proposé, taper C:\ puis « Extraire ». Le dossier doit se trouver à la racine
-   du disque (C:\BilanPosturo-poste-nu-…), nulle part ailleurs : ni
-   Bureau, ni Documents, ni Téléchargements. Ne plus le déplacer ni
-   le renommer après l'installation.
+   effacer ce qui est proposé, taper C:\ puis « Extraire ». Le
+   dossier doit se trouver à la racine du disque
+   (C:\BilanPosturo-poste-nu-…), nulle part ailleurs : ni Bureau,
+   ni Documents, ni Téléchargements. Ne plus le déplacer ni le
+   renommer après l'installation.
 
 2. Ouvrir ce dossier et double-cliquer sur « Installer » (type
-   « Script de commande Windows »). Si Windows demande confirmation
-   avant d'ouvrir un fichier venu d'Internet, confirmer. S'il refuse
-   de l'ouvrir, ne rien désactiver : appeler le support.
+   « Script de commande Windows »). Si Windows demande
+   confirmation avant d'ouvrir un fichier venu d'Internet,
+   confirmer. S'il refuse de l'ouvrir, ne rien désactiver :
+   appeler le support.
 
 3. Répondre « Oui » à l'autorisation d'administrateur.
 
 4. Une seconde fenêtre s'ouvre. Elle demande seulement :
-   - un numéro, si le PC est relié au réseau de deux façons (Wi-Fi
-     et câble) : celui du réseau du cabinet ;
+   - un numéro, si le PC est relié au réseau de deux façons
+     (Wi-Fi et câble) : celui du réseau du cabinet ;
    - « oui », une fois l'adresse affichée RÉSERVÉE dans la box ;
    - l'identifiant, puis le mot de passe deux fois : c'est le
      praticien qui les tape. Le mot de passe compte 8 caractères
      au moins ; rien ne s'affiche en le tapant.
 
-5. À la fin, la fenêtre affiche l'adresse à ouvrir sur la tablette
-   (https://…). Installer d'abord l'autorité sur la tablette : le
-   fichier est dans le dossier « Pour la tablette », sur le Bureau.
+5. À la fin, la fenêtre affiche l'adresse à ouvrir sur la
+   tablette (https://…). Installer d'abord l'autorité sur la
+   tablette : le fichier autorite.crt est dans le dossier « Pour
+   la tablette », sur le Bureau. Sous Android : Réglages,
+   Sécurité, Chiffrement et identifiants, Installer depuis la
+   mémoire, Certificat CA.
 
    Si la fenêtre dit « ATTENTION : Windows classe ce reseau
    'Public' » : la tablette ne joindra pas le PC. Passer le réseau
@@ -156,27 +56,32 @@ réserver l'adresse du PC.
    connexion). Rien à réinstaller.
 
 Si l'installation s'arrête (erreur, fenêtre fermée, PC éteint),
-relire le message, puis double-cliquer de nouveau sur « Installer » :
-elle reprend. Ce qui est acquis n'est pas redemandé. Si la fenêtre
-dit que le PC porte déjà une installation, taper « oui ». Le fichier
-installation.log, dans le même dossier, peut être envoyé au support :
-il ne contient ni adresse, ni nom, ni mot de passe.
+relire le message, puis double-cliquer de nouveau sur
+« Installer » : elle reprend. Ce qui est acquis n'est pas
+redemandé. Si la fenêtre dit que le PC porte déjà une
+installation, taper « oui ». Le fichier installation.log, dans le
+même dossier, peut être envoyé au support : il ne contient ni
+adresse, ni nom, ni mot de passe.
 
-Si la PREMIÈRE installation s'arrête sur une erreur, ce qu'elle avait
-posé (démarrage automatique, règle de pare-feu, autorité du PC, dossier
-« Pour la tablette ») est retiré aussitôt ; la configuration et les clés
-restent, et rien n'est à retaper. Une installation déjà en service, même
-apparue pendant que la fenêtre attendait, n'est jamais défaite. Si la
-fenêtre a été fermée par sa croix, ou si le PC s'est éteint, rien n'a pu
-être retiré : relancer « Installer » suffit.
+Si la PREMIÈRE installation s'arrête sur une erreur, ce qu'elle
+avait posé (démarrage automatique, règle de pare-feu, autorité du
+PC, dossier « Pour la tablette ») est retiré aussitôt ; la
+configuration et les clés restent, et rien n'est à retaper. Une
+installation déjà en service, même apparue pendant que la fenêtre
+attendait, n'est jamais défaite. Si la fenêtre a été fermée par sa
+croix, ou si le PC s'est éteint, rien n'a pu être retiré :
+relancer « Installer » suffit.
 
-Terminer l'installation avant de quitter le PC : tant qu'elle n'est
-pas allée au bout, le fichier de configuration peut rester lisible et
-modifiable par la session Windows.
+Terminer l'installation avant de quitter le PC : tant qu'elle
+n'est pas allée au bout, le fichier de configuration peut rester
+lisible et modifiable par la session Windows.
 
-En secours, si le double-clic ne fonctionne pas, les mêmes scripts se
-lancent à la main, dans une console WINDOWS POWERSHELL (pas
-PowerShell 7) ouverte EN ADMINISTRATEUR :
+
+EN SECOURS, SI LE DOUBLE-CLIC NE FONCTIONNE PAS
+-----------------------------------------------
+
+Les mêmes scripts se lancent à la main, dans une console WINDOWS
+POWERSHELL (pas PowerShell 7) ouverte EN ADMINISTRATEUR :
 
        Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
        cd C:\<dossier du paquet>
@@ -184,39 +89,33 @@ PowerShell 7) ouverte EN ADMINISTRATEUR :
        .\preparer-poste.ps1
        .\installer-demarrage.ps1 -Python "<chemin affiché à la fin>"
 
-La seconde commande est écrite, avec le chemin exact du Python, à la
-fin de la première. Ne pas s'en servir pendant qu'une fenêtre
+La seconde commande est écrite, avec le chemin exact du Python, à
+la fin de la première. Ne pas s'en servir pendant qu'une fenêtre
 « Installer » est ouverte : la fermer d'abord.
 
-POUR RETIRER L'APPLICATION DE CE PC : vérifier d'abord sur la tablette
-qu'aucun bilan n'attend l'envoi (un bilan encore en attente ne partirait
-plus). Puis, hors consultation, ouvrir le même
-dossier, double-cliquer sur « Desinstaller », répondre « Oui », puis
-taper « desinstaller ». Sont retirés : le démarrage automatique, la
-règle de pare-feu, l'autorité du magasin de ce PC, les fichiers de « Pour
-la tablette » et le Python embarqué. RESTENT dans le dossier les
-bilans, la configuration et les clés : ne pas le supprimer sans avoir
-mis les bilans à l'abri. L'autorité reste aussi sur chaque tablette, à
-retirer à la main (Réglages, Sécurité, Chiffrement et identifiants,
-Identifiants de confiance, onglet Utilisateur). « Installer » remet
-l'application en service avec la même autorité.
 
+POUR RETIRER L'APPLICATION DE CE PC
+-----------------------------------
 
-CHAQUE MATIN
-------------
-
-   Rien à faire : le serveur démarre avec le PC.
-
-   Si le démarrage automatique n'a pas été installé (étape 9), il
-   faut double-cliquer chaque matin sur demarrer-serveur.bat et
-   laisser la fenêtre ouverte toute la journée ; la fermer coupe
-   le service.
+Vérifier d'abord sur la tablette qu'aucun bilan n'attend l'envoi
+(un bilan encore en attente ne partirait plus). Puis, hors
+consultation, ouvrir le même dossier, double-cliquer sur
+« Desinstaller », répondre « Oui », puis taper « desinstaller ».
+Sont retirés : le démarrage automatique, la règle de pare-feu,
+l'autorité du magasin de ce PC, les fichiers de « Pour la
+tablette » et le Python embarqué. RESTENT dans le dossier les
+bilans, la configuration et les clés : ne pas le supprimer sans
+avoir mis les bilans à l'abri. L'autorité reste aussi sur chaque
+tablette, à retirer à la main (Réglages, Sécurité, Chiffrement et
+identifiants, Identifiants de confiance, onglet Utilisateur).
+« Installer » remet l'application en service avec la même
+autorité.
 
 
 ENTRE DEUX PATIENTS
 -------------------
 
-   Sur la tablette, cliquer sur « Nouveau bilan ».
+   Sur la tablette, toucher « Nouveau bilan ».
    Recharger la page ne suffit pas : le bilan précédent serait
    proposé à la restauration.
 
@@ -233,53 +132,9 @@ OÙ VONT LES FICHIERS
    journal.log, config.json et cle.pem ne doivent JAMAIS être
    copiés, envoyés ni partagés. technique.log, lui, peut être
    envoyé au support : il ne contient aucune donnée de patient.
-   Le dossier bilans/ doit en revanche être inclus dans la
+   Le dossier des bilans doit en revanche être inclus dans la
    sauvegarde du cabinet.
 
-   Pour envoyer les PDF ailleurs que dans bilans/, modifier la
-   ligne "dossier_pdf" de config.json.
-
-
-EN CAS DE PROBLÈME
-------------------
-
-   Mot de passe oublié
-       python3 serveur/serveur.py --config
-
-   La tablette affiche « ERR_CONNECTION_REFUSED »
-       Le PC a répondu, mais le serveur n'y tourne pas. Ce n'est
-       donc pas le Wi-Fi. Vérifier sur le PC :
-
-           Get-ScheduledTask -TaskName BilanPosturo
-
-       Si l'état n'est pas « Running », le relancer :
-
-           Start-ScheduledTask -TaskName BilanPosturo
-
-       Si la tâche n'existe pas, le démarrage automatique n'a
-       jamais été installé : faire l'étape 9.
-
-   La tablette affiche « ERR_CONNECTION_TIMED_OUT »
-       Le PC n'a pas répondu du tout : il est éteint, sur un autre
-       réseau, ou l'adresse IP a changé. La relever (ipconfig), la
-       réserver sur la box, puis REFAIRE l'étape 6.
-
-   Un bandeau annonce des bilans en attente
-       Le serveur ne répondait pas au moment de l'envoi. Les
-       bilans sont conservés sur la tablette et partiront seuls
-       dès que le serveur répondra. Rien n'est perdu, rien à
-       transférer à la main : il suffit de remettre le serveur
-       en marche et de laisser la page ouverte.
-
-   Vérifier que le serveur tourne, depuis n'importe quel appareil
-   du cabinet : ouvrir https://<ip-du-pc>:8000/sante
-   La réponse {"etat":"ok"} signifie que le serveur répond.
-
-   Consulter journal.log : il indique si un bilan a été reçu
-   et à quelle heure. Au-delà de 5 Mo, ou d'un mois, il est
-   archivé en journal.log.1, et ainsi de suite. Aucune ligne
-   n'est conservée plus de six mois (réglable : voir le mode
-   d'emploi, « Consulter le journal »). Serveur arrêté, rien
-   n'est purgé : le rattrapage a lieu au démarrage suivant.
-
-
+   Les deux journaux ne gardent aucune ligne plus de
+   six mois. Serveur arrêté, rien n'est purgé : le rattrapage a
+   lieu au démarrage suivant.

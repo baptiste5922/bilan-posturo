@@ -176,7 +176,7 @@ checks it, and refuses with the gesture to make, before changing anything:
   of the checked `python.exe`**, never the one found through `PATH`.
 
 `-Verifier` runs all these checks and changes nothing. Details and rollback:
-`docs/Mode_emploi.md`, `docs/USER-GUIDE.md`, `docs/recette-installation.md`.
+`docs/exploitation.md`, `docs/USER-GUIDE.md`, `docs/recette-installation.md`.
 
 ## Configuration
 
@@ -190,8 +190,8 @@ checks it, and refuses with the gesture to make, before changing anything:
 | `mot_de_passe` | PBKDF2 digest, never the password itself |
 | `certificat` / `cle_privee` | Paths to the TLS files |
 | `journal_technique` | `true` by default; `false` turns off the second, non-identifying log (see below) |
-| `page_etat` | `true` by default; `false` switches off the authenticated diagnostic page `GET /etat`, which then answers as if it did not exist. Only `true` enables it. The page is read-only (version, start time, last delivery, free disk, certificate expiry and renewal status, practice identity, state of the last software update, last lines of `technique.log`) and shows no address or file name; details in `docs/Mode_emploi.md`, "La page d'état" |
-| `reemission_automatique` | `true` by default; `false` stops the server from reissuing its own certificate as it nears expiry (and from ever opening the authority's key); the status page then reads `desactivee` and points to the manual reissue. Only `true` enables it. The new certificate keeps the same key, authority and addresses, is checked by TLS against `autorite.crt` before it is served, and the old one is kept as `certificat.precedent.pem`; details in `docs/Mode_emploi.md`, "Le certificat serveur expire" |
+| `page_etat` | `true` by default; `false` switches off the authenticated diagnostic page `GET /etat`, which then answers as if it did not exist. Only `true` enables it. The page is read-only (version, start time, last delivery, free disk, certificate expiry and renewal status, practice identity, state of the last software update, last lines of `technique.log`) and shows no address or file name; details in `docs/exploitation.md`, "La page d'état" |
+| `reemission_automatique` | `true` by default; `false` stops the server from reissuing its own certificate as it nears expiry (and from ever opening the authority's key); the status page then reads `desactivee` and points to the manual reissue. Only `true` enables it. The new certificate keeps the same key, authority and addresses, is checked by TLS against `autorite.crt` before it is served, and the old one is kept as `certificat.precedent.pem`; details in `docs/exploitation.md`, "Le certificat serveur expire" |
 | `conservation_journaux_mois` | Retention of both logs, in months of 30 days: an integer from 1 to 120, `6` by default (anything else falls back to 6). Each log is archived past 5 MB or one month; an archive is deleted once its first line is older than this minus one day; checked at startup, at each rotation, at most once a day on write, and every six hours while the server runs |
 | `licence_mode` | `inactive` by default, and for any other value (a typo never refuses an export). `avertir` shows banners about the subscription but never refuses; `exiger` also refuses to produce a **new** assessment once the licence has been expired for more than 30 days, on both the PC's and the tablet's clocks. Read at startup; the licence file `licence-abonnement.json` is re-read on each request. Details: `docs/configuration.md`, section 9; publisher's sheet: `docs/cle-licence.md` (French) |
 | `mise_a_jour` | Block read by `serveur/maj.py` only; the server ignores it. `client`: `cabinet-NN`, the client this PC belongs to (required to apply a package; a package signed for another client is refused). `adresse`: the HTTPS address of the update package, ending in `.zip` — absent or `""` means **update disabled, no connection ever made**. `plage`: `"HH:MM-HH:MM"`, default `"20:00-07:00"`, the hours in which an update may be applied. `calme_minutes`: 1 to 240, default `30`, minutes without any request the server must have seen. `au_demarrage`: `true` by default, allows an update outside the range just after the system started (see the caveat on Windows Fast Startup in `docs/mise-a-jour.md`). `proxy`: `""` or `http://host:port`, the only proxy ever used (the environment is never read). A wrong value is never replaced by its default: nothing is applied. Details in `docs/configuration.md`, section 8, and `docs/mise-a-jour.md` (French) |
@@ -389,8 +389,10 @@ to package (`docs/configuration.md`, §7).
 
 The code is in French, and so are the two documents the practice actually uses:
 the software is deployed in a French practice and its sole user works in
-French. `docs/USER-GUIDE.md` and `docs/READ-ME-FIRST.txt` are English translations
-of those, kept alongside rather than in place of them.
+French. Those two are the only documents a package carries; the technical
+documentation is `docs/exploitation.md`. `docs/USER-GUIDE.md` and
+`docs/READ-ME-FIRST.txt` are older English translations, kept in the repository
+and not shipped.
 
 ---
 
