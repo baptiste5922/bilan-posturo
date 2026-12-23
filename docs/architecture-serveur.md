@@ -196,7 +196,9 @@ qui en importe quatre fonctions, **et avec `installation.py`** (C3-T3b, le modul
 `sddl_est_protege`, `proprietaire_windows`, `decoder_sortie_icacls` et `chemin_systeme32`, ainsi
 que `forme_comparable`, `chemin_contient`, `motif_refus_racine_web` et `resoudre_dossier_pdf`
 (extraite de `demarrer()` : l'installateur et le serveur calculent le dossier des bilans par la
-même fonction), et lit `CONFIG`, `CONFIG_DEFAUT`, `NOM_AUTORITE_CLE`, `NOM_AUTORITE_CERT`.
+même fonction), `lire_certificat` (C3-T3d2 : `certificat` décide par elle de conserver un certificat
+en place, sans le refaire) et les deux SID `SID_SYSTEME` et `SID_ADMINISTRATEURS`, et lit
+`CONFIG`, `CONFIG_DEFAUT`, `NOM_AUTORITE_CLE`, `NOM_AUTORITE_CERT`.
 Renommer l'une de ces entrées casse l'installateur : `tests/test_installation.py` le garde.
 
 **Serveur.** Une sous-bannière, puis les deux classes. La sous-bannière

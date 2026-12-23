@@ -101,6 +101,16 @@ def cryptography_absente():
     return importlib.util.find_spec("cryptography") is None
 
 
+# LibreSSL (le Python d'Apple, /usr/bin/python3 du Mac) refuse toute chaîne dont l'autorité porte
+# une contrainte de noms IP, même la plus simple (mesuré le 20 décembre 2026, C3-T3d2) : une
+# autorité neuve du cabinet en porte une, donc les épreuves qui font accepter une telle chaîne à un
+# vrai client TLS ne jugent rien sous LibreSSL. La CI (OpenSSL, trois systèmes) les juge ; le
+# cabinet y est (le Python de python.org embarque OpenSSL). UNE définition, pour tous les tests.
+SOUS_OPENSSL = unittest.skipIf(
+    ssl.OPENSSL_VERSION.startswith("LibreSSL"),
+    "LibreSSL ne juge pas les contraintes de noms IP : la CI (OpenSSL) les juge")
+
+
 def attendre_ligne_technique(dossier, sous_chaine, limite=10):
     """Attend, de façon bornée et sans tolérance, qu'une ligne contenant
     sous_chaine apparaisse dans technique.log.

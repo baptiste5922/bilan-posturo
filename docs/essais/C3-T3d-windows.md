@@ -120,10 +120,134 @@ Attendu : refus à l'étape 2, « Le dossier de l'application passe par un lien 
 
 ## 5. Retour à l'état neuf
 
+Console administrateur. **Dans cet ordre** : l'empreinte de l'autorité se lit dans `autorite.crt`,
+qu'il faut donc retirer du magasin avant d'effacer le dossier d'essai. Sans `autorite.crt` (les
+parties d1 seules ont été jouées), les deux premières lignes ne font rien.
+
 ```powershell
-Remove-Item -Recurse "$env:ProgramFiles\BilanPosturo"
-Remove-Item -Recurse C:\BilanPosturo-essai
+$fichier = "C:\BilanPosturo-essai\autorite.crt"
+if (Test-Path $fichier) {
+    $empreinte = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $fichier).Thumbprint
+    Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$empreinte"
+}
+Remove-Item -Recurse -Force "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Pour la tablette" -ErrorAction SilentlyContinue
+Remove-NetFirewallRule -DisplayName "Bilan posturologique essai d2" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:ProgramFiles\BilanPosturo"
+Remove-Item -Recurse -Force C:\BilanPosturo-essai
 ```
+
+Vérifier : `Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -like "*Cabinet*" }` ne rend rien, et
+`dir "$([Environment]::GetFolderPath('CommonDesktopDirectory'))"` ne montre plus « Pour la tablette ».
+Un poste qui garde l'autorité ou ce dossier n'est plus « neuf » : `CertificatSousWindows` (la CI) s'y
+arrêterait sur « le poste n'est pas vierge », et le rejeu de 6.1 y répondrait « Certificat existant
+conservé » au lieu de refaire l'autorité. Sur la tablette, retirer aussi l'autorité installée
+(Paramètres, Sécurité, Chiffrement et identifiants, Identifiants de confiance ou Identifiants
+utilisateur, onglet Utilisateur, puis la supprimer).
+
+## 6. Partie d2 : l'autorité contrainte, Chrome, Edge et une vraie tablette
+
+**Écrite le 20 décembre 2026, reprise le 21 après la revue, à jouer par Baptiste.** Ne conditionne
+pas la fusion de d2 (la CI joue l'essentiel : autorité contrainte, magasin du PC, droits, seconde
+exécution) ; l'étape 6.3 conditionne **l'envoi d'un paquet au prospect** (critère 8.d2.8 du contrat).
+
+**Conditions de la VM.**
+- Windows 11 Pro neuve (§ « Poste d'essai »), **réseau en accès par pont** (« Bridged » ; une VM en NAT
+  n'est pas atteignable par la tablette), sur le même réseau que la tablette. Le réseau de la VM doit
+  être de catégorie « Privé » : `Get-NetConnectionProfile`, et si besoin
+  `Set-NetConnectionProfile -NetworkCategory Private`.
+- Une réservation d'adresse dans la box n'est pas nécessaire pour cet essai : répondre `oui` à la question de
+  l'étape 3 (ou passer `-ReservationFaite`) ; l'adresse n'a besoin de rester la même que pendant l'essai.
+- Une console **Windows PowerShell 5.1** ouverte en administrateur (voir §2), `cd C:\BilanPosturo-essai`.
+
+**6.0 Préparer le dossier d'essai de d2 (sur le Mac).** Le dossier du §0 n'a ni `formulaire\`, ni
+les roues de `cryptography` : sans eux, l'étape 5 (`proteger-racine`) refuse (le dossier `formulaire` est introuvable, `config.json` manque), et
+l'étape 6 aussi (« fournitures\roues est absent »). À ajouter, avant
+de copier sur la VM :
+
+```sh
+git ls-files -z -- formulaire | rsync -a --from0 --files-from=- ./ /tmp/essai-poste/
+cp -R ~/.cache/bilan-posturo/fournitures/roues /tmp/essai-poste/fournitures/
+ls /tmp/essai-poste/fournitures /tmp/essai-poste/fournitures/roues    # epingles.json, l'archive Python, 3 roues .whl
+```
+
+(`rapatrier`, au §0, a déjà téléchargé et vérifié les trois roues dans `.../fournitures/roues`.)
+Copier le tout sur la VM, en `C:\BilanPosturo-essai`, comme au §0. **L'étape 4 (l'identité et le mot de
+passe) n'existe pas avant d3** : `config.json` se crée à la main, une fois, en 6.1.
+
+**6.1 Exécution.**
+
+```powershell
+# a. Étapes 0 à 2 : pose le Python embarqué (déjà fait si le §2 a été joué, sans effet alors).
+.\preparer-poste.ps1 -ArreterApres 2
+
+# b. config.json, avec le Python embarqué qui vient d'être posé : choisir un identifiant et un
+#    mot de passe d'essai, sans identité de cabinet (ignorer l'avertissement qui en parle).
+& "C:\Program Files\BilanPosturo\python-3.14.11\python.exe" -B serveur\serveur.py --config
+
+# c. Les étapes 0 à 9. Ajouter -Adresse <ip> si le PC a plusieurs interfaces en service.
+.\preparer-poste.ps1 -ArreterApres 9
+```
+
+Attendu : l'adresse, l'adresse MAC et la passerelle s'affichent ; la confirmation de la réservation dans
+la box est demandée (répondre `oui`) ; les étapes 5 à 9 passent ; le dossier `Pour la tablette` du
+bureau public contient **deux** fichiers seulement, `autorite.crt` et `Installer sur la tablette.txt`.
+Aucun dossier `.roues-*` ne reste à la racine. **Relancer (c)** : « Certificat existant conserve », et
+les dates de `autorite.crt` et `certificat.pem` ne changent pas.
+
+**6.2 Chrome ET Edge sur le PC.** Console administrateur : le lanceur refuse le Python du PATH (qui
+n'existe d'ailleurs pas sur un poste nu) et veut le chemin complet de celui que l'installateur a posé :
+
+```powershell
+.\demarrer-serveur.bat "C:\Program Files\BilanPosturo\python-3.14.11\python.exe"
+```
+
+Laisser la fenêtre ouverte. Ouvrir `https://localhost:8000/etat` dans Chrome, puis dans Edge, **sans**
+les avoir configurés. Attendu : **aucun avertissement de certificat** dans l'un ni dans l'autre (le
+magasin du PC, `LocalMachine\Root`, suffit aux deux), puis une demande d'identifiant et de mot de
+passe, ceux de 6.1.b : ce n'est pas un avertissement de certificat, c'est la page qui attend ses
+identifiants. À consigner : versions de Chrome et d'Edge.
+
+**6.3 Une vraie tablette Android.** Le serveur de 6.2 tourne toujours.
+
+1. Autoriser le port dans le pare-feu de la VM (la règle du cabinet vient de `installer-demarrage.ps1`,
+   que d2 ne lance pas ; le nom est différent pour ne pas se confondre avec elle). À la place, répondre
+   « Réseaux privés » à la fenêtre de Windows qui s'ouvre au premier lancement du serveur donne le même
+   résultat, mais la règle explicite est reproductible :
+   ```powershell
+   New-NetFirewallRule -DisplayName "Bilan posturologique essai d2" -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow -Profile Private
+   ```
+   Elle se retire à la fin (§5 le fait) ou tout de suite par
+   `Remove-NetFirewallRule -DisplayName "Bilan posturologique essai d2"`. Sans elle, la tablette
+   conclurait à un échec de l'autorité alors que c'est le port qui est fermé : le tester d'abord en
+   ouvrant `http://<adresse>:8000/` dans le navigateur de la tablette (une page d'erreur de protocole,
+   ou un refus de connexion, dit si le port répond).
+2. Copier `autorite.crt` (le dossier `Pour la tablette`) sur la tablette, l'installer comme
+   « certificat d'autorité » (Paramètres, Sécurité, Chiffrement et identifiants, Installer depuis la
+   mémoire, Certificat CA).
+3. Dans Chrome sur la tablette, ouvrir `https://<adresse du PC, affichée à l'étape 3>:8000/` : la page
+   s'ouvre **sans** avertissement. Consigner la version d'Android et de Chrome.
+
+**Si Chrome ou Android refuse l'autorité contrainte** (contraintes de nom IP) : ne pas contourner.
+Retour arrière du contrat §11, dans cet ordre (console administrateur, serveur arrêté par Ctrl+C) :
+
+```powershell
+# 1. Retirer l'autorité du magasin du PC, PAR EMPREINTE, avant d'effacer autorite.crt.
+$fichier = "C:\BilanPosturo-essai\autorite.crt"
+$empreinte = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $fichier).Thumbprint
+Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$empreinte"
+# 2. Effacer l'autorité et le certificat (ce sont ces quatre noms-là : sans eux, le rejeu répondrait
+#    « Certificat existant conservé » et l'autorité resterait contrainte).
+cd C:\BilanPosturo-essai
+Remove-Item autorite.crt, autorite-cle.pem, certificat.pem, cle.pem
+# 3. Passer CONTRAINTES_DE_NOM à False dans serveur\generer_autorite.py (le Bloc-notes suffit :
+#    une seule ligne, « CONTRAINTES_DE_NOM = True »).
+notepad serveur\generer_autorite.py
+# 4. Rejouer 6.1.c.
+.\preparer-poste.ps1 -ArreterApres 9
+```
+
+Sur la tablette, retirer l'autorité de la première série (§5, dernière phrase) avant d'installer la
+nouvelle. L'état est alors celui d'avant d2 (autorité sans contrainte), à documenter dans le contrat.
 
 ## Résultat
 

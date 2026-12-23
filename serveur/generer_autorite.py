@@ -20,6 +20,12 @@ Produit dans le dossier du projet :
 L'autorité n'est créée qu'à la première exécution. Les fois suivantes, elle
 est relue et réutilisée, sans quoi les appareils cesseraient de reconnaître
 le serveur.
+
+Une autorité neuve ne vaut que pour le réseau local (C3-T3d2) : elle porte une
+contrainte de noms, et le script refuse toute adresse hors des réseaux privés
+et de bouclage. Installée dans le magasin du PC et sur la tablette, elle ne
+certifierait sinon n'importe quel site du monde, et sa clé volée vaudrait
+beaucoup plus que le formulaire du cabinet.
 """
 
 import datetime
@@ -61,6 +67,19 @@ SERVEUR_CLE = os.path.join(RACINE, "cle.pem")
 JOURS_AUTORITE = 3650      # 10 ans : l'autorité est installée à la main
 JOURS_SERVEUR = 825        # limite acceptée par les navigateurs récents
 
+# Les seules adresses et le seul nom qu'une autorité du cabinet peut certifier : les trois
+# plages privées IPv4, le bouclage, et le nom du PC pour lui-même. SEULE source de deux
+# usages, qui ne peuvent donc pas diverger : `noms_alternatifs` refuse toute adresse
+# hors de ces plages, `creer_autorite` en fait la contrainte de noms de l'autorité.
+PLAGES_PERMISES = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                   "127.0.0.0/8", "::1/128", "fc00::/7")
+NOM_PERMIS = "localhost"
+
+# Retour arrière (C3-T3d2, §11) : si Chrome sur Android refusait une autorité contrainte, la
+# passer à False redonne l'autorité d'avant, sans contrainte. Elle ne touche qu'une autorité
+# NEUVE : une autorité déjà créée n'est jamais relue autrement qu'à l'identique.
+CONTRAINTES_DE_NOM = True
+
 
 def ecrire_cle(chemin, cle):
     """Écrit une clé privée en PEM, lisible par le seul propriétaire.
@@ -81,6 +100,19 @@ def ecrire_certificat(chemin, certificat):
         f.write(certificat.public_bytes(serialization.Encoding.PEM))
 
 
+def adresse_permise(adresse):
+    """L'adresse (un `ipaddress`) est-elle dans une des PLAGES_PERMISES ? Une version
+    d'adresse n'est jamais dans une plage de l'autre : `in` rend alors faux."""
+    return any(adresse in ipaddress.ip_network(plage) for plage in PLAGES_PERMISES)
+
+
+def contraintes_de_nom():
+    """La contrainte de noms de l'autorité, dérivée de PLAGES_PERMISES et NOM_PERMIS."""
+    permis = [x509.DNSName(NOM_PERMIS)]
+    permis += [x509.IPAddress(ipaddress.ip_network(plage)) for plage in PLAGES_PERMISES]
+    return x509.NameConstraints(permitted_subtrees=permis, excluded_subtrees=None)
+
+
 def creer_autorite():
     """Crée l'autorité de certification du cabinet."""
     cle = rsa.generate_private_key(public_exponent=65537, key_size=4096)
@@ -91,7 +123,7 @@ def creer_autorite():
     ])
     debut = datetime.datetime.now(datetime.timezone.utc)
 
-    certificat = (
+    constructeur = (
         x509.CertificateBuilder()
         .subject_name(nom)
         .issuer_name(nom)                      # auto-signée : c'est la racine
@@ -110,12 +142,24 @@ def creer_autorite():
             encipher_only=False, decipher_only=False), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(cle.public_key()),
                        critical=False)
-        .sign(cle, hashes.SHA256())
     )
+    if CONTRAINTES_DE_NOM:
+        # Critique (RFC 5280, 4.2.1.10) : un client qui ne la comprendrait pas doit refuser
+        # l'autorité, non l'ignorer.
+        constructeur = constructeur.add_extension(contraintes_de_nom(), critical=True)
+    certificat = constructeur.sign(cle, hashes.SHA256())
 
     ecrire_cle(AUTORITE_CLE, cle)
     ecrire_certificat(AUTORITE_CERT, certificat)
     return cle, certificat
+
+
+def cle_de_l_autorite_presente():
+    """La clé de l'autorité existe ET n'est pas vide. Un fichier vide est celui que
+    `installation.py certificat` réserve à SYSTEM et aux administrateurs avant d'y laisser
+    écrire la clé (C3-T3d2) : ce n'est pas une clé, et il ne doit pas faire croire à une
+    autorité incomplète."""
+    return os.path.exists(AUTORITE_CLE) and os.path.getsize(AUTORITE_CLE) > 0
 
 
 def charger_autorite():
@@ -123,7 +167,7 @@ def charger_autorite():
 
     Retourne (clé, certificat, créée_maintenant).
     """
-    if os.path.exists(AUTORITE_CERT) and os.path.exists(AUTORITE_CLE):
+    if os.path.exists(AUTORITE_CERT) and cle_de_l_autorite_presente():
         with open(AUTORITE_CLE, "rb") as f:
             cle = serialization.load_pem_private_key(f.read(), password=None)
         with open(AUTORITE_CERT, "rb") as f:
@@ -132,7 +176,7 @@ def charger_autorite():
 
     # Une autorité sans sa clé ne peut plus rien signer : la regénérer
     # invaliderait silencieusement celle déjà installée sur les appareils.
-    if os.path.exists(AUTORITE_CERT) != os.path.exists(AUTORITE_CLE):
+    if os.path.exists(AUTORITE_CERT) != cle_de_l_autorite_presente():
         sys.exit(
             "Autorité incomplète : {} et {} doivent coexister.\n"
             "Supprimez celui qui reste pour repartir d'une autorité neuve — "
@@ -156,6 +200,10 @@ def noms_alternatifs(adresses):
             adresse = ipaddress.ip_address(brute)
         except ValueError:
             sys.exit("Adresse IP invalide : {}".format(brute))
+        if not adresse_permise(adresse):
+            sys.exit("Adresse refusée : {} n'est ni une adresse de réseau privé ni une "
+                     "adresse de bouclage. Le certificat du cabinet ne vaut que pour le "
+                     "réseau local.".format(brute))
         if adresse not in vues:
             vues.add(adresse)
             entrees.append(x509.IPAddress(adresse))
@@ -207,13 +255,16 @@ def creer_certificat_serveur(cle_autorite, cert_autorite, adresses):
     return certificat
 
 
-def main():
+def main(argv=None):
     sortie_tolerante()
-    adresses = sys.argv[1:]
+    adresses = list(sys.argv[1:] if argv is None else argv)
     if not adresses or adresses[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0 if adresses else 1
 
+    # Les adresses se jugent AVANT de créer quoi que ce soit : une adresse refusée ne doit pas
+    # laisser une autorité neuve, et sa clé, derrière elle.
+    noms_alternatifs(adresses)
     cle_autorite, cert_autorite, creee = charger_autorite()
     certificat = creer_certificat_serveur(cle_autorite, cert_autorite, adresses)
 
@@ -234,8 +285,8 @@ def main():
             os.path.basename(AUTORITE_CERT)))
         print("  Android - Reglages, Securite, Chiffrement et identifiants,")
         print("            Installer depuis la memoire, Certificat CA")
-        print("  Windows — Import-Certificate -FilePath autorite.crt "
-              "-CertStoreLocation Cert:\\CurrentUser\\Root")
+        print("  Windows - console administrateur : Import-Certificate "
+              "-FilePath autorite.crt -CertStoreLocation Cert:\\LocalMachine\\Root")
     else:
         print("\nL'autorité étant inchangée, rien à réinstaller sur la tablette.")
 

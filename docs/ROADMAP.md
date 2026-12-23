@@ -970,6 +970,45 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   PowerShell 7 hérité ; seuls les lancements de `preparer-poste.ps1` et du test F1 le retirent
 >   (`environnement_windows_powershell`) : à étendre dès qu'un script y utilise un cmdlet de
 >   `Microsoft.PowerShell.Utility`.
+> - **C3-T3d2 — Adresse, certificat, magasin : livrée sur la branche
+>   `c3-t3d2-adresse-certificat` (20 décembre 2026), NON fusionnée : elle attend la mise à
+>   niveau du pilote (étiquette `candidat-cabinet-01`, contrat §11).** `preparer-poste.ps1`
+>   étapes 3 et 5 à 9 ; `installation.py certificat --adresse` (roues épinglées de `cryptography`
+>   extraites à la racine protégée, générateur en processus fils, dossier effacé en `finally`) ;
+>   autorité neuve à contraintes de nom critiques (réseaux privés et bouclage) ; autorité dans
+>   `Cert:\LocalMachine\Root`, zéro `CurrentUser`. Mises en échec :
+>   `docs/audits/C3-T3d2-mises-en-echec.md` ; fiche : `docs/essais/C3-T3d-windows.md` §6 (Chrome,
+>   Edge, tablette réelle : 8.d2.8, à jouer). M4 de la revue de d1 réglé (cache et trois essais) et
+>   `PSModulePath` retiré par défaut. **Reste, hors périmètre de d2 :**
+>   `docs/production/mise-a-niveau-cabinet-01.md`, ligne 1314 (gelée pour le jour J, non touchée),
+>   cite encore `CurrentUser\Root` ; **à corriger après la mise à niveau du pilote**. `README.md`
+>   est corrigé (20 décembre).
+>   **Audit de d2 (`docs/audits/C3-T3d2.md`, CONFORME SOUS RÉSERVE) : les deux constats sont
+>   corrigés sur la branche** : `fournitures\` est désormais réservé aux administrateurs par
+>   `proteger-racine` (et relu par elle) **et** jugé par `certificat` avant toute lecture
+>   (propriétaire, droits, liens, racine et parents) ; les clés neuves sont créées vides puis
+>   réservées à SY et BA par `reserver_les_cles` avant que le générateur n'y écrive un octet.
+>   **Observations versées, non corrigées :** (1) l'étape 8 importe sans la juger une autorité déjà
+>   présente (D-d7, à relire si l'on prépare un poste depuis un dossier existant) ; (2) l'autorité
+>   n'a pas d'`extendedKeyUsage` : dans `LocalMachine\Root` elle vaut pour tous les usages, la
+>   contrainte de noms ne borne que les noms ; restreindre à `serverAuth` change l'autorité de
+>   d2, donc à décider **après** 8.d2.8 (Chrome Android réel), pas avant ; (3) l'adresse figure
+>   dans la sortie de réussite de `certificat` (`generer_autorite.py`, « Adresses déclarées ») :
+>   écran seulement en d2, le journal d'installation de C3-T3e devra la filtrer (D-d11) ; (4) les
+>   droits de `Pour la tablette` (hérités du Bureau public) ne sont pas mesurés : à relever sur
+>   VM avec la fiche. **Corrigée** : les plages privées de `preparer-poste.ps1` ne sont plus une
+>   liste tenue à la main, un test évalue le prédicat du script contre `PLAGES_PERMISES`.
+>   **Réaudit (20 décembre, `a1b592d`) : CONFORME SOUS RÉSERVE, un faible reste ouvert, versé
+>   ici après deux boucles.** `reserver_les_cles` crée le fichier vide aux droits hérités (lecture
+>   des Utilisateurs) avant ses trois `icacls` : un programme d'une session ordinaire qui l'ouvre
+>   pendant cette fenêtre garde son descripteur, et lit la clé que le générateur y écrit ensuite
+>   en `O_TRUNC`. **Condition d'exploitation :** un programme déjà actif dans une session
+>   ordinaire du PC **au moment de l'installation**, qui surveille la racine et ouvre le fichier
+>   dans l'intervalle de quelques millisecondes : c'est ce qui le classe « faible ».
+>   Propriété à rétablir : le fichier qui recevra une clé privée n'est **à aucun
+>   moment** ouvrable par un autre compte que SY et BA — par exemple le créer dans un
+>   sous-dossier fermé par `icacls` **avant** toute création de fichier, puis l'y laisser ou
+>   le déplacer. Ne bloque pas la fusion après le jour J ; à reprendre avant l'envoi au prospect.
 > - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
 >   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :

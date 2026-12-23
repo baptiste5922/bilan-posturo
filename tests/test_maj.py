@@ -552,12 +552,27 @@ class PiecesIndispensablesDerivees(unittest.TestCase):
                 self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
 
     def test_les_pieces_de_l_installation_a_distance_sont_indispensables(self):
-        # generer_autorite.py ne sera cité que par la commande `certificat` d'installation.py
-        # (C3-T3d2), qui l'importe depuis son dossier ; le jour où cet import existe, la
-        # fermeture des imports le verra. D'ici là, cette ligne seule le garde.
+        # Une dernière ligne, explicite : si les gardes dérivées ci-dessous tombaient, celle-ci
+        # tiendrait encore.
         for piece in ("serveur/installation.py", "serveur/generer_autorite.py"):
             with self.subTest(piece=piece):
                 self.assertIn(piece, maj.PIECES_INDISPENSABLES)
+
+    def test_ce_que_la_commande_certificat_lance_en_processus_fils_est_indispensable(self):
+        # C3-T3d2 : `installation.py certificat` ne IMPORTE pas `generer_autorite` (un `.pyd`
+        # chargé ne s'efface pas sous Windows, d'où un processus à part) : la fermeture des imports
+        # ne le voit donc pas. Le programme du fils est une chaîne ; on en lit les imports dans son
+        # arbre syntaxique, jamais dans une liste recopiée.
+        import installation
+        arbre = ast.parse(installation.CODE_DU_GENERATEUR)
+        importes = {a.name for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
+        voisins = {os.path.splitext(n)[0] for n in os.listdir(os.path.join(PROJET, "serveur"))
+                   if n.endswith(".py")}
+        locaux = importes & voisins
+        self.assertEqual(locaux, {"generer_autorite"})
+        for nom in sorted(locaux):
+            with self.subTest(piece=nom):
+                self.assertIn("serveur/{}.py".format(nom), maj.PIECES_INDISPENSABLES)
 
     def test_la_fermeture_suit_les_imports_paresseux_et_transitifs(self):
         self.assertEqual(
