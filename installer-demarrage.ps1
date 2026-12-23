@@ -291,6 +291,14 @@ if ($existante -and $existante.State -eq 'Running') {
     }
 }
 
+# Port encore tenu sur toutes les adresses : la tache serait refusee, tandis que la
+# fenetre ouverte repondrait a /sante et ferait croire l'installation reussie.
+if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
+    Where-Object { $_.LocalAddress -eq "::" -or $_.LocalAddress -eq "0.0.0.0" }) {
+    throw ("Le port $port est encore tenu, sans doute par un serveur lance a la main : " +
+           "fermer sa fenetre, puis relancer ce script.")
+}
+
 $action = New-ScheduledTaskAction -Execute $pythonw `
     -Argument ('"' + $serveur + '"') -WorkingDirectory $racine
 

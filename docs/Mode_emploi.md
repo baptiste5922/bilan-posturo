@@ -34,7 +34,7 @@ Pour voir un éventuel message d'erreur, double-cliquer plutôt sur
 
 | Message | Que faire |
 |---|---|
-| `Port 8000 indisponible` | Le serveur tourne déjà, il n'y a rien à faire. |
+| `Port 8000 indisponible` | Le serveur tourne déjà : si le formulaire s'ouvre, rien à faire, sinon fermer l'autre fenêtre du serveur et relancer (`technique.log` note `port-indisponible`, même pour un double-clic de trop). |
 | `certificat.pem introuvable` | Voir la section Maintenance. |
 | `config.json absent` | Voir la section Maintenance. |
 | `Refus de démarrer : le dossier formulaire mène…` | Voir la section Maintenance ; ne pas déplacer ni remplacer le dossier `formulaire` par un raccourci. |

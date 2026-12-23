@@ -2149,8 +2149,8 @@ gratuits.
 
 ### C6-T13 — Le serveur ne démarre jamais à côté d'un autre
 
-> **Ouverte et cadrée le 23 décembre 2026** : contrat `docs/contrats/C6-T13.md`. Rien n'est codé.
-> Vue à la répétition du jour J (`docs/essais/C1-T4b-repetition-ci.md`).
+> **Codée sur la branche `c6-t13-port-tenu` le 23 décembre 2026**, audit à faire : contrat
+> `docs/contrats/C6-T13.md`. Vue à la répétition du jour J (`docs/essais/C1-T4b-repetition-ci.md`).
 
 - **Effort :** S
 - **Process :** Allégé + audit — touche au démarrage du serveur : un refus à tort prive le cabinet de dépôt.
@@ -2166,8 +2166,22 @@ gratuits.
 - **Critères d'acceptation :** refus face à un serveur en double pile ou en IPv4 ; démarrage face à un
   logiciel limité à `127.0.0.1` ou `::1` ; relance immédiate au premier essai ; mutations du contrat ;
   CI Windows verte, tests joués et non sautés.
-- **À voir à part :** une tâche planifiée dont le programme sort en code 1 n'est pas relancée malgré
-  `RestartCount` (mesuré en CI) : tout refus de démarrer dure jusqu'au prochain lancement.
+- **À voir à part :** C6-T14, ci-dessous.
+
+### C6-T14 (candidate) — Un refus de démarrer sous la tâche planifiée n'est pas relancé
+
+> **Candidate, ni cadrée ni codée.** Relevée par les mesures de C6-T13 (contrat, §3.4).
+
+- **Constat :** une tâche planifiée dont le programme sort en code 1 n'est **pas** relancée malgré
+  `RestartCount 5` et une minute d'intervalle : un seul lancement en 195 s, sur Windows Server 2025 x64
+  et Windows 11 ARM64. Tout refus de démarrer dure donc jusqu'au prochain démarrage du PC ou lancement
+  de la tâche.
+- **Commentaire trompeur :** `assurer_serveur` (`serveur/maj.py`) dit que la tâche « ne relance que sur
+  échec » ; il laisse croire qu'un code 1 est relancé. Les autres endroits qui comptent sur
+  `-RestartCount` (`installer-demarrage.ps1`, documentation) sont à relire avec lui.
+- **Même promesse côté cabinet :** le mode d'emploi dit que le serveur « se relance tout seul s'il
+  s'arrête ». Non mesuré pour un arrêt par erreur ni pour un processus tué.
+- **À trancher d'abord :** faut-il relancer un refus (racine web, port tenu), ou seulement le dire ?
 
 ---
 

@@ -3024,6 +3024,30 @@ class InstallationSousWindows(unittest.TestCase):
             code, sortie = self.installer()
         self.exiger_un_refus_sans_trace(code, sortie, "autreprogramme")
 
+    def test_un_serveur_lance_a_la_main_arrete_l_installation(self):
+        # C6-T13 : le contrôle préalable accepte le port (c'est notre serveur) ; sans
+        # l'arrêt, « installé » alors que seule la fenêtre ouverte répond à /sante.
+        a_la_main = subprocess.Popen(
+            [os.path.join(os.path.dirname(self.python), "python.exe"), "-B",
+             os.path.join("serveur", "serveur.py")],
+            cwd=self.dossier, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def fermer_la_fenetre():
+            a_la_main.kill()
+            a_la_main.wait(timeout=10)
+        self.addCleanup(fermer_la_fenetre)
+        installation.sonder_sante(self.port, self.dossier, delai=30)
+
+        code, sortie = self.installer()
+        self.exiger_un_refus_sans_trace(code, sortie, "estencoretenu")
+        self.assertIn("serveurlancealamain", _normaliser(sortie), sortie)
+
+        # Le geste du message suffit : la fenêtre fermée, le même script installe.
+        fermer_la_fenetre()
+        code, sortie = self.installer()
+        self.exiger_une_installation_reussie(code, sortie)
+        installation.sonder_sante(self.port, self.dossier, delai=30)
+
     def test_un_dossier_des_bilans_ferme_a_system_est_refuse_et_la_sonde_retiree(self):
         # M6 (sonde non retirée sur refus) et M7 (verdict ignoré) : la tâche de sonde s'exécute
         # pour de bon, sous SYSTEM, et se heurte à l'entrée de refus.
