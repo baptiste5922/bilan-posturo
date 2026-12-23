@@ -6,7 +6,8 @@
                        (V5, V6, et la garde AST du verrou) ;
   Corps d'un refus   — lu puis jeté après la réponse, borné en octets et en
                        durée totale, hors du compte des dépôts (V8 à V10) ;
-  Transfert rompu    — 408, que la page ancienne garde en file (V11).
+  Transfert rompu    — 408, que la page ancienne garde en file (V11) ;
+  Verrou occupé      — attendu un temps borné, puis 500 (V12, V13).
 
     python3 -m unittest tests.test_depot_fiable
     python3 -O -m unittest tests.test_depot_fiable
@@ -273,14 +274,20 @@ class BilanRenvoye(Banc):
         self.assertEqual(len(self.fichiers()), 3)
 
     def test_v3_contenu_identique_a_un_numero_suivant(self):
+        """Deux bilans d'un même patient n'ont pas la même taille : un premier
+        nom d'une autre longueur ne doit pas arrêter la recherche."""
         self.demarrer()
         corps = pdf(b"v3")
-        self.poser(NOM, pdf(b"autre"))
-        self.poser(numero(2), corps)
-        statut, reponse = self.deposer(corps)
-        self.assertEqual((statut, reponse["fichier"], reponse.get("deja_recu")),
-                         (200, numero(2), True))
-        self.assertEqual(len(self.fichiers()), 2)
+        for libelle, premier in (("même taille", pdf(b"autre")),
+                                 ("autre taille", pdf(b"autre", 3000))):
+            with self.subTest(libelle):
+                self.poser(NOM, premier)
+                self.poser(numero(2), corps)
+                statut, reponse = self.deposer(corps)
+                self.assertEqual(
+                    (statut, reponse["fichier"], reponse.get("deja_recu")),
+                    (200, numero(2), True))
+                self.assertEqual(len(self.fichiers()), 2)
 
     def test_v3_bis_la_recherche_s_arrete_au_premier_nom_libre(self):
         """Un « -3 » derrière un « -2 » absent n'est pas parcouru : le bilan va
@@ -412,6 +419,67 @@ class DeuxALaFois(Banc):
                              [False, True], "essai {}".format(essai))
             self.assertEqual(self.fichiers(), {NOM: corps})
             self.vider()
+
+
+class VerrouOccupe(Banc):
+
+    REFUS = (500, {"erreur": "Écriture impossible sur le PC"})
+
+    def test_v12_le_verrou_n_est_pas_attendu_sans_fin(self):
+        self.demarrer()
+        corps = pdf(b"v12")
+        with unittest.mock.patch.object(serveur, "DELAI_VERROU_DEPOT_SECONDES", 0.3):
+            # Tenu comme par un autre dépôt, sur un dossier qui ne répond plus.
+            with serveur._verrou_depot:
+                debut = time.monotonic()
+                reponse = self.deposer(corps)
+                duree = time.monotonic() - debut
+                # Qui n'a pas pris le verrou ne le rend pas.
+                self.assertTrue(serveur._verrou_depot.locked())
+        self.assertEqual(reponse, self.REFUS)
+        self.assertGreater(duree, 0.25, "le verrou n'a pas été attendu")
+        self.assertLess(duree, 5)
+        self.assertEqual(self.fichiers(), {})
+        self.assertEqual(
+            [l.split(" ", 2)[2] for l in
+             lignes_technique_de(self.technique, "ECHEC_ECRITURE")],
+            ["motif=verrou-occupe"])
+        technique = self.lire(self.technique)
+        self.assertNotIn("Essai-Fiable", technique)
+        self.assertNotIn(os.path.basename(self.bilans), technique)
+        self.assertRegex(self.lire(self.journal),
+                         "ECHEC ecriture .*{} : verrou de dépôt occupé".format(
+                             re.escape(NOM)))
+        self.assertEqual(self.deposer(corps)[0], 200)
+        self.assertFalse(serveur._verrou_depot.locked())
+
+    def test_v12_bis_le_delai_reste_sous_celui_de_la_tablette(self):
+        """Au-delà, la tablette a renoncé avant de lire la réponse."""
+        with open(os.path.join(PROJET, "formulaire", "script.js"),
+                  encoding="utf-8") as f:
+            annonce = re.search(r"^const DELAI_DEPOT = (\d+);", f.read(), re.M)
+        self.assertIsNotNone(annonce, "DELAI_DEPOT introuvable dans script.js")
+        self.assertLess(serveur.DELAI_VERROU_DEPOT_SECONDES * 1000,
+                        int(annonce.group(1)))
+        self.assertEqual(serveur.DELAI_VERROU_DEPOT_SECONDES, 10)
+
+    def test_v13_un_echec_avant_le_choix_du_nom(self):
+        """Une erreur de la recherche elle-même donne la même 500 journalisée,
+        et le verrou est rendu."""
+        self.demarrer()
+        corps = pdf(b"v13")
+        with unittest.mock.patch.object(
+                serveur, "bilan_deja_recu",
+                side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(self.deposer(corps), self.REFUS)
+        self.assertEqual(
+            [l.split(" ", 2)[2] for l in
+             lignes_technique_de(self.technique, "ECHEC_ECRITURE")],
+            ["errno=5 Input/output error"])
+        self.assertIn("ECHEC ecriture {} :".format(os.path.join(self.bilans, NOM)),
+                      self.lire(self.journal))
+        self.assertFalse(serveur._verrou_depot.locked())
+        self.assertEqual(self.deposer(corps)[0], 200)
 
 
 # Ce qui peut se faire en tenant le verrou d'écriture, et rien d'autre : ni
@@ -588,6 +656,72 @@ class CorpsDUnRefus(Banc):
             self.assertNotEqual(lisible, [], "le serveur lit au-delà du plafond")
             self.assertEqual(prise.recv(1), b"")
             self.assertLess(time.monotonic() - debut, 5)
+
+    def fermee_sans_rien_envoyer(self, prise, limite=5):
+        """Le temps au bout duquel le serveur ferme, le client se taisant."""
+        debut = time.monotonic()
+        lisible, _, _ = select.select([prise], [], [], limite)
+        self.assertNotEqual(lisible, [], "la connexion reste ouverte")
+        self.assertEqual(prise.recv(1), b"")
+        return time.monotonic() - debut
+
+    def test_v10_un_client_muet_apres_le_refus(self):
+        """Rien n'arrive plus : la lecture en cours s'arrête au délai, pas à
+        celui de l'inactivité (120 s)."""
+        with unittest.mock.patch.object(serveur, "DELAI_CORPS_JETE_SECONDES", 1.5):
+            self.demarrer()
+            prise = self.refuse(10 ** 7, 401, identifiants=None)
+            duree = self.fermee_sans_rien_envoyer(prise)
+        self.assertGreater(duree, 0.8, "rien n'a été attendu")
+
+    def test_un_corps_jete_en_entier_ne_laisse_aucune_ligne(self):
+        self.demarrer()
+        taille = 1500000
+        prise = self.refuse(taille, 401, identifiants=None)
+        # Les lignes du refus lui-même d'abord ; puis plus une seule.
+        limite = time.monotonic() + 5
+        while time.monotonic() < limite and "code=401" not in self.lire(self.technique):
+            time.sleep(0.02)
+        time.sleep(0.3)
+        avant = (self.lire(self.technique), self.lire(self.journal))
+        self.assertIn("code=401", avant[0])
+        self.finir(prise, taille - self.PREMIER_BLOC)
+        self.assertEqual((self.lire(self.technique), self.lire(self.journal)), avant)
+
+    def test_un_depot_accepte_ferme_aussitot(self):
+        """Le corps a été lu : rien ne reste à attendre."""
+        self.demarrer()
+        corps = pdf(b"ferme")
+        prise = self.connexion()
+        prise.sendall(en_tetes(len(corps)) + corps)
+        self.assertEqual(lire_reponse(prise.recv)[0], 200)
+        self.fermee_sans_rien_envoyer(prise)
+
+    def test_un_transfert_interrompu_ferme_aussitot(self):
+        self.demarrer(delai_inactivite=1)
+        prise = self.connexion()
+        prise.sendall(en_tetes(5000) + b"%PDF" + b"a" * 100)
+        self.assertEqual(lire_reponse(prise.recv)[0], 408)
+        self.fermee_sans_rien_envoyer(prise)
+
+    def test_la_fin_du_flux_arrete_la_lecture(self):
+        """Un client parti : relire une fin de flux ferait tourner le fil à vide
+        jusqu'au délai."""
+        class Fini:
+            lectures = 0
+
+            def read1(self, n=-1):
+                self.lectures += 1
+                if self.lectures > 1:
+                    raise AssertionError("relecture après la fin du flux")
+                return b""
+
+        instance = serveur.Gestionnaire.__new__(serveur.Gestionnaire)
+        instance.headers = {"Content-Length": "5000"}
+        instance.rfile = Fini()
+        instance.connection = unittest.mock.Mock()
+        self.assertIsNone(instance.jeter_corps())
+        self.assertEqual(instance.rfile.lectures, 1)
 
     def test_les_bornes(self):
         """Les chiffres du contrat, écrits ici et non dérivés du code."""

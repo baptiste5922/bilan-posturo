@@ -154,6 +154,12 @@ TAILLE_MAX = 30 * 1024 * 1024      # 30 Mo : un bilan pèse ~1 à 3 Mo
 TAILLE_MAX_CORPS_JETE = 2 * TAILLE_MAX
 DELAI_CORPS_JETE_SECONDES = 20
 TAILLE_BLOC_CORPS_JETE = 64 * 1024
+
+# Ce qu'un dépôt attend au plus le verrou d'écriture (C6-T11) : sur un dossier des
+# bilans devenu lent, les dépôts s'empileraient sinon sans fin, chacun avec son PDF
+# en mémoire. Sous DELAI_DEPOT (script.js, 20 s) : la tablette lit encore la 500,
+# et garde le bilan.
+DELAI_VERROU_DEPOT_SECONDES = 10
 ITERATIONS = 240_000               # coût du hachage PBKDF2
 
 # Le serveur tourne désormais en service, donc en continu : sans rotation, le
@@ -465,10 +471,33 @@ DEPOTS_EN_COURS = 0
 DERNIERE_ACTIVITE = None      # time.monotonic() de la dernière requête, ou None
 DEMARRE_MONOTONIC = None      # time.monotonic() du démarrage, posé dans demarrer()
 
+class VerrouDepotOccupe(OSError):
+    """Le verrou d'écriture n'a pas été obtenu dans le délai : traité comme un
+    échec d'écriture, puisque rien ne sera écrit."""
+
+
+class VerrouDepot:
+    """Un verrou qu'on n'attend pas sans fin. `with` ne le rend que s'il a été
+    pris : __exit__ n'est pas appelé quand __enter__ lève."""
+
+    def __init__(self):
+        self._verrou = threading.Lock()
+
+    def __enter__(self):
+        if not self._verrou.acquire(timeout=DELAI_VERROU_DEPOT_SECONDES):
+            raise VerrouDepotOccupe("verrou de dépôt occupé")
+
+    def __exit__(self, *erreur):
+        self._verrou.release()
+
+    def locked(self):
+        return self._verrou.locked()
+
+
 # De la recherche d'un bilan déjà reçu jusqu'à son renommage (C6-T11) : sans lui,
 # deux dépôts simultanés au même nom reçoivent le même chemin libre, et le second
 # écrase le premier. Verrou PROPRE ; sous lui, ni journal, ni sommeil, ni réponse.
-_verrou_depot = threading.Lock()
+_verrou_depot = VerrouDepot()
 
 # Seuls ces fichiers sont servis. Le filtre double la séparation des dossiers :
 # même si la racine web venait à contenir autre chose, rien d'autre ne sortirait.
@@ -1788,6 +1817,8 @@ def detail_echec_ecriture(erreur):
     du patient (décision D4). C'est le point le plus facile à rater de tout
     le contrat — d'où une fonction dédiée, plutôt qu'un formatage recopié à
     chaque site."""
+    if isinstance(erreur, VerrouDepotOccupe):
+        return "motif=verrou-occupe"
     return "errno={} {}".format(erreur.errno, erreur.strerror)
 
 
@@ -4180,6 +4211,8 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             return
 
         nom = assainir_nom(nom_brut)
+        # Le nom demandé, pour la ligne d'échec, tant qu'aucun nom libre n'est choisi.
+        destination = os.path.join(self.dossier_pdf, nom)
         try:
             with _verrou_depot:
                 existant = bilan_deja_recu(self.dossier_pdf, nom, contenu)
