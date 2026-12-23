@@ -2034,13 +2034,22 @@ gratuits.
 > `docs/contrats/C6-T11.md`, deux livraisons.
 >
 > **e1 (navigateur) livrée sur branche le 22 décembre 2026** (`c6-t11-e1-navigateur`,
-> à fusionner après le jour J), à auditer : P7, P5, P11, P14, P3, P4, P8 et P9 corrigés
-> dans `formulaire/script.js`, seul fichier du produit modifié. Mises en échec
+> à fusionner après le jour J) : P7, P5, P11, P14, P3, P4, P8 et P9 corrigés
+> dans `formulaire/script.js`, seul fichier du produit modifié. Auditée non conforme et
+> revue « à corriger » le 23 décembre, puis reprise le même jour (contrat §7.5 : un bilan
+> que seul un geste peut sauver entre dans une liste « à transférer », montrée par la
+> barre) ; **à réauditer**. Mises en échec
 > `docs/audits/C6-T11-mises-en-echec.md`, preuve au pixel
 > `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
 >
 > **e2 (serveur) reste à faire** : P10, P13, P1, P2, P12, et la mesure Windows qui
-> l'ouvre. **P6 écarté** (contrat, D8).
+> l'ouvre. **P6 écarté** (contrat, D8). **Versé à e2** : le constat 5 de l'audit d'e1,
+> E2 garde la cause de l'export quand un essai suivant échoue pour une autre raison (mot
+> de passe refusé après un PC éteint). Ne pas laisser e1 seule longtemps : P13 reste
+> ouvert.
+>
+> **Après le jour J** : `docs/production/mise-a-niveau-cabinet-01.md` (l. 1022) cite encore
+> « Envoi au PC différé » ; le remplacer par les messages d'e1 quand la version sera livrée.
 >
 > Défauts **constatés** à l'ouverture. P1, P2, P6 et P10 sont décrits par un cas
 > `CONSTAT` de `tests/test_file_navigateur.js` ; ceux de P3, P4, P5 et P8 sont

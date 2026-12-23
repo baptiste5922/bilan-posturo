@@ -9,7 +9,7 @@
  * exercer la file, pas pour faire tourner le formulaire entier.
  *
  *     node tests/test_file_depots.js
- *     node tests/test_file_depots.js --mutation J1     (J1 à J9)
+ *     node tests/test_file_depots.js --mutation J1     (J1 à J9, K1 à K11)
  */
 
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
@@ -28,8 +28,8 @@ const MUTATIONS = {
     J2: { attendu: "T2", quoi: "une file illisible passe pour vide",
           avant: "return magasin.getAll();\n    }) || [];",
           apres: "return magasin.getAll();\n    }).catch(function () { return []; }) || [];" },
-    J3: { attendu: "T3", quoi: "« Réessayer » ignore les refus",
-          avant: "} else if (refusDeLaPage.length) {", apres: "} else if (false) {" },
+    J3: { attendu: "R1r", quoi: "« Réessayer » remplace le R3 de sa tournée",
+          avant: "} else if (tournee.refuses) {", apres: "} else if (false) {" },
     J4: { attendu: "T5", quoi: "la file n'est lue qu'une fois par tournée",
           avant: "const entree = entrees.find(function (e) { return !tentes.has(e.id); });",
           apres: "tentes.premiere = tentes.premiere || entrees;\n"
@@ -44,10 +44,35 @@ const MUTATIONS = {
     J7: { attendu: "T8", quoi: "la minuterie n'est annulée que pour un message passager",
           avant: "clearTimeout(annoncer.minuterie);\n    if (!persistant) {",
           apres: "if (!persistant) {\n        clearTimeout(annoncer.minuterie);" },
-    J8: { attendu: "F1", quoi: "le message orange survit au départ du bilan",
+    J8: { attendu: "F1", quoi: "le message d'attente survit au départ du bilan",
           avant: "else actualiserAttente(tournee, entrees);", apres: "" },
     J9: { attendu: "T10", quoi: "/sante n'est pas interrogée",
-          avant: "const repond = await serveurRepond();", apres: "const repond = false;" }
+          avant: "const repond = await serveurRepond();", apres: "const repond = false;" },
+    // La liste « à transférer » (§7.5) : K1 à K7 pour les décisions N1 à N7.
+    K1: { attendu: "A2b", quoi: "la liste ne survit pas à la page",
+          avant: "localStorage.setItem(CLE_A_TRANSFERER, JSON.stringify(liste));", apres: "" },
+    K2: { attendu: "A1", quoi: "la barre ignore la liste",
+          avant: "if (copies) phrases.push(phraseATransferer(copies));", apres: "" },
+    K3: { attendu: "L1", quoi: "« C'est fait » vide toute la liste",
+          avant: "return !vus.includes(e.id);", apres: "return false;" },
+    K4: { attendu: "A2c", quoi: "F2 sans que chaque bilan visé ait été déposé",
+          avant: "attente.ids.length ? \"Plus aucun", apres: "false ? \"Plus aucun" },
+    K5: { attendu: "A3c", quoi: "R3 recouvre E4, E5, E7 et E8",
+          avant: "if (nouveaux.length && !bandeauTenu())", apres: "if (nouveaux.length)" },
+    K6: { attendu: "N6", quoi: "E5 et E7 ne sont pas remplacés",
+          avant: "annoncer.tenu = tenu;",
+          apres: "if (tenu) annoncer.attente = null;\n    annoncer.tenu = tenu;" },
+    K7: { attendu: "A7", quoi: "un refusé bloqué est compté en attente",
+          avant: "return !refusConnus.has(e.id)\n            && !", apres: "return !" },
+    K8: { attendu: "N4", quoi: "une file illisible passe pour vide en fin de tournée",
+          avant: "if (tournee.restants !== 0) return;", apres: "if (tournee.restants) return;" },
+    K9: { attendu: "A7", quoi: "une entrée refusée et bloquée est renvoyée",
+          avant: "if (refusConnus.has(entree.id)) {", apres: "if (false) {" },
+    K10: { attendu: "L2", quoi: "le nom est écrit dans le stockage",
+           avant: "{ id: id, date: deja", apres: "{ id: id, nom: nom, date: deja" },
+    K11: { attendu: "A2a", quoi: "la liste d'un autre onglet est ignorée",
+           avant: "window.addEventListener(\"storage\", function (evenement) {",
+           apres: "window.addEventListener(\"rien\", function (evenement) {" }
 };
 
 /** La source à éprouver : celle du dépôt, ou mutée par `--mutation`. */
@@ -955,7 +980,7 @@ async function casApresAudit() {
         await exporter(tablette.c, "Jour");
         attendu(tablette.c, E8, "erreur");
         await reessayer(tablette.c);
-        attendu(tablette.c, R2_UN(COUPURE), "avertissement");
+        attendu(tablette.c, R2_UN(MUET), "avertissement");
         assert.strictEqual(barre(tablette.c), EN_ATTENTE(1) + " " + NULLE_PART(1));
 
         // En file sans copie (E7), refusé à une tournée suivante : R3 le dit « nulle part ».

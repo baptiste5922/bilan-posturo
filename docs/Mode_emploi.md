@@ -82,7 +82,9 @@ produisent :
 
 Un bandeau de couleur dit ensuite où est le bilan :
 
-- **Vert** — le bilan est arrivé sur le PC. Rien à faire.
+- **Vert** — le bilan est arrivé sur le PC. « Plus aucun bilan en attente
+  d'envoi » dit seulement que rien n'attend : si le bandeau des bilans (plus
+  bas) est affiché, il reste un geste à faire.
 - **Orange, « Pas encore sur le PC »** — le bilan est gardé dans la tablette et
   **partira tout seul** : laisser la page ouverte. Le message dit pourquoi (le PC
   ne répond pas, la connexion a été coupée, le mot de passe est demandé, le PC
@@ -94,7 +96,7 @@ Un bandeau de couleur dit ensuite où est le bilan :
 - **Rouge** — lire le message, il dit quoi faire :
   - « le PC l'a refusé » ou « Le PC a refusé un bilan » : ce bilan n'est pas sur
     le PC et ne partira pas tout seul. Transférer à la main le PDF gardé sur la
-    tablette. Le noter avant de fermer la page : le message nomme le bilan.
+    tablette.
   - « Il n'est pas sur le PC et ne partira pas tout seul » : ne pas fermer la
     page, vérifier que le PDF s'ouvre sur la tablette, puis le transférer à la
     main.
@@ -107,13 +109,23 @@ Un bandeau de couleur dit ensuite où est le bilan :
     est toujours à l'écran ; prévenir le support.
   - « La création du PDF a échoué » : la saisie n'est pas perdue, réessayer.
 
-Tant qu'un bilan attend, un bandeau reste affiché en haut de la page et
-indique combien il en reste. Le bouton **Réessayer maintenant** force une
-tentative sans attendre, et la réponse dit où on en est. Si ce bandeau annonce
-une « liste illisible », fermer entièrement Chrome puis rouvrir le formulaire ;
-si cela revient, prévenir le support.
+**Le bandeau des bilans**, en haut de la page, reste affiché tant qu'un bilan
+demande quelque chose. Il ne nomme personne.
 
-**Ne jamais effacer les données du navigateur** : les bilans en attente y sont.
+- « … en attente d'envoi vers le PC » : ils partiront tout seuls. Le bouton
+  **Réessayer maintenant** force une tentative sans attendre.
+- « … ne partira pas tout seul : transférez le PDF de la tablette à la main » :
+  un geste est nécessaire. **Voir lesquels** affiche les noms (après un
+  rechargement, seulement la date et l'heure). Une fois les PDF copiés sur le PC,
+  toucher **C'est fait** : seuls les bilans affichés sont retirés. Exporter de
+  nouveau le même patient ne les retire pas.
+- « … n'est enregistré nulle part » : ni le PC ni la tablette n'ont le PDF.
+  Prévenir le support ; si la saisie est encore à l'écran, ne pas fermer la page.
+- « liste illisible » : fermer entièrement Chrome puis rouvrir le formulaire ;
+  si cela revient, prévenir le support.
+
+**Ne jamais effacer les données du navigateur** : les bilans en attente et le
+bandeau des bilans à transférer y sont.
 
 > **Ce qui garde les bilans en attente, c'est la page ouverte.** Les bilans
 > sont conservés dans la tablette et survivent à une fermeture de Chrome,
@@ -184,9 +196,10 @@ commençant par `Bilan_`, et les supprimer.
 Le vendredi, contrôler que le nombre de bilans classés correspond au nombre de
 consultations de la semaine.
 
-Un écart ne peut plus venir d'un envoi manqué : un bilan que le serveur n'a pas
-reçu reste en file sur la tablette, visible dans le bandeau d'attente. Ouvrir
-le formulaire suffit à relancer l'envoi.
+Ouvrir d'abord le formulaire : cela relance l'envoi des bilans en attente et
+montre le bandeau des bilans. Un bilan que le PC n'a pas reçu y est soit « en
+attente », soit « à transférer à la main » (refusé par le PC, ou impossible à
+garder dans la tablette).
 
 Si un bilan manque malgré tout, la copie locale se trouve dans les
 Téléchargements de la tablette et peut être transférée à la main.
@@ -552,7 +565,9 @@ les deux fichiers.
 Un envoi de bilan qui s'arrête en pleine émission (tablette mise en veille,
 Wi-Fi perdu) et reste silencieux plus de deux minutes est abandonné par le
 serveur : `technique.log` porte alors la ligne `DEPOT refus
-motif=transfert-interrompu`, sans adresse, et la tablette renvoie le bilan. Un
+motif=transfert-interrompu`, sans adresse. La tablette renvoie le bilan si elle
+n'a pas eu de réponse ; si elle a reçu le refus du serveur, elle ne le renvoie
+pas et l'annonce « à transférer à la main ». Un
 envoi lent mais qui avance n'est jamais coupé, quelle que soit sa durée. Une
 connexion que le navigateur ouvre par anticipation et n'utilise pas ne laisse
 aucune ligne.

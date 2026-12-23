@@ -18,7 +18,7 @@
  * désigne par BILAN_CHROME, sinon il est cherché à ses emplacements usuels.
  *
  *     node tests/test_file_navigateur.js
- *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9)
+ *     node tests/test_file_navigateur.js --mutation M1     (M1 à M7, J1 J2 J4 J8 J9, K1 K5 K11)
  */
 
 const assert = require("assert");
@@ -86,12 +86,23 @@ const MUTATIONS = {
           avant: "const entree = entrees.find(function (e) { return !tentes.has(e.id); });",
           apres: "tentes.premiere = tentes.premiere || entrees;\n"
                + "        const entree = tentes.premiere.find(function (e) { return !tentes.has(e.id); });" },
-    J8: { attendu: "N3", quoi: "le message orange survit au départ du bilan",
+    J8: { attendu: "N3", quoi: "le message d'attente survit au départ du bilan",
           fichier: "formulaire/script.js",
           avant: "else actualiserAttente(tournee, entrees);", apres: "" },
     J9: { attendu: "N5", quoi: "/sante n'est pas interrogée",
           fichier: "formulaire/script.js",
-          avant: "const repond = await serveurRepond();", apres: "const repond = false;" }
+          avant: "const repond = await serveurRepond();", apres: "const repond = false;" },
+    // La liste « à transférer » (§7.5), mêmes numéros que dans les doubles.
+    K1: { attendu: "N11, N12", quoi: "la liste ne survit pas à la page",
+          fichier: "formulaire/script.js",
+          avant: "localStorage.setItem(CLE_A_TRANSFERER, JSON.stringify(liste));", apres: "" },
+    K5: { attendu: "N13", quoi: "R3 recouvre E4",
+          fichier: "formulaire/script.js",
+          avant: "if (nouveaux.length && !bandeauTenu())", apres: "if (nouveaux.length)" },
+    K11: { attendu: "N12", quoi: "la liste d'un autre onglet est ignorée",
+           fichier: "formulaire/script.js",
+           avant: "window.addEventListener(\"storage\", function (evenement) {",
+           apres: "window.addEventListener(\"rien\", function (evenement) {" }
 };
 
 /** Remplace un motif présent exactement une fois : sinon la mutation ne dirait rien. */
@@ -1306,8 +1317,9 @@ async function n13(s) {
     await page.attendreMessage("Bilan restauré.");
     await attendre("le message s'efface", () => page.etat(), (e) => e.message === null, 10000);
     assert.strictEqual((await page.etat()).barre, A_TRANSFERER(1));
+    // Le brouillon restauré a rempli le prénom, qui entre dans le nom du fichier.
     const vu = await page.exporter("Essai-suivant");
-    assert.strictEqual(vu.message, DEPOSE(nomBilan("Essai-suivant")));
+    assert.ok(vu.message.startsWith(DEPOSE("Bilan_2030-01-15_Essai-suivant")), vu.message);
     assert.strictEqual(vu.barre, A_TRANSFERER(1));
 
     // (c) E4 à l'écran, puis le refus d'un ancien bilan.

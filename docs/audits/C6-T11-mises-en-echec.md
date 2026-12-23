@@ -64,3 +64,45 @@ Les motifs de M1 à M7 n'ont pas eu à changer.
   produit.
 - **J4 rougissait trop tôt.** Sa première forme faussait aussi le décompte `restants` et
   faisait tomber le cas 4 avant T5. Elle ne défait plus que la relecture avant chaque envoi.
+
+## e1, après l'audit et la revue (23 décembre 2026)
+
+Même méthode. Au commit `4c35d54`, avant le code : 19 cas rouges sur les doubles, 8 dans Chrome.
+Les tableaux des sections 2 et 3 disent l'état du 22 ; voici celui du code livré. J3 a changé
+d'objet (la composition qu'il visait n'existe plus).
+
+### Doubles (`test_file_depots.js`)
+
+| Id | Mutation | Attendu | Rougit |
+|---|---|---|---|
+| témoin avant et après | aucune | vert | aucun |
+| J1 | la file conclut au succès de la requête | T1 | T1, A1, A3c, A4 |
+| J2 | une file illisible passe pour vide | T2 | T2, T9, A3c, N6, N4 |
+| J3 | « Réessayer » remplace le R3 de sa tournée | R1r | T3, R1r |
+| J4, J5 | une seule lecture par tournée ; pas de second appel | T5 | T5 |
+| J6 | l'export lit le `fichier` de la tournée | T4 | T4, T5 |
+| J7 | la minuterie n'est annulée que pour un message passager | T8 | T3, T8, A4, A8 |
+| J8 | le message d'attente n'est pas remplacé | F1 | T4, F1, A2c, R1r, N6 |
+| J9 | `/sante` n'est pas interrogée | T10 | T4, T10, R1r |
+| K1 (N1) | la liste ne survit pas à la page | A2b | T3, A2a, A2b, A2c, A3c, A4, A8, L1, L2, L3 |
+| K2 (N2) | la barre ignore la liste | A1 | T3, T4, B1, A1 à A3c, A7, R1r, L1 à L3 |
+| K3 (N3) | « C'est fait » vide toute la liste | L1 | L1 |
+| K4 (N4) | F2 sans que chaque bilan visé soit parti | A2c | F1, A2c |
+| K5 (N5) | R3 recouvre E4, E5, E7, E8 | A3c | A3c |
+| K6 (N6) | E5 et E7 ne sont pas remplacés | N6 | N6 |
+| K7 (N7) | un refusé bloqué est compté en attente | A7 | A7 |
+| K8 | une file illisible passe pour vide en fin de tournée | N4 | N4 |
+| K9 | une entrée refusée et bloquée est renvoyée | A7 | A7 |
+| K10 | le nom est écrit dans `localStorage` | L2 | L2 |
+| K11 | la liste d'un autre onglet est ignorée | A2a | A2a, A2c, L1 |
+
+### Vrai Chrome (copie du bac)
+
+| Id | Rougit |
+|---|---|
+| témoin avant et après | aucun (16 cas) |
+| M1 | N2 à N7, N11, N12, P5 |
+| M2, M3 | N6 ; N1 à N7 |
+| M4, M5, M6, M7 | N8 ; N8 ; N7 ; N1 à N7 et P5 |
+| J1, J2, J4, J8, J9 | N10, N11, N13 ; P5 ; N6 ; N3, N12 ; N5 |
+| K1, K5, K11 | N11, N12, N13 ; N13 ; N12 |
