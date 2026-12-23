@@ -324,6 +324,8 @@ class Page {
         this.enVol = new Set();                // dépôts sans réponse
         this.aRetenir = new Set();
         this.retenues = [];
+        this.questions = [];                   // les confirm() ouverts par la page
+        this.confirmer = true;
     }
 
     async brancher() {
@@ -358,6 +360,10 @@ class Page {
         });
         ["Network.loadingFinished", "Network.loadingFailed"].forEach((nom) => {
             canal.ecouter(nom, (e) => this.enVol.delete(e.requestId));
+        });
+        canal.ecouter("Page.javascriptDialogOpening", (e) => {
+            this.questions.push(e.message);
+            canal.cmd("Page.handleJavaScriptDialog", { accept: this.confirmer }).catch(() => {});
         });
         await canal.cmd("Network.enable");
         await canal.cmd("Fetch.enable", { handleAuthRequests: true });
@@ -516,17 +522,18 @@ class Scenario {
         const telechargements = reprendre ? reprendre.telechargements
                                           : path.join(racine, "tablette-" + nom);
         if (interrompu) throw new Error("interrompu");
+        let processus;
         const chrome = await ouvrirChrome({
             port: await portLibre(), largeur: LARGEUR, hauteur: HAUTEUR,
             chemin: this.chrome, profil: profil, dossierTelechargement: telechargements,
             argumentsChrome: ["--ignore-certificate-errors-spki-list=" + epingle,
                               "--use-mock-keychain", "--password-store=basic"],
-            auLancement: suivre
+            auLancement: (p) => { processus = suivre(p); }
         });
         this.chromes.push(chrome);
         const page = new Page(chrome, this.identifiants.slice());
         await page.brancher();
-        return { chrome, page, profil, telechargements };
+        return { chrome, page, profil, telechargements, processus };
     }
 
     /** Un second onglet de la même tablette. */
@@ -630,7 +637,7 @@ const COUPE_EN_ROUTE = PAS_ENCORE + "la connexion a été coupée pendant l'envo
 const DEPOSE = (nom) => TABLETTE + " et déposé sur le PC : " + nom;
 const NULLE_PART_SUR_LE_PC = TABLETTE + ". Il n'est pas sur le PC et ne partira pas tout seul : "
     + "le PC ne répond pas. Ne fermez pas cette page. Vérifiez que le PDF s'ouvre sur la "
-    + "tablette, puis transférez-le à la main.";
+    + "tablette, puis transférez-le à la main ; s'il n'y est pas, refaites le bilan.";
 const GARDE_DANS_LA_TABLETTE = PAS_ENCORE + "le PC ne répond pas. Il est gardé dans la tablette : "
     + "fermez complètement le navigateur, puis rouvrez le formulaire.";
 const MAINTENANT_DEPOSE = (nom) => "Le bilan en attente est maintenant sur le PC : " + nom;
@@ -639,9 +646,13 @@ const enAttente = (n) => n + " bilans en attente d'envoi vers le PC. Ils partiro
 const PLUS_AUCUN = "Plus aucun bilan en attente d'envoi.";
 const A_TRANSFERER = (n) => (n === 1
     ? "1 bilan n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de la "
-      + "tablette à la main."
+      + "tablette à la main ; s'il n'y est pas, refaites le bilan."
     : n + " bilans ne sont pas sur le PC et ne partiront pas tout seuls : transférez les PDF de "
-      + "la tablette à la main.");
+      + "la tablette à la main ; s'il en manque un, refaites le bilan.");
+const SAISIE = "Ne fermez pas cette page : la saisie y est encore.";
+const ACQUITTER = "Avez-vous transféré ces bilans sur le PC à la main ? Ils ne seront plus "
+    + "signalés.";
+const SAISIE_PERDUE = "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. ";
 const TOUJOURS_MUETS = "Les bilans sont toujours en attente : le PC ne répond pas." + ALLUMER;
 const LISTE_ILLISIBLE = "La liste des bilans en attente ne peut pas être lue : certains ne sont "
     + "peut-être pas sur le PC. Fermez complètement le navigateur, puis rouvrez le formulaire. "
@@ -1190,8 +1201,9 @@ async function n9(s) {
 
 const MOTIF_PDF = "Le fichier reçu n'est pas un PDF";
 const R3_UN = (nom) => "Le PC a refusé un bilan : " + nom + " (" + MOTIF_PDF + "). Il n'est pas "
-    + "sur le PC et ne partira pas tout seul : transférez le PDF de la tablette à la main.";
-const LISTE_SANS_NOM = /^Pas sur le PC, à transférer depuis la tablette : bilan du \d{2}\/\d{2} à \d{2}:\d{2}\.$/;
+    + "sur le PC et ne partira pas tout seul : transférez le PDF de la tablette à la main ; "
+    + "s'il n'y est pas, refaites le bilan.";
+const LISTE_SANS_NOM = /^Pas sur le PC, à transférer depuis la tablette : bilan du \d{2}\/\d{2} à \d{2}:\d{2} ; s'il n'y est pas, refaites le bilan\.$/;
 const CLE_LISTE = "bilan-posturo-a-transferer";
 const NON_PDF = "pas un pdf";
 // Au-delà du seuil du relais : lui seul est coupé, les petits envois passent.
@@ -1220,12 +1232,12 @@ async function n11(s) {
     await page.evaluer(AVORTER_APRES_ADD);
     const vu = await page.exporter("Essai-hors-file");
     assert.strictEqual(vu.message, NULLE_PART_SUR_LE_PC);
-    assert.strictEqual(vu.barre, UN_EN_ATTENTE + " " + A_TRANSFERER(1));
+    assert.strictEqual(vu.barre, UN_EN_ATTENTE + " " + A_TRANSFERER(1) + " " + SAISIE);
     await page.evaluer("IDBObjectStore.prototype.add = window.__add; true");
 
     await s.serveur.demarrer();
     await reessayer(page, PLUS_AUCUN);
-    assert.strictEqual((await page.etat()).barre, A_TRANSFERER(1));
+    assert.strictEqual((await page.etat()).barre, A_TRANSFERER(1) + " " + SAISIE);
     assert.strictEqual(await page.evaluer("document.getElementById('btn-reessayer').offsetParent"),
                        null, "« Réessayer » reste visible file vide");
     assert.deepStrictEqual(noms(s.bilans()), [nomBilan("Essai-ancien")]);
@@ -1241,6 +1253,7 @@ async function n11(s) {
     await page.cliquer("#btn-a-transferer");
     await attendre("la barre s'efface", () => page.etat(),
                    (e) => e.barre === null && e.message === null);
+    assert.deepStrictEqual(page.questions, [ACQUITTER]);
     await page.recharger();
     await page.evaluer("ecoulerFile()");
     assert.strictEqual((await page.etat()).barre, null);
@@ -1332,8 +1345,126 @@ async function n13(s) {
     assert.strictEqual((await page.exporter("Essai-hors-file")).message, NULLE_PART_SUR_LE_PC);
     await s.serveur.demarrer();
     await page.retrouverLeReseau();
-    await barreDe(page, A_TRANSFERER(2));
+    await barreDe(page, A_TRANSFERER(2) + " " + SAISIE);
     assert.strictEqual((await page.etat()).message, NULLE_PART_SUR_LE_PC);
+}
+
+/* ------------------------------------- après le réaudit (§7.5, Q1 à Q3) */
+
+/** Une page dont la première reprise essuie le refus de « Essai-refuse ». */
+async function avecUnRefus(s) {
+    const tablette = await s.ouvrir();
+    await tablette.page.charger(s.base);
+    await mettre(tablette.page, JSON.stringify(NON_PDF), "Essai-refuse");
+    await tablette.page.retrouverLeReseau();
+    await tablette.page.attendreMessage(R3_UN(nomBilan("Essai-refuse")));
+    return tablette;
+}
+
+const laListe = (page) => page.evaluer("localStorage.getItem('" + CLE_LISTE + "')");
+
+/** Q1 : « C'est fait » ne retire rien sans un oui. */
+async function n14(s) {
+    const { page } = await avecUnRefus(s);
+    await page.cliquer("#btn-a-transferer");
+    const liste = "Pas sur le PC, à transférer depuis la tablette : " + nomBilan("Essai-refuse")
+        + " ; s'il n'y est pas, refaites le bilan.";
+    await page.attendreMessage(liste);
+    page.confirmer = false;
+    await page.cliquer("#btn-a-transferer");
+    await page.cliquer("#btn-a-transferer");
+    await attendre("deux questions", () => page.questions.length, (n) => n === 2);
+    assert.deepStrictEqual(page.questions, [ACQUITTER, ACQUITTER]);
+    assert.strictEqual((await page.etat()).message, liste);
+    assert.strictEqual((await page.etat()).barre, A_TRANSFERER(1));
+    assert.strictEqual(await libelleListe(page), "C'est fait");
+    assert.strictEqual(JSON.parse(await laListe(page)).length, 1);
+    page.confirmer = true;
+    await page.cliquer("#btn-a-transferer");
+    await attendre("la barre s'efface", () => page.etat(),
+                   (e) => e.barre === null && e.message === null);
+}
+
+/** Q2 : Chrome tué juste après le refus, avant que localStorage soit sur le disque. */
+async function n15(s) {
+    const tablette = await avecUnRefus(s);
+    tablette.processus.kill("SIGKILL");
+    await attendreSortie(tablette.processus, 10000);
+    const reprise = await s.ouvrir({ reprendre: tablette });
+    await reprise.page.charger(s.base);
+    await barreDe(reprise.page, A_TRANSFERER(1));
+    await reprise.page.evaluer("ecoulerFile()");
+    await attendre("la file se vide", () => reprise.page.file(), (f) => f.length === 0);
+    assert.strictEqual((await reprise.page.etat()).barre, A_TRANSFERER(1));
+    assert.strictEqual(JSON.parse(await laListe(reprise.page)).length, 1);
+}
+
+// Jusqu'au dernier caractère : la liste, même courte, n'entre plus.
+const REMPLIR = "(() => { let taille = 1 << 22; let i = 0; while (taille >= 1) {"
+    + " try { localStorage.setItem('plein' + (i++), 'x'.repeat(taille)); }"
+    + " catch (e) { taille >>= 1; } } return true; })()";
+
+/** Q2 : stockage plein, puis rechargement. */
+async function n16(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    await page.evaluer(REMPLIR);
+    await mettre(page, JSON.stringify(NON_PDF), "Essai-refuse");
+    await page.retrouverLeReseau();
+    await page.attendreMessage(R3_UN(nomBilan("Essai-refuse")));
+    for (let i = 0; i < 3; i += 1) await page.evaluer("ecoulerFile().then(() => true)");
+    assert.strictEqual(await laListe(page), null, "le stockage n'était pas plein");
+    assert.strictEqual(page.depots, 1, "le refusé a été renvoyé");
+    assert.deepStrictEqual(noms(await page.file()), [nomBilan("Essai-refuse")]);
+
+    await page.recharger();
+    await barreDe(page, A_TRANSFERER(1));
+    assert.strictEqual(page.depots, 2);
+    assert.deepStrictEqual(noms(await page.file()), [nomBilan("Essai-refuse")]);
+
+    // La place revient : au rechargement suivant, il s'inscrit puis quitte la file.
+    await page.evaluer("localStorage.clear()");
+    await page.recharger();
+    await barreDe(page, A_TRANSFERER(1));
+    await page.evaluer("ecoulerFile().then(() => true)");
+    await attendre("la file se vide", () => page.file(), (f) => f.length === 0);
+    assert.strictEqual(JSON.parse(await laListe(page)).length, 1);
+}
+
+/** Q3 : la saisie qui n'existe qu'à l'écran. */
+async function n17(s) {
+    const tablette = await s.ouvrir();
+    const page = tablette.page;
+    await page.charger(s.base);
+    await page.recharger(POSER_BROUILLON(fs.readFileSync(REFERENCE, "utf8")));
+    await s.serveur.arreter();
+    await page.evaluer(AVORTER_APRES_ADD);
+    await page.evaluer("window.enregistrerSurTablette = async () => {"
+        + " throw new Error('copie refusée'); }; true");
+    const vu = await page.exporter("Essai-ecran");
+    assert.ok(vu.message.startsWith("Le bilan n'est enregistré nulle part"), vu.message);
+    const attendue = "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette. "
+        + SAISIE;
+    assert.strictEqual(vu.barre, attendue);
+
+    page.confirmer = false;
+    await page.cliquer("#btn-restaurer");
+    await attendre("la question", () => page.questions.length, (n) => n === 1);
+    await page.cliquer("#btn-nouveau");
+    await attendre("la question", () => page.questions.length, (n) => n === 2);
+    assert.deepStrictEqual(page.questions, [
+        SAISIE_PERDUE + "Restaurer le bilan non terminé à sa place ?",
+        SAISIE_PERDUE + "Effacer le bilan en cours et repartir d'une fiche vierge ?"]);
+    assert.strictEqual(await page.evaluer("document.getElementById('nom').value"), "Essai-ecran");
+    assert.strictEqual((await page.etat()).barre, attendue);
+
+    page.confirmer = true;
+    await page.cliquer("#btn-nouveau");
+    await attendre("la fiche est vierge", () => page.evaluer(
+        "document.getElementById('nom').value"), (v) => v === "");
+    assert.strictEqual((await page.etat()).barre,
+        "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette.");
 }
 
 const CAS = [
@@ -1351,6 +1482,10 @@ const CAS = [
     ["N11 liste à transférer et rechargement", n11],
     ["N12 liste à transférer et deux onglets", n12],
     ["N13 bandeau recouvert", n13],
+    ["N14 « C'est fait » demande confirmation", n14],
+    ["N15 Chrome tué juste après le refus", n15],
+    ["N16 stockage plein puis rechargement", n16],
+    ["N17 la saisie qui n'existe qu'à l'écran", n17],
     ["P5 file illisible", p5],
     ["CONSTAT P10 refus perdu", p10]
 ];

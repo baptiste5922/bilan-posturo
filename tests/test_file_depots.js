@@ -171,13 +171,14 @@ function charger(reponsesFetch, commun = {}) {
         querySelectorAll() { return [this]; }
     });
     const horloge = faireHorloge();
-    const tablette = { echec: false, sorties: 0 };
+    const tablette = { echec: false, sorties: 0, questions: [], confirmer: true };
     const canvas = () => ({
         width: 100, height: 100,
         getContext: () => ({ fillStyle: "", fillRect() {}, drawImage() {} }),
         toDataURL: () => "data:image/jpeg;base64,"
     });
     const contexte = {
+        confirm(question) { tablette.questions.push(question); return tablette.confirmer; },
         console: { log() {}, warn() {}, error() {} },
         setTimeout: horloge.setTimeout, clearTimeout: horloge.clearTimeout,
         setInterval: () => 0, Promise, Date, JSON, Math, AbortController,
@@ -299,16 +300,26 @@ const reponse = (statut, corps) => Promise.resolve({
 /* ===================== C6-T11 : une file qui dit vrai ===================== */
 
 // Les textes du contrat C6-T11 §7.2, comparés en entier.
+const CONSIGNE_UN = " ; s'il n'y est pas, refaites le bilan.";
+const CONSIGNE_PLUSIEURS = " ; s'il en manque un, refaites le bilan.";
+const consigne = (n) => (n === 1 ? CONSIGNE_UN : CONSIGNE_PLUSIEURS);
+const SAISIE = "Ne fermez pas cette page : la saisie y est encore.";
+const ACQUITTER = "Avez-vous transféré ces bilans sur le PC à la main ? Ils ne seront plus "
+    + "signalés.";
+const NULLE_PART_EN_PLUS = " Attention : un bilan n'est enregistré nulle part.";
+const EFFACER = "Effacer le bilan en cours et repartir d'une fiche vierge ?";
+const SAISIE_PERDUE = "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. ";
+const RESTAURER = SAISIE_PERDUE + "Restaurer le bilan non terminé à sa place ?";
 const T = "Bilan téléchargé sur la tablette";
 const COPIE_PERDUE = "La copie sur la tablette a échoué";
 const E1 = (fichier) => T + " et déposé sur le PC : " + fichier;
 const PARTIRA = " Il partira tout seul : laissez cette page ouverte.";
 const E2 = (cause) => T + ". Pas encore sur le PC : " + cause[0] + "." + PARTIRA + cause[1];
 const E3 = (motif) => T + ", mais le PC l'a refusé (" + motif + "). Il n'est pas sur le PC et ne "
-    + "partira pas tout seul : transférez le PDF de la tablette à la main.";
+    + "partira pas tout seul : transférez le PDF de la tablette à la main" + CONSIGNE_UN;
 const E4 = (cause) => T + ". Il n'est pas sur le PC et ne partira pas tout seul : " + cause[0]
     + ". Ne fermez pas cette page. Vérifiez que le PDF s'ouvre sur la tablette, puis "
-    + "transférez-le à la main.";
+    + "transférez-le à la main" + CONSIGNE_UN;
 const E5 = (cause, debut = T) => debut + ". Pas encore sur le PC : " + cause[0]
     + ". Il est gardé dans la tablette : fermez complètement le navigateur, puis rouvrez "
     + "le formulaire.";
@@ -322,10 +333,11 @@ const R1 = "Plus aucun bilan en attente d'envoi.";
 const R2_UN = (cause) => "Le bilan est toujours en attente : " + cause[0] + "." + cause[1];
 const R2_PLUSIEURS = (cause) => "Les bilans sont toujours en attente : " + cause[0] + "." + cause[1];
 const R3_UN = (nom, motif) => "Le PC a refusé un bilan : " + nom + " (" + motif + "). Il n'est pas "
-    + "sur le PC et ne partira pas tout seul : transférez le PDF de la tablette à la main.";
+    + "sur le PC et ne partira pas tout seul : transférez le PDF de la tablette à la main"
+    + CONSIGNE_UN;
 const R3_PLUSIEURS = (noms) => "Le PC a refusé " + noms.length + " bilans : " + noms.join(", ")
     + ". Ils ne sont pas sur le PC et ne partiront pas tout seuls : transférez les PDF de la "
-    + "tablette à la main.";
+    + "tablette à la main" + CONSIGNE_PLUSIEURS;
 const R4 = "La liste des bilans en attente ne peut pas être lue : certains ne sont peut-être pas "
     + "sur le PC. Fermez complètement le navigateur, puis rouvrez le formulaire. N'effacez pas "
     + "les données du navigateur. Si ce message revient, prévenez le support.";
@@ -338,13 +350,14 @@ const EN_ATTENTE = (n) => (n === 1
     : n + " bilans en attente d'envoi vers le PC. Ils partiront automatiquement.");
 const A_TRANSFERER = (n) => (n === 1
     ? "1 bilan n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de la "
-      + "tablette à la main."
+      + "tablette à la main" + CONSIGNE_UN
     : n + " bilans ne sont pas sur le PC et ne partiront pas tout seuls : transférez les PDF de "
-      + "la tablette à la main.");
+      + "la tablette à la main" + CONSIGNE_PLUSIEURS);
 const NULLE_PART = (n) => (n === 1
     ? "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette."
     : n + " bilans ne sont enregistrés nulle part : ni sur le PC, ni sur la tablette.");
-const LISTE = (...noms) => "Pas sur le PC, à transférer depuis la tablette : " + noms.join(", ") + ".";
+const LISTE = (...noms) => "Pas sur le PC, à transférer depuis la tablette : " + noms.join(", ")
+    + consigne(noms.length);
 const LISTE_NULLE_PART = (...noms) => "Ni sur le PC, ni sur la tablette : " + noms.join(", ") + ".";
 const SANS_NOM = /bilan du \d{2}\/\d{2} à \d{2}:\d{2}/;
 const CLE_LISTE = "bilan-posturo-a-transferer";
@@ -531,8 +544,16 @@ async function casC6T11() {
         pc.depot = refuse;
         await exporter(c, "Refuse");
         attendu(c, E3(MOTIF), "erreur");
-        assert.deepStrictEqual(nomsEnFile(base), [nomDe("Ancien"), nomDe("Garde")],
-                               "un refus définitif quitte la file");
+        assert.deepStrictEqual(nomsEnFile(base),
+            [nomDe("Ancien"), nomDe("Garde"), nomDe("Refuse")],
+            "le refusé attend qu'une tournée le retire");
+        // Lisible à nouveau : les deux autres partent, le refusé est retiré sans renvoi.
+        delete base._pannes.getAll;
+        pc.allumer();
+        pc.depots.length = 0;
+        await c.ecoulerFile();
+        assert.deepStrictEqual(pc.depots, [nomDe("Ancien"), nomDe("Garde")]);
+        assert.deepStrictEqual(fileDe(base), []);
     });
 
     await cas("T3 refus définitif à la reprise : le bilan est nommé, sans geste comme avec", async () => {
@@ -542,7 +563,10 @@ async function casC6T11() {
         c.annoncer("Bilan restauré.", "succes");
         await c.ecoulerFile();
         attendu(c, R3_UN(nomDe("Un"), MOTIF), "erreur");
+        assert.deepStrictEqual(nomsEnFile(base), [nomDe("Un")]);
+        await c.ecoulerFile();
         assert.deepStrictEqual(fileDe(base), []);
+        assert.strictEqual(pc.depots.length, 1, "le refusé a été renvoyé");
 
         // Avec le geste, à deux.
         ({ c, pc } = await poste());
@@ -580,7 +604,7 @@ async function casC6T11() {
         pc.depot = (nom) => (nom === nomDe("Ancien") ? accepte(nom) : refuse());
         await exporter(c, "Jour");
         attendu(c, E3(MOTIF), "erreur");
-        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + SAISIE);
 
         // Ancien refusé, bilan du jour en attente, puis parti.
         ({ c, pc } = await poste());
@@ -838,10 +862,11 @@ async function casC6T11() {
         // Refusé : un seul bilan dans la liste.
         const refusee = await retireAilleurs((pc) => { pc.depot = refuse; });
         attendu(refusee, E3(MOTIF), "erreur");
-        assert.strictEqual(barre(refusee), A_TRANSFERER(1));
+        assert.strictEqual(barre(refusee), A_TRANSFERER(1) + " " + SAISIE);
     });
 
     await casApresAudit();
+    await casApresReaudit();
 }
 
 /* ------- Après l'audit et la revue d'e1 : la liste « à transférer » (§7.5) ------- */
@@ -874,7 +899,7 @@ async function casApresAudit() {
             base._pannes.add = "commit";
             await exporter(c, "Jour");
             attendu(c, sansCopie ? E8 : E4(MUET), "erreur");
-            const reste = sansCopie ? NULLE_PART(1) : A_TRANSFERER(1);
+            const reste = (sansCopie ? NULLE_PART(1) : A_TRANSFERER(1)) + " " + SAISIE;
             assert.strictEqual(barre(c), EN_ATTENTE(1) + " " + reste);
 
             pc.allumer();
@@ -965,8 +990,9 @@ async function casApresAudit() {
             tablette.pc.depot = (n) => (n === nomDe("Ancien") ? refuse() : coupure());
             await tablette.c.ecoulerFile();
             assert.strictEqual(vu(tablette.c), texte, nom + " recouvert par R3");
-            const attendue = aLaListe === 1 ? A_TRANSFERER(1)
-                : (nom === "E8" ? A_TRANSFERER(1) + " " + NULLE_PART(1) : A_TRANSFERER(2));
+            const attendue = (aLaListe === 1 ? A_TRANSFERER(1)
+                : (nom === "E8" ? A_TRANSFERER(1) + " " + NULLE_PART(1) : A_TRANSFERER(2)))
+                + (nom === "E5" ? "" : " " + SAISIE);
             assert.ok(barre(tablette.c).endsWith(attendue), nom + " : " + barre(tablette.c));
         }
     });
@@ -981,7 +1007,8 @@ async function casApresAudit() {
         attendu(tablette.c, E8, "erreur");
         await reessayer(tablette.c);
         attendu(tablette.c, R2_UN(MUET), "avertissement");
-        assert.strictEqual(barre(tablette.c), EN_ATTENTE(1) + " " + NULLE_PART(1));
+        assert.strictEqual(barre(tablette.c),
+                           EN_ATTENTE(1) + " " + NULLE_PART(1) + " " + SAISIE);
 
         // En file sans copie (E7), refusé à une tournée suivante : R3 le dit « nulle part ».
         tablette = await demarrer(await poste());
@@ -993,7 +1020,7 @@ async function casApresAudit() {
         tablette.pc.depot = refuse;
         await tablette.c.ecoulerFile();
         attendu(tablette.c, NULLE_PART(1), "erreur");
-        assert.strictEqual(barre(tablette.c), NULLE_PART(1));
+        assert.strictEqual(barre(tablette.c), NULLE_PART(1) + " " + SAISIE);
         toucherListe(tablette.c);
         assert.strictEqual(vu(tablette.c), LISTE_NULLE_PART(nomDe("Jour")));
     });
@@ -1104,7 +1131,7 @@ async function casApresAudit() {
                                [true, false]);
         c.effacerBilan();
         assert.ok(stockage.valeurs.has(CLE_LISTE));
-        assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + NULLE_PART(1));
+        assert.ok(barre(c).startsWith(A_TRANSFERER(1) + " " + NULLE_PART(1)), barre(c));
     });
 
     await cas("L3 stockage plein : la liste tient en mémoire, sans erreur", async () => {
@@ -1151,5 +1178,376 @@ async function casApresAudit() {
         assert.strictEqual(vu(c), R2_UN(MUET));
         assert.strictEqual(barre(c), BARRE_ILLISIBLE);
         assert.strictEqual(reessayerVisible(c), true);
+    });
+}
+
+/* ------------- Après le réaudit : plus de chemin où l'écran se tait -------------- */
+
+/** « Nouveau bilan » et le brouillon proposé, câblés comme dans la page. */
+const nouveauBilan = (c) => c._elements["btn-nouveau"].onclick();
+const restaurer = (c) => c._elements["btn-restaurer"].onclick();
+const BROUILLON = JSON.stringify({ version: 1, date: "2030-01-14T10:00:00.000Z",
+                                   valeurs: { nom: "Brouillon" }, coches: {}, dessins: [] });
+const listeEcrite = (stockage) => JSON.parse(stockage.valeurs.get(CLE_LISTE) || "[]");
+const apres = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function casApresReaudit() {
+    await cas("Q0 refus, arrêt, rechargement, « Voir lesquels », confirmation refusée puis "
+            + "acceptée : le bilan n'est jamais perdu de vue", async () => {
+        const avant = await demarrer(await poste());
+        avant.pc.depot = refuse;
+        await exporter(avant.c, "Jour");
+        attendu(avant.c, E3(MOTIF), "erreur");
+        assert.deepStrictEqual(nomsEnFile(avant.base), [nomDe("Jour")], "pas encore retiré");
+
+        // L'arrêt : la page disparaît avant toute autre tournée.
+        const { c, pc, base, stockage } = await recharger(avant);
+        assert.strictEqual(pc.depots.length, 1, "reconnu au rechargement, pas renvoyé");
+        assert.deepStrictEqual(fileDe(base), []);
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+
+        toucherListe(c);
+        assert.match(vu(c), SANS_NOM);
+        c._tablette.confirmer = false;
+        toucherListe(c);
+        assert.strictEqual(listeEcrite(stockage).length, 1);
+        assert.strictEqual(libelle(c), "C'est fait");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+
+        c._tablette.confirmer = true;
+        toucherListe(c);
+        assert.deepStrictEqual(listeEcrite(stockage), []);
+        assert.strictEqual(barre(c), null);
+        assert.strictEqual(vu(c), null);
+    });
+
+    await cas("Q1 « C'est fait » demande confirmation, plus ferme pour un bilan nulle part", async () => {
+        const { c, pc, base, stockage } = await avecUnRefus();
+        // Deux touchers coup sur coup sur le même bouton : rien ne s'efface sans un oui.
+        c._tablette.confirmer = false;
+        toucherListe(c);
+        toucherListe(c);
+        assert.deepStrictEqual(c._tablette.questions, [ACQUITTER]);
+        assert.strictEqual(listeEcrite(stockage).length, 1);
+        assert.strictEqual(vu(c), LISTE(nomDe("Refuse")));
+        assert.strictEqual(libelle(c), "C'est fait");
+
+        c._tablette.echec = true;
+        base._pannes.add = "commit";
+        pc.eteindre();
+        await exporter(c, "Perdu");
+        c._tablette.questions.length = 0;
+        toucherListe(c);
+        toucherListe(c);
+        assert.deepStrictEqual(c._tablette.questions, [ACQUITTER + NULLE_PART_EN_PLUS]);
+        assert.strictEqual(listeEcrite(stockage).length, 2);
+        c._tablette.confirmer = true;
+        toucherListe(c);
+        assert.deepStrictEqual(listeEcrite(stockage), []);
+    });
+
+    await cas("Q2a le refusé ne quitte la file qu'à la tournée qui suit son inscription", async () => {
+        const { c, pc, base, stockage } = await demarrer(await poste());
+        await c.mettreEnFile("x", nomDe("Un"));
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        assert.deepStrictEqual(nomsEnFile(base), [nomDe("Un")]);
+        assert.strictEqual(listeEcrite(stockage).length, 1);
+        assert.strictEqual(barre(c), A_TRANSFERER(1), "ni « en attente », ni « automatiquement »");
+        assert.strictEqual(reessayerVisible(c), false);
+        await c.ecoulerFile();
+        assert.deepStrictEqual(fileDe(base), []);
+        assert.strictEqual(pc.depots.length, 1);
+
+        // Tué avant que la liste soit sur le disque : la file l'a encore, il est redit.
+        const perdu = await demarrer(await poste());
+        await perdu.c.mettreEnFile("x", nomDe("Deux"));
+        perdu.pc.depot = refuse;
+        await perdu.c.ecoulerFile();
+        perdu.stockage.valeurs.delete(CLE_LISTE);
+        const repris = await recharger(perdu);
+        assert.strictEqual(repris.pc.depots.length, 2);
+        assert.strictEqual(barre(repris.c), A_TRANSFERER(1));
+        assert.strictEqual(vu(repris.c), R3_UN(nomDe("Deux"), MOTIF));
+    });
+
+    await cas("Q2b stockage plein : le refusé reste en file, à travers un rechargement", async () => {
+        const avant = await demarrer(await poste());
+        avant.stockage.panne = true;
+        await avant.c.mettreEnFile("x", nomDe("Un"));
+        avant.pc.depot = refuse;
+        for (let i = 0; i < 3; i += 1) await avant.c.ecoulerFile();
+        assert.deepStrictEqual(nomsEnFile(avant.base), [nomDe("Un")]);
+        assert.strictEqual(avant.pc.depots.length, 1, "le refusé a été renvoyé");
+        assert.strictEqual(barre(avant.c), A_TRANSFERER(1));
+
+        const { c, pc, base } = await recharger(avant);
+        assert.strictEqual(pc.depots.length, 2);
+        assert.deepStrictEqual(nomsEnFile(base), [nomDe("Un")]);
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+    });
+
+    await cas("Q2c inscrit et retrait impossible : au rechargement, ni renvoyé ni « en attente »", async () => {
+        const avant = await demarrer(await poste());
+        await avant.c.mettreEnFile("x", nomDe("Un"));
+        avant.pc.depot = refuse;
+        await avant.c.ecoulerFile();
+        avant.base._pannes.delete = "requete";
+        const { c, pc } = await recharger(avant);
+        assert.strictEqual(pc.depots.length, 1);
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        assert.strictEqual(reessayerVisible(c), false);
+    });
+
+    await cas("Q2d le message d'attente d'un bilan refusé ne reste pas, liste non écrite", async () => {
+        const { c, pc, stockage } = await demarrer(await poste());
+        c._tablette.echec = true;
+        pc.eteindre();
+        await exporter(c, "Jour");
+        stockage.panne = true;
+        pc.allumer();
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        await c.ecoulerFile();
+        assert.strictEqual(vu(c), null, "« Il partira tout seul » est devenu faux");
+        assert.strictEqual(barre(c), NULLE_PART(1) + " " + SAISIE);
+    });
+
+    await cas("Q7 base recréée, mêmes numéros : aucun bilan neuf n'est retiré sans envoi", async () => {
+        // Après un rechargement.
+        const avant = await demarrer(await poste());
+        await avant.c.mettreEnFile("x", nomDe("Ancien"));
+        avant.pc.depot = refuse;
+        await avant.c.ecoulerFile();
+        avant.base = faireIndexedDB();
+        await apres(5);
+        const suite = await poste(avant);
+        avant.stockage.fermer(avant.c._onglet);
+        await suite.c.mettreEnFile("y", nomDe("Neuf"));
+        assert.strictEqual(fileDe(suite.base)[0].id, 1, "le numéro est bien réutilisé");
+        suite.pc.depot = accepte;
+        await demarrer(suite);
+        assert.deepStrictEqual(suite.pc.depots, [nomDe("Ancien"), nomDe("Neuf")]);
+        assert.strictEqual(barre(suite.c), A_TRANSFERER(1));
+
+        // Dans la même page, et refusé à son tour : les deux sont comptés.
+        const { c, pc, stockage } = await avecUnRefus();
+        c.indexedDB = faireIndexedDB();
+        await apres(5);
+        await c.mettreEnFile("y", nomDe("Neuf"));
+        pc.depot = refuse;
+        await c.ecoulerFile();
+        assert.deepStrictEqual(pc.depots, [nomDe("Refuse"), nomDe("Neuf")]);
+        assert.strictEqual(barre(c), A_TRANSFERER(2));
+        assert.strictEqual(new Set(listeEcrite(stockage).map((e) => e.id)).size, 2);
+    });
+
+    await cas("Q3a la barre garde la saisie pour E3, E4, E5 sans copie, E7 et E8, pas pour "
+            + "les autres", async () => {
+        const scenarios = [
+            ["E1", false, (t) => {}],
+            ["E2", false, (t) => { t.pc.eteindre(); }],
+            ["E3", true, (t) => { t.pc.depot = refuse; }],
+            ["E4", true, (t) => { t.pc.eteindre(); t.base._pannes.add = "commit"; }],
+            ["E5", false, (t) => { t.pc.eteindre(); t.base._pannes.getAll = "requete"; }],
+            ["E5 sans copie", true, (t) => { t.pc.eteindre(); t.c._tablette.echec = true;
+                                             t.base._pannes.getAll = "requete"; }],
+            ["E6", false, (t) => { t.c._tablette.echec = true; }],
+            ["E7", true, (t) => { t.pc.eteindre(); t.c._tablette.echec = true; }],
+            ["E8", true, (t) => { t.c._tablette.echec = true; t.pc.depot = refuse; }]
+        ];
+        for (const [nom, gardee, regler] of scenarios) {
+            const tablette = await demarrer(await poste());
+            regler(tablette);
+            await exporter(tablette.c, "Jour");
+            assert.strictEqual(String(barre(tablette.c)).endsWith(SAISIE), gardee,
+                               nom + " : " + barre(tablette.c));
+            // Jamais écrite : au rechargement, l'écran n'a plus la saisie.
+            delete tablette.base._pannes.getAll;
+            const repris = await recharger(tablette);
+            assert.ok(!String(barre(repris.c)).includes(SAISIE), nom + " après rechargement");
+        }
+    });
+
+    await cas("Q3b « Nouveau bilan » prévient avant d'effacer la seule saisie", async () => {
+        const { c, pc, base } = await demarrer(await poste());
+        c.initSauvegarde();
+        c._tablette.echec = true;
+        pc.depot = refuse;
+        await exporter(c, "Jour");
+        c._tablette.confirmer = false;
+        nouveauBilan(c);
+        assert.deepStrictEqual(c._tablette.questions, [SAISIE_PERDUE + EFFACER]);
+        assert.strictEqual(barre(c), NULLE_PART(1) + " " + SAISIE);
+        c._tablette.confirmer = true;
+        nouveauBilan(c);
+        assert.strictEqual(barre(c), NULLE_PART(1), "la phrase tombe, la liste reste");
+        nouveauBilan(c);
+        assert.strictEqual(c._tablette.questions[2], EFFACER);
+    });
+
+    await cas("Q3c « Restaurer » prévient aussi, et ne fait rien sur un refus", async () => {
+        const tablette = await demarrer(await poste());
+        const { c, pc, stockage } = tablette;
+        stockage.valeurs.set("bilan-posturo-brouillon", BROUILLON);
+        c.initSauvegarde();
+        let restaurations = 0;
+        c.restaurerBilan = () => { restaurations += 1; return 1; };
+        pc.depot = refuse;
+        await exporter(c, "Jour");
+        c._tablette.confirmer = false;
+        restaurer(c);
+        assert.deepStrictEqual(c._tablette.questions, [RESTAURER]);
+        assert.strictEqual(restaurations, 0);
+        assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + SAISIE);
+        c._tablette.confirmer = true;
+        restaurer(c);
+        assert.strictEqual(restaurations, 1);
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+    });
+
+    await cas("Q3d la phrase tombe quand la saisie n'est plus seule, et pas avant", async () => {
+        // Réexportée : arrivée sur le PC, ou en file avec sa copie.
+        for (const panne of [false, true]) {
+            const { c, pc } = await demarrer(await poste());
+            pc.depot = refuse;
+            await exporter(c, "Jour");
+            if (panne) pc.eteindre(); else pc.allumer();
+            await exporter(c, "Jour");
+            assert.ok(!barre(c).includes(SAISIE), barre(c));
+        }
+        // Sans copie et en file (E7) : son dépôt la fait tomber, pas celui d'un autre.
+        const { c, pc } = await avecUnAncien();
+        c._tablette.echec = true;
+        await exporter(c, "Jour");
+        pc.depot = (nom) => (nom === nomDe("Ancien") ? accepte(nom) : coupure());
+        await c.ecoulerFile();
+        assert.strictEqual(barre(c), EN_ATTENTE(1) + " " + SAISIE);
+        pc.allumer();
+        await c.ecoulerFile();
+        assert.strictEqual(barre(c), null);
+        // « C'est fait » : seulement confirmé.
+        const refusee = await demarrer(await poste());
+        refusee.pc.depot = refuse;
+        await exporter(refusee.c, "Jour");
+        toucherListe(refusee.c);
+        refusee.c._tablette.confirmer = false;
+        toucherListe(refusee.c);
+        assert.strictEqual(barre(refusee.c), A_TRANSFERER(1) + " " + SAISIE);
+        refusee.c._tablette.confirmer = true;
+        toucherListe(refusee.c);
+        assert.strictEqual(barre(refusee.c), null);
+    });
+
+    await cas("Q4a inscrit avant la copie, sans copie, puis corrigé quand elle réussit", async () => {
+        for (const regler of [(t) => { t.pc.depot = refuse; },
+                              (t) => { t.pc.eteindre(); t.base._pannes.add = "commit"; }]) {
+            const tablette = await demarrer(await poste());
+            const { c, stockage } = tablette;
+            regler(tablette);
+            const copie = retenue();
+            const vraie = c.enregistrerSurTablette;
+            c.enregistrerSurTablette = async (pdf, nom) => {
+                await copie.promesse;
+                return vraie(pdf, nom);
+            };
+            const exporte = exporter(c, "Jour");
+            await jusqua(() => listeEcrite(stockage).length === 1);
+            assert.strictEqual(listeEcrite(stockage)[0].copie, false);
+            assert.strictEqual(barre(c), NULLE_PART(1) + " " + SAISIE, "copie qui ne finit pas");
+            copie.lacher();
+            await exporte;
+            assert.strictEqual(listeEcrite(stockage)[0].copie, true);
+            assert.strictEqual(barre(c), A_TRANSFERER(1) + " " + SAISIE);
+        }
+    });
+
+    await cas("Q4b refusé pendant sa copie : l'inscription suit le sort de la copie", async () => {
+        for (const echoue of [false, true]) {
+            const { c, pc, stockage } = await demarrer(await poste());
+            pc.eteindre();
+            c._tablette.echec = echoue;
+            const copie = retenue();
+            const vraie = c.enregistrerSurTablette;
+            let commencee = false;
+            c.enregistrerSurTablette = async (pdf, nom) => {
+                commencee = true;
+                await copie.promesse;
+                return vraie(pdf, nom);
+            };
+            const exporte = exporter(c, "Jour");
+            await jusqua(() => commencee);
+            pc.allumer();
+            pc.depot = refuse;
+            await c.ecoulerFile();
+            assert.strictEqual(listeEcrite(stockage)[0].copie, false, "pas encore copié");
+            copie.lacher();
+            await exporte;
+            assert.deepStrictEqual(listeEcrite(stockage).map((e) => e.copie), [!echoue]);
+        }
+    });
+
+    await cas("Q5 tout « à la main » dit quoi faire si le PDF n'y est pas", async () => {
+        const dits = [];
+        const relever = (c) => dits.push(vu(c), barre(c));
+        const { c, pc, base } = await demarrer(await poste());
+        pc.depot = refuse;
+        await exporter(c, "Un");
+        relever(c);
+        await c.mettreEnFile("x", nomDe("Deux"));
+        await c.mettreEnFile("y", nomDe("Trois"));
+        await c.ecoulerFile();
+        relever(c);
+        toucherListe(c);
+        relever(c);
+        pc.eteindre();
+        base._pannes.add = "commit";
+        await exporter(c, "Quatre");
+        relever(c);
+        const aLaMain = dits.filter((d) => d && d.includes("à la main"));
+        assert.ok(aLaMain.length >= 5, String(aLaMain.length));
+        for (const dit of aLaMain) {
+            for (const suite of dit.split("à la main").slice(1)) {
+                assert.ok(suite.startsWith(" ; s'il n'y est pas, refaites le bilan.")
+                          || suite.startsWith(" ; s'il en manque un, refaites le bilan."), dit);
+            }
+        }
+        assert.strictEqual(aLaMain.filter((d) => /à transférer depuis la tablette/.test(d)
+            && d.endsWith(CONSIGNE_PLUSIEURS)).length, 1, "la liste le dit aussi");
+    });
+
+    await cas("Q6 la liste se masque au bout de 30 s sans rien acquitter", async () => {
+        const { c, stockage } = await avecUnRefus();
+        toucherListe(c);
+        c._horloge.avancer(29999);
+        assert.strictEqual(vu(c), LISTE(nomDe("Refuse")));
+        c._horloge.avancer(1);
+        assert.strictEqual(vu(c), null);
+        assert.strictEqual(libelle(c), "Voir lesquels");
+        assert.strictEqual(listeEcrite(stockage).length, 1);
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
+        assert.deepStrictEqual(c._tablette.questions, []);
+
+        // Une confirmation refusée relance le délai ; un autre message l'annule.
+        toucherListe(c);
+        c._horloge.avancer(20000);
+        c._tablette.confirmer = false;
+        toucherListe(c);
+        c._horloge.avancer(29999);
+        assert.strictEqual(vu(c), LISTE(nomDe("Refuse")));
+        c._horloge.avancer(1);
+        assert.strictEqual(vu(c), null);
+        toucherListe(c);
+        c.annoncer("Le dossier n'a pas pu être enregistré.", "erreur", true);
+        c._horloge.avancer(60000);
+        assert.strictEqual(vu(c), "Le dossier n'a pas pu être enregistré.");
+
+        // « Nouveau bilan » ôte le nom de l'écran, la barre reste.
+        c.initSauvegarde();
+        c._tablette.confirmer = true;
+        toucherListe(c);
+        nouveauBilan(c);
+        assert.strictEqual(vu(c), "Nouvelle fiche vierge.");
+        assert.strictEqual(barre(c), A_TRANSFERER(1));
     });
 }
