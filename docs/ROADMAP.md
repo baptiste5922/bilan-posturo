@@ -2263,8 +2263,10 @@ gratuits.
 - **Constat :** au-delà d'une certaine surface, Safari perd l'image du bilan **sans lever d'erreur** : trois
   pages vides, annoncées « déposé sur le PC ». Reproduit sous WebKit avec la borne des iPad d'avant
   iPadOS 18, simulée ; jamais constaté sur un vrai appareil.
-- **Travail :** relire la capture, recommencer plus petit quand elle est perdue, refuser sous la définition
-  de l'écran ; contrôler chaque page avant de l'ajouter au PDF.
+- **Second constat, trouvé par l'audit et présent en production :** une tablette tournée pendant la capture
+  donnait un PDF sans la fin du bilan, annoncé réussi. Reproduit sous WebKit et Chromium.
+- **Travail :** relire la capture, recommencer plus petit quand elle est perdue, la refaire quand la page a
+  changé, refuser sinon ; contrôler chaque page avant de l'ajouter au PDF.
 - **Reste dû :** l'essai sur un vrai iPad, qui couvrira aussi l'Apple Pencil, la pose du certificat et la
   conservation du stockage par Safari après plusieurs jours sans visite.
 - **À voir à part :** sous Safari, les trois champs « Pointure » sortent en très petit dans le PDF.

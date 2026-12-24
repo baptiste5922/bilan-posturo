@@ -117,6 +117,12 @@ are in French):
     page, what you typed is still on screen; tell support.
   - "La création du PDF a échoué" (PDF creation failed): nothing typed is lost,
     try again.
+  - "La page a changé pendant la fabrication du PDF" (the page changed while the
+    PDF was being made): try again without rotating the tablet or touching the
+    screen before the final message.
+  - "La tablette n'a pas réussi à fabriquer le PDF" (the tablet could not make
+    the PDF): nothing typed is lost. Close the other tabs, hold the tablet
+    upright and try again; if it comes back, tell support.
 
 **The assessment banner**, at the top of the page, stays as long as an
 assessment needs something. It names nobody.

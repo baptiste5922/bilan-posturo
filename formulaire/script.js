@@ -106,6 +106,13 @@ const MESSAGE_CAPTURE_IMPOSSIBLE = "La tablette n'a pas réussi à fabriquer le 
     + "été enregistré ni envoyé. Votre saisie est conservée. Fermez les autres onglets, tenez "
     + "la tablette en hauteur, puis réessayez. Si le message revient, prévenez le support.";
 
+// Page qui change pendant la capture : nombre de captures jetées avant de renoncer.
+const CAPTURES_DEPLACEES_MAX = 3;
+
+const MESSAGE_PAGE_CHANGEE = "La page a changé pendant la fabrication du PDF : rien n'a été "
+    + "enregistré ni envoyé. Votre saisie est conservée. Réessayez sans tourner la tablette "
+    + "ni toucher l'écran.";
+
 /**
  * Vrai si la capture a retenu quelque chose. Le fond du document, opaque, la
  * remplit entièrement : un coin transparent prouve qu'elle est perdue.
@@ -121,18 +128,48 @@ function captureLisible(canvas) {
 
 /**
  * Échelle à essayer après une capture perdue à `echelle` : la plus grande qui
- * tient sous la borne connue, sinon un quart de moins (mémoire insuffisante).
- * Rend null sous le plancher.
+ * tient sous la borne connue, sinon un quart de moins (mémoire insuffisante),
+ * et en dernier le plancher. Rend null une fois le plancher essayé.
  */
 function echelleSuivante(largeur, hauteur, echelle) {
-    const sure = Math.sqrt(SURFACE_CAPTURE_SURE / (largeur * hauteur));
-    const voulue = sure < echelle ? sure : echelle * 0.75;
+    if (!(echelle > ECHELLE_CAPTURE_MIN)) return null;
+    // html2canvas arrondit d'abord les dimensions au pixel supérieur.
+    const l = Math.ceil(largeur), h = Math.ceil(hauteur);
+    const sure = Math.sqrt(SURFACE_CAPTURE_SURE / (l * h));
+    const voulue = sure < echelle && sure > ECHELLE_CAPTURE_MIN ? sure : echelle * 0.75;
     // Une largeur entière de pixels : html2canvas tronque, et les coupes de
     // page se calculent sur le rapport des largeurs. Le centième absorbe
     // l'arrondi de la multiplication inverse ; le pixel retiré garantit qu'il
     // ne fait jamais repasser la borne.
-    const suivante = (Math.floor(voulue * largeur) - 1 + 0.01) / largeur;
-    return suivante >= ECHELLE_CAPTURE_MIN ? suivante : null;
+    const suivante = (Math.floor(voulue * l) - 1 + 0.01) / l;
+    return Math.max(suivante, ECHELLE_CAPTURE_MIN);
+}
+
+/** Taille du formulaire affiché et place de chacun de ses blocs, en pixels CSS. */
+function releverMiseEnPage(element) {
+    const origine = element.getBoundingClientRect();
+    return {
+        largeur: origine.width,
+        hauteur: origine.height,
+        blocs: Array.from(element.querySelectorAll(".bloc")).map(function (b) {
+            const r = b.getBoundingClientRect();
+            return {
+                nom: b.id || b.className,
+                haut: r.top - origine.top,
+                bas: r.bottom - origine.top
+            };
+        })
+    };
+}
+
+/** Vrai si deux relevés décrivent la même page, au pixel près. */
+function memeMiseEnPage(a, b) {
+    const proche = function (x, y) { return Math.abs(x - y) <= 1; };
+    return proche(a.largeur, b.largeur) && proche(a.hauteur, b.hauteur)
+        && a.blocs.length === b.blocs.length
+        && a.blocs.every(function (bloc, i) {
+            return proche(bloc.haut, b.blocs[i].haut) && proche(bloc.bas, b.blocs[i].bas);
+        });
 }
 
 /** Rend tout de suite la mémoire d'un canevas : Safari en borne aussi le total. */
@@ -343,6 +380,9 @@ async function exporterBilanPDF() {
         return;   // exportEnCours jamais posé à true : rien à relâcher
     }
 
+    // Hors du try : le finally rend leur mémoire quel que soit le chemin de sortie.
+    let canvas = null, tampon = null;
+
     exportEnCours = true;
     // Le bouton disparaît avant toute attente : la praticienne voit que son
     // geste est pris. Ce masquage n'arrête pas un second appel déjà en route
@@ -405,9 +445,17 @@ async function exporterBilanPDF() {
 
         // Une seule capture retenue : tous les blocs partagent ainsi la même échelle.
         // Une capture perdue recommence plus petit, ou refuse l'export (C6-T15).
-        let nomFichier, photo, canvas;
+        let nomFichier, photo, miseEnPage;
         let echelleDemandee = ECHELLE_CAPTURE;
+        let changements = 0;
         for (;;) {
+            // Rejugée ici : une page tournée entre deux essais n'a plus la même largeur.
+            if (grilleTropLarge(element)) {
+                annoncer(MESSAGE_GRILLE_TROP_LARGE, "erreur", true);
+                return;
+            }
+            miseEnPage = releverMiseEnPage(element);
+
             // Le nom se lit ici, à l'instant où html2canvas copie la page : lu après la
             // capture, il serait celui d'un autre patient si l'écran a changé entre-temps.
             // Il se relit donc à chaque essai, comme la photo.
@@ -418,32 +466,41 @@ async function exporterBilanPDF() {
             photo = sauvegarder() ? ecrit : null;
 
             canvas = await html2canvas(element, optionsCanvas(couleurs.fondCss, echelleDemandee));
+
+            // Tablette tournée, ou texte qui s'allonge, pendant la capture : l'image
+            // montre l'ancienne page, et les coupes tomberaient au mauvais endroit.
+            if (!memeMiseEnPage(miseEnPage, releverMiseEnPage(element))) {
+                console.warn("La page a changé pendant la capture.");
+                libererCanvas(canvas);
+                changements += 1;
+                if (changements >= CAPTURES_DEPLACEES_MAX) {
+                    annoncer(MESSAGE_PAGE_CHANGEE, "erreur", true);
+                    return;
+                }
+                // Sans attendre l'événement « resize », qui peut n'arriver qu'après :
+                // les traits seraient copiés à la taille de l'ancienne page.
+                zonesDessin.forEach(redessiner);
+                continue;
+            }
             if (captureLisible(canvas)) break;
 
             console.warn("Capture perdue à l'échelle", echelleDemandee);
             libererCanvas(canvas);
-            const boite = element.getBoundingClientRect();
-            echelleDemandee = echelleSuivante(boite.width, boite.height, echelleDemandee);
+            echelleDemandee = echelleSuivante(miseEnPage.largeur, miseEnPage.hauteur, echelleDemandee);
             if (echelleDemandee === null) {
                 annoncer(MESSAGE_CAPTURE_IMPOSSIBLE, "erreur", true);
                 return;
             }
         }
 
-        const origine = element.getBoundingClientRect();
-        const echelle = canvas.width / origine.width;
+        const echelle = canvas.width / miseEnPage.largeur;
 
         const marge = MARGE_MM;
         const largeurUtile = PDF_LARGEUR - 2 * marge;
         const hauteurUtile = PDF_HAUTEUR - 2 * marge;
 
-        const blocs = Array.from(element.querySelectorAll(".bloc")).map(function (b) {
-            const r = b.getBoundingClientRect();
-            return {
-                nom: b.id || b.className,
-                haut: (r.top - origine.top) * echelle,
-                bas: (r.bottom - origine.top) * echelle
-            };
+        const blocs = miseEnPage.blocs.map(function (b) {
+            return { nom: b.nom, haut: b.haut * echelle, bas: b.bas * echelle };
         });
 
         if (blocs.length === 0) {
@@ -456,7 +513,7 @@ async function exporterBilanPDF() {
         const pages = calculerPages(blocs, hauteurPagePx, canvas.height);
 
         // Canvas tampon d'une page pleine, prérempli au fond du document
-        const tampon = document.createElement("canvas");
+        tampon = document.createElement("canvas");
         tampon.width = canvas.width;
         tampon.height = Math.round(hauteurPagePx);
         const ctx = tampon.getContext("2d");
@@ -497,6 +554,11 @@ async function exporterBilanPDF() {
                      { align: "center" });
         });
 
+        // Relue après la dernière page : perdue en route, elle laisserait des pages
+        // au fond uni, que rien d'autre ne distingue d'une page vide.
+        if (!captureLisible(canvas)) throw new Error("Capture perdue pendant la découpe.");
+
+        // Sans attendre le finally : le dépôt qui suit peut durer.
         libererCanvas(canvas);
         libererCanvas(tampon);
 
@@ -561,6 +623,8 @@ async function exporterBilanPDF() {
                + "votre saisie est intacte.", "erreur");
     } finally {
         exportEnCours = false;
+        if (canvas) libererCanvas(canvas);
+        if (tampon) libererCanvas(tampon);
         if (bouton) bouton.style.display = "block";
         majBoutonsBrouillon();
     }

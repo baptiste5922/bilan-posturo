@@ -30,28 +30,34 @@ const CABINET = { praticien: "Dr Témoin", adresse: "1 rue du Test", courriel: "
  * la capture, elle seule, de son contexte.
  */
 function charger(reglages) {
-    const largeur = reglages.largeur || 1116, hauteur = reglages.hauteur || 3970;
-    const vu = { captures: [], canevas: [], images: 0, enFile: [], depots: 0, copies: 0,
+    // Modifiables pendant un essai : la tablette tourne.
+    const page = { largeur: reglages.largeur || 1116, hauteur: reglages.hauteur || 3970 };
+    const vu = { captures: [], canevas: [], images: 0, dessins: 0, enFile: [], depots: 0, copies: 0,
                  annonces: [], notees: [] };
     const elements = {};
-    const boite = (haut, h) => ({ left: 0, right: largeur, width: largeur,
+    const boite = (haut, h) => ({ left: 0, right: page.largeur, width: page.largeur,
                                   top: haut, bottom: haut + h, height: h });
     const element = (id) => (elements[id] = elements[id] || {
         id, value: "", hidden: true, textContent: "", className: "", style: {}, children: [],
         classList: { contains: () => false },
         appendChild(enfant) { this.textContent += enfant.textContent || ""; },
         addEventListener() {},
-        getBoundingClientRect: () => boite(0, hauteur),
+        getBoundingClientRect: () => boite(0, page.hauteur),
         querySelectorAll: (s) => s === ".bloc"
             ? [0, 1, 2].map((i) => ({ id: "b" + i, className: "bloc",
-                getBoundingClientRect: () => boite(i * hauteur / 3, hauteur / 3) }))
+                getBoundingClientRect: () => boite(i * page.hauteur / 3, page.hauteur / 3) }))
             : []
     });
     const canevas = (l, h, retient, sansContexte) => {
         const c = {
             width: l, height: h,
             getContext: () => sansContexte ? null : ({
-                fillRect() {}, drawImage() {},
+                fillRect() {},
+                // Un vrai navigateur refuse une source vidée : InvalidStateError.
+                drawImage(source) {
+                    if (!(source.width > 0 && source.height > 0)) throw new Error("source vide");
+                    vu.dessins += 1;
+                },
                 getImageData(x, y) {
                     if (reglages.lecture) return reglages.lecture(x, y, c);
                     // Hors du canevas, un vrai navigateur rend du transparent.
@@ -70,10 +76,14 @@ function charger(reglages) {
         AbortController: class { constructor() { this.signal = {}; } abort() {} },
         getComputedStyle: () => ({ getPropertyValue: () => "#FFFFFF", backgroundColor: "#FFFFFF" }),
         html2canvas(el, options) {
-            const l = Math.floor(largeur * options.scale), h = Math.floor(hauteur * options.scale);
+            // Le calcul d'html2canvas 1.4.1 : plafond, puis troncature.
+            const l = Math.floor(Math.ceil(page.largeur) * options.scale);
+            const h = Math.floor(Math.ceil(page.hauteur) * options.scale);
+            // Une boucle sans fin doit échouer, pas suspendre la suite.
+            if (vu.captures.length >= 20) throw new Error("plus de 20 captures");
             vu.captures.push({ l, h, echelle: options.scale });
-            if (reglages.pendant) reglages.pendant(vu.captures.length, element);
-            return Promise.resolve(canevas(l, h, () => reglages.retient(l, h), reglages.sansContexte));
+            if (reglages.pendant) reglages.pendant(vu.captures.length, element, page);
+            return Promise.resolve(canevas(l, h, () => reglages.retient(l, h, vu), reglages.sansContexte));
         },
         fetch(url) {
             const chemin = String(url).split("?")[0];
@@ -165,6 +175,8 @@ async function cas(nom, fn) {
         assert.ok(!sousLaBorne(vu.captures[0].l, vu.captures[0].h), "le premier essai dépasse la borne");
         assert.ok(sousLaBorne(vu.captures[1].l, vu.captures[1].h), "le second tient");
         assert.ok(vu.captures[1].l * vu.captures[1].h > 0.99 * BORNE_SAFARI, "sans réduire plus qu'il ne faut");
+        const pixels = vu.captures[1].echelle * 1116;
+        assert.ok(pixels - Math.floor(pixels) < 0.02, "largeur entière : " + pixels);
         assert.ok(vu.images > 0);
         assert.strictEqual(vu.depots, 1);
         assert.strictEqual(vu.enFile.length, 1);
@@ -175,9 +187,10 @@ async function cas(nom, fn) {
         const { c } = charger({ retient: () => true });
         for (let largeur = 700; largeur <= 1400; largeur += 0.5) {
             const e = c.echelleSuivante(largeur, 5000, 2);
-            const reste = largeur * e - Math.floor(largeur * e);
+            const pixels = Math.ceil(largeur) * e;
+            const reste = pixels - Math.floor(pixels);
             assert.ok(reste < 0.02, "largeur " + largeur + " : reste " + reste);
-            assert.ok(sousLaBorne(largeur * e, 5000 * e), "largeur " + largeur + " : borne dépassée");
+            assert.ok(sousLaBorne(pixels, 5000 * e), "largeur " + largeur + " : borne dépassée");
         }
     });
 
@@ -198,6 +211,8 @@ async function cas(nom, fn) {
         assert.ok(/saisie est conservée/.test(message));
         verifierRienParti(vu);
         assert.ok(vu.captures.every((x) => x.echelle >= 1));
+        assert.strictEqual(vu.captures[vu.captures.length - 1].echelle, 1, "le plancher est essayé");
+        assert.ok(vu.captures.length <= 5, "sans s'acharner");
         assert.strictEqual(element("btn-export").style.display, "block", "le bouton revient");
         assert.strictEqual(lire(c, "exportEnCours"), false, "un nouvel essai est possible");
     });
@@ -238,6 +253,82 @@ async function cas(nom, fn) {
         assert.strictEqual(nul.vu.annonces[0].genre, "erreur");
         const { c } = charger({ retient: () => true });
         assert.strictEqual(c.captureLisible({ width: 0, height: 0 }), false);
+    });
+
+    await cas("F2 : très long bilan, la borne connue passe sous le plancher, on réduit quand même", async () => {
+        const { vu } = await exporter({ hauteur: 16000, retient: (l, h) => l * h < 4 * BORNE_SAFARI });
+        assert.strictEqual(vu.captures.length, 2);
+        assert.ok(vu.captures[1].echelle > 1.4, "un quart de moins, pas le plancher d'emblée");
+        assert.strictEqual(vu.depots, 1);
+    });
+
+    await cas("É1 : tablette tournée pendant la capture, l'image est refaite sur la nouvelle page", async () => {
+        const { vu } = await exporter({ largeur: 756, hauteur: 4030, retient: () => true,
+            pendant: (essai, element, page) => {
+                if (essai === 1) { page.largeur = 1116; page.hauteur = 3970; element("nom").value = "Second"; }
+            } });
+        assert.deepStrictEqual(vu.captures.map((x) => x.l), [1512, 2232]);
+        assert.ok(/Second/.test(vu.enFile[0]));
+        assert.strictEqual(vu.depots, 1);
+        vu.canevas.forEach((x) => assert.deepStrictEqual([x.width, x.height], [0, 0]));
+    });
+
+    await cas("É1 : les dessins sont retracés à la nouvelle taille avant le second essai", async () => {
+        const env = charger({ retient: () => true,
+            pendant: (essai, element, page) => { if (essai === 1) page.largeur = 756; } });
+        await env.c.chargerCabinet();
+        env.c.appliquerCabinet();
+        vm.runInContext("zonesDessin.push('schéma')", env.c);
+        const retraces = [];
+        env.c.redessiner = (zone) => retraces.push([zone, env.vu.captures.length]);
+        await env.c.exporterBilanPDF();
+        assert.deepStrictEqual(retraces, [["schéma", 1]]);
+        assert.strictEqual(env.vu.captures.length, 2);
+    });
+
+    await cas("É1 : un seul bloc déplacé suffit, à taille de page égale", async () => {
+        const { c } = charger({ retient: () => true });
+        const releve = (haut, bas) => ({ largeur: 100, hauteur: 900, blocs: [{ haut: 0, bas: 10 }, { haut, bas }] });
+        assert.ok(c.memeMiseEnPage(releve(20, 30), releve(20.4, 30.4)), "l'arrondi ne compte pas");
+        assert.ok(!c.memeMiseEnPage(releve(20, 30), releve(22, 30)));
+        assert.ok(!c.memeMiseEnPage(releve(20, 30), releve(20, 33)));
+        assert.ok(!c.memeMiseEnPage(releve(20, 30), { ...releve(20, 30), largeur: 103 }));
+        assert.ok(!c.memeMiseEnPage(releve(20, 30), { ...releve(20, 30), hauteur: 903 }));
+        assert.ok(!c.memeMiseEnPage(releve(20, 30), { largeur: 100, hauteur: 900, blocs: [{ haut: 0, bas: 10 }] }));
+    });
+
+    await cas("É1 : une page qui change à chaque essai finit par un refus, et rien ne part", async () => {
+        const { c, vu, element } = await exporter({ retient: () => true,
+            pendant: (essai, element_, page) => { page.hauteur += 40; } });
+        assert.strictEqual(vu.captures.length, lire(c, "CAPTURES_DEPLACEES_MAX"));
+        assert.deepStrictEqual(vu.annonces,
+            [{ message: lire(c, "MESSAGE_PAGE_CHANGEE"), genre: "erreur", persistant: true }]);
+        verifierRienParti(vu);
+        assert.strictEqual(element("btn-export").style.display, "block");
+    });
+
+    await cas("O1 : la grille trop large est rejugée quand la page tourne", async () => {
+        const env = charger({ retient: () => true,
+            pendant: (essai, element, page) => { page.largeur = 756; } });
+        await env.c.chargerCabinet();
+        env.c.appliquerCabinet();
+        env.c.grilleTropLarge = () => env.element("form-bilan").getBoundingClientRect().width < 1000;
+        await env.c.exporterBilanPDF();
+        assert.strictEqual(env.vu.annonces[0].message, lire(env.c, "MESSAGE_GRILLE_TROP_LARGE"));
+        verifierRienParti(env.vu);
+    });
+
+    await cas("M1 : une capture perdue pendant la découpe fait échouer l'export", async () => {
+        const { vu } = await exporter({ retient: (l, h, etat) => etat.dessins === 0 });
+        assert.ok(vu.dessins > 0, "la capture était saine au départ");
+        verifierRienParti(vu);
+        assert.ok(/a échoué/.test(vu.annonces[0].message));
+    });
+
+    await cas("F1 : un export en échec rend aussi sa mémoire", async () => {
+        const { vu } = await exporter({ retient: () => true, pageRetient: () => false });
+        assert.ok(vu.canevas.length >= 2);
+        vu.canevas.forEach((x) => assert.deepStrictEqual([x.width, x.height], [0, 0]));
     });
 
     await cas("D7 : chaque canevas rend sa mémoire, essai perdu compris", async () => {

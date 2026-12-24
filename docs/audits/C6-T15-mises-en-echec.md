@@ -1,37 +1,67 @@
 # Mises en échec C6-T15 — 24 décembre 2026
 
-`tests/test_capture_limite.js` joué contre une copie mutée de `script.js` (`SCRIPT_A_TESTER`). Témoin sans
-mutation : 10 cas verts. Vingt-trois mutations, vingt-trois détectées.
+`tests/test_capture_limite.js` joué contre une copie mutée de `script.js` (`SCRIPT_A_TESTER`), après les
+corrections de l'audit et de la revue. Témoin sans mutation : 18 cas verts. 43 mutations, 43 détectées.
+Une première version laissait passer « borne sous le plancher suivie » : le cas F2 a été resserré.
 
 | Mutation | Cas rouges |
 |---|---|
-| capture toujours réputée lisible | A1, D3, A2, A4, A6, D7 |
-| capture jamais lisible | A3, A1, D3, A4, A5 |
-| un seul coin relu (le premier, puis le dernier) | A2 « à moitié perdue » |
-| coin relu hors du canevas | A3, A1, D3, A4, A5 |
-| transparence acceptée (`>= 0`) | A1, D3, A2, A4, D7 |
-| contexte absent toléré ; canevas vide toléré | A6 |
-| borne portée à 17 000 000 ; abaissée à 12 000 000 | A1 |
-| pas de palier « un quart de moins » | l'export boucle : coupé après 25 s |
-| largeur non entière ; pixel de garde retiré | A1 « nombre entier » |
-| plancher à 0,5 | A2 |
-| premier essai à 1,9 | A3, A1, A4, D7 |
-| refus muet ; refus qui s'efface | A2 |
-| nom, puis photo, du premier essai | A4 |
-| page convertie non contrôlée | A5 |
-| canevas perdu, retenu ou de page non libéré | D7 |
+| toujours lisible | A1 ; D3 ; A2 ; A4 ; F2 ; D7 |
+| jamais lisible | A3 ; A1 ; D3 ; A4 ; A5 ; F2 ; É1 ; M1 |
+| un seul coin (début) | A2 |
+| un seul coin (fin) | A2 |
+| coin hors canevas | A3 ; A1 ; D3 ; A4 ; A5 ; F2 ; É1 ; M1 |
+| alpha >= 0 | A1 ; D3 ; A2 ; A4 ; F2 ; M1 ; D7 |
+| contexte nul toléré | A6 |
+| canevas vide toléré | A6 |
+| borne trop haute | A1 ; A4 |
+| borne trop basse | A1 |
+| pas de second palier | D3 ; A2 ; F2 |
+| borne sous le plancher suivie | F2 |
+| plancher jamais atteint : NaN | A2 |
+| largeur non entière | A1 |
+| sans pixel retiré | A1 |
+| sans plafond | A1 |
+| plancher 0,5 | A2 ; F2 |
+| échelle 1,9 d'emblée | A3 ; A1 ; A4 ; F2 ; É1 ; D7 |
+| dimensions permutées | A1 |
+| refus muet | A2 ; A6 |
+| refus fugace | A2 |
+| nom du premier essai | A4 ; É1 |
+| photo du premier essai | A4 |
+| page non contrôlée | A5 |
+| rotation ignorée | É1 ; O1 |
+| rotation : mise en page du premier essai | É1 |
+| rotation : sans limite | É1 |
+| rotation : refus muet | É1 |
+| dessins non retracés | É1 |
+| largeur non comparée | É1 ; O1 |
+| hauteur non comparée | É1 |
+| nombre de blocs non comparé | É1 |
+| haut non comparé | É1 |
+| bas non comparé | É1 |
+| tolérance nulle | É1 |
+| tolérance de 5 px | É1 |
+| grille non rejugée | O1 |
+| capture non relue après la découpe | M1 |
+| capture vidée avant la découpe | A3 ; A1 ; D3 ; A4 ; F2 ; É1 ; M1 |
+| échec : capture retenue | F1 |
+| échec : page retenue | F1 |
+| essai perdu retenu | D7 |
+| essai déplacé retenu | É1 |
 
 ## Dans de vrais moteurs (dimensions d'un iPad Pro 11 pouces)
 
-WebKit 27.2, borne simulée à 16 777 216 pixels, formulaire rempli :
+Formulaire rempli, dessins compris. La borne est **simulée** à 16 777 216 pixels quand elle est citée.
 
 | Essai | Captures | Résultat |
 |---|---|---|
-| Paysage, avant | 2 232 × 7 872 | trois pages vides, « déposé sur le PC » |
-| Paysage, après | la même, puis 2 180 × 7 688 (échelle 1,95) | trois pages complètes |
-| Portrait, après | 1 512 × 8 056 | complet au premier essai |
-| Fiche de secours, paysage, après | comme le formulaire courant | trois pages complètes |
-| Borne à 1 000 000, après | quatre essais, de 2 à 1,10 | refus, aucun PDF |
+| WebKit, paysage, borne, avant | 2 232 × 7 872 | trois pages vides, « déposé sur le PC » |
+| WebKit, paysage, borne, après | la même, puis 2 180 × 7 688 (échelle 1,95) | trois pages complètes |
+| WebKit, borne à 1 000 000, après | cinq essais, de 2 à 1 | refus, aucun PDF |
+| WebKit et Chromium, portrait tourné en paysage, avant | une | fin du bilan absente, « déposé sur le PC » |
+| WebKit et Chromium, portrait tourné en paysage, après | deux | images identiques à l'octet à un export en paysage |
+| WebKit, borne, paysage tourné en portrait, après | deux | quatre pages complètes, dessins en place |
 
-Chromium, sans borne : les trois images du PDF ont la même empreinte avant et après, pour le formulaire
-courant et pour la fiche de secours.
+Chromium, sans borne ni rotation : les trois images du PDF ont la même empreinte avant et après la tâche, pour
+le formulaire courant et pour la fiche de secours.
