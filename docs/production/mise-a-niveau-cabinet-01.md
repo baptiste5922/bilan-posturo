@@ -3,7 +3,7 @@
 > **Version du 23 décembre 2026.** Déroulée et corrigée sur un Windows d'intégration continue
 > (`docs/essais/C1-T4b-repetition-ci.md`), puis **sur une VM le soir du 23 décembre** (annexe B.4) :
 > Assistance rapide éprouvée vers un second PC, §1 à §8 joués sur la VM. Le 24 décembre, **la
-> tablette du cabinet** a exporté depuis les deux formulaires, avant et après un redémarrage.
+> tablette du cabinet** a exporté depuis les deux formulaires, puis rechargé le nouveau après un redémarrage.
 > **Restent dus** : le stylet (§10.5, au jour J) et le retour arrière sur la VM (§12).
 > Version du 18 décembre : corrige le brouillon du 17 décembre
 > d'après sa revue (`docs/revues/C1-T4b-fiche.md` : M1 à M7, m1 à m9) et la livraison d1
