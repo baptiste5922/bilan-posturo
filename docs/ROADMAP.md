@@ -2252,6 +2252,23 @@ gratuits.
   serveur (`existe()` la dit présente, puis `/Run` échoue) ; une tâche oubliée désactivée n'apparaît ni
   sur `/etat` ni dans `technique.log`.
 
+### C6-T15 — Aucun PDF vide n'est annoncé comme réussi
+
+> **Ouverte et codée le 24 décembre 2026** sur la branche `c6-t15-capture-limite` (base
+> `c6-t14-relance`), à fusionner après elle, après le jour J : contrat `docs/contrats/C6-T15.md`.
+
+- **Effort :** S
+- **Process :** Allégé + audit — l'export est le geste qui conserve un bilan.
+- **Dépendances :** C6-T10, C6-T11 (même fonction)
+- **Constat :** au-delà d'une certaine surface, Safari perd l'image du bilan **sans lever d'erreur** : trois
+  pages vides, annoncées « déposé sur le PC ». Reproduit sous WebKit avec la borne des iPad d'avant
+  iPadOS 18, simulée ; jamais constaté sur un vrai appareil.
+- **Travail :** relire la capture, recommencer plus petit quand elle est perdue, refuser sous la définition
+  de l'écran ; contrôler chaque page avant de l'ajouter au PDF.
+- **Reste dû :** l'essai sur un vrai iPad, qui couvrira aussi l'Apple Pencil, la pose du certificat et la
+  conservation du stockage par Safari après plusieurs jours sans visite.
+- **À voir à part :** sous Safari, les trois champs « Pointure » sortent en très petit dans le PDF.
+
 ---
 
 ## C7 — Filet de tests

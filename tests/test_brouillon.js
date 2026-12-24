@@ -248,7 +248,8 @@ function charger(options) {
     if (options.cote !== undefined) stockage.valeurs.set(CLE_COTE, options.cote);
     const canvas = () => ({
         width: 100, height: 100,
-        getContext: () => ({ fillStyle: "", fillRect() {}, drawImage() {} }),
+        getContext: () => ({ fillStyle: "", fillRect() {}, drawImage() {},
+            getImageData: () => ({ data: [255, 255, 255, 255] }) }),
         toDataURL: () => "data:image/jpeg;base64,"
     });
     const onglet = { ecouteurs: [], boite: [] };

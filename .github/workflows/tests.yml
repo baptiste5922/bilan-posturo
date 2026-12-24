@@ -176,6 +176,10 @@ jobs:
       - name: Run licence tests
         run: node tests/test_licence_navigateur.js
 
+      # Une capture perdue sans erreur (Safari) ne donne jamais un PDF vide.
+      - name: Run capture limit tests
+        run: node tests/test_capture_limite.js
+
   lint:
     runs-on: ubuntu-latest
     steps:

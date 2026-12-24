@@ -93,9 +93,57 @@ function couleursDocument() {
     return { fondCss, fondRgb, texteRgb };
 }
 
-function optionsCanvas(fond) {
+/*
+ * Bornes de la capture (C6-T15). Safari limite la surface d'un canevas : au-delà
+ * il ne lève aucune erreur, le canevas ne retient rien et le PDF sort vide. On
+ * relit donc la capture, et on recommence plus petit quand elle est perdue.
+ */
+const ECHELLE_CAPTURE = 2;          // Résolution doublée pour éviter le flou du texte
+const ECHELLE_CAPTURE_MIN = 1;      // La définition de l'écran : en dessous, on refuse
+const SURFACE_CAPTURE_SURE = 16777216;   // pixels : borne de Safari avant iPadOS 18
+
+const MESSAGE_CAPTURE_IMPOSSIBLE = "La tablette n'a pas réussi à fabriquer le PDF : rien n'a "
+    + "été enregistré ni envoyé. Votre saisie est conservée. Fermez les autres onglets, tenez "
+    + "la tablette en hauteur, puis réessayez. Si le message revient, prévenez le support.";
+
+/**
+ * Vrai si la capture a retenu quelque chose. Le fond du document, opaque, la
+ * remplit entièrement : un coin transparent prouve qu'elle est perdue.
+ */
+function captureLisible(canvas) {
+    if (!(canvas.width > 0 && canvas.height > 0)) return false;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    return [[0, 0], [canvas.width - 1, canvas.height - 1]].every(function (point) {
+        return ctx.getImageData(point[0], point[1], 1, 1).data[3] > 0;
+    });
+}
+
+/**
+ * Échelle à essayer après une capture perdue à `echelle` : la plus grande qui
+ * tient sous la borne connue, sinon un quart de moins (mémoire insuffisante).
+ * Rend null sous le plancher.
+ */
+function echelleSuivante(largeur, hauteur, echelle) {
+    const sure = Math.sqrt(SURFACE_CAPTURE_SURE / (largeur * hauteur));
+    const voulue = sure < echelle ? sure : echelle * 0.75;
+    // Une largeur entière de pixels : html2canvas tronque, et les coupes de
+    // page se calculent sur le rapport des largeurs. Le centième absorbe
+    // l'arrondi de la multiplication inverse ; le pixel retiré garantit qu'il
+    // ne fait jamais repasser la borne.
+    const suivante = (Math.floor(voulue * largeur) - 1 + 0.01) / largeur;
+    return suivante >= ECHELLE_CAPTURE_MIN ? suivante : null;
+}
+
+/** Rend tout de suite la mémoire d'un canevas : Safari en borne aussi le total. */
+function libererCanvas(canvas) {
+    canvas.width = 0;
+    canvas.height = 0;
+}
+
+function optionsCanvas(fond, echelle) {
     return {
-        scale: 2,          // Résolution doublée pour éviter le flou du texte
+        scale: echelle,
         useCORS: true,     // Autorise le chargement des images du dossier images/
         backgroundColor: fond,
         logging: false,
@@ -355,16 +403,32 @@ async function exporterBilanPDF() {
         // message, et la praticienne verrait un bouton qui ne fait rien.
         const couleurs = couleursDocument();
 
-        // Le nom se lit ici, à l'instant où html2canvas copie la page : lu après la
-        // capture, il serait celui d'un autre patient si l'écran a changé entre-temps.
-        const nomFichier = construireNomFichier();
+        // Une seule capture retenue : tous les blocs partagent ainsi la même échelle.
+        // Une capture perdue recommence plus petit, ou refuse l'export (C6-T15).
+        let nomFichier, photo, canvas;
+        let echelleDemandee = ECHELLE_CAPTURE;
+        for (;;) {
+            // Le nom se lit ici, à l'instant où html2canvas copie la page : lu après la
+            // capture, il serait celui d'un autre patient si l'écran a changé entre-temps.
+            // Il se relit donc à chaque essai, comme la photo.
+            nomFichier = construireNomFichier();
 
-        // La photo de ce qui va être capturé : déposée, sa date sera notée « sur le
-        // PC » (C6-T10). Ni elle ni la note ne peuvent interrompre l'export.
-        const photo = sauvegarder() ? ecrit : null;
+            // La photo de ce qui va être capturé : déposée, sa date sera notée « sur le
+            // PC » (C6-T10). Ni elle ni la note ne peuvent interrompre l'export.
+            photo = sauvegarder() ? ecrit : null;
 
-        // Une seule capture : tous les blocs partagent ainsi la même échelle
-        const canvas = await html2canvas(element, optionsCanvas(couleurs.fondCss));
+            canvas = await html2canvas(element, optionsCanvas(couleurs.fondCss, echelleDemandee));
+            if (captureLisible(canvas)) break;
+
+            console.warn("Capture perdue à l'échelle", echelleDemandee);
+            libererCanvas(canvas);
+            const boite = element.getBoundingClientRect();
+            echelleDemandee = echelleSuivante(boite.width, boite.height, echelleDemandee);
+            if (echelleDemandee === null) {
+                annoncer(MESSAGE_CAPTURE_IMPOSSIBLE, "erreur", true);
+                return;
+            }
+        }
 
         const origine = element.getBoundingClientRect();
         const echelle = canvas.width / origine.width;
@@ -415,7 +479,12 @@ async function exporterBilanPDF() {
                 pdf.rect(0, 0, PDF_LARGEUR, PDF_HAUTEUR, "F");
             }
 
-            pdf.addImage(tampon.toDataURL("image/jpeg", 0.92), "JPEG",
+            // Un canevas perdu rend « data:, » sans lever : la page serait vide.
+            const image = tampon.toDataURL("image/jpeg", 0.92);
+            if (!image.startsWith("data:image/jpeg")) {
+                throw new Error("Page " + (index + 1) + " : image illisible.");
+            }
+            pdf.addImage(image, "JPEG",
                          marge, marge, largeurUtile, hauteurUtile);
 
             // Numéro de page, centré dans la marge du bas
@@ -427,6 +496,9 @@ async function exporterBilanPDF() {
                      PDF_LARGEUR / 2, PDF_HAUTEUR - marge / 2,
                      { align: "center" });
         });
+
+        libererCanvas(canvas);
+        libererCanvas(tampon);
 
         console.log("PDF généré :", pages.length, "page(s) pour", blocs.length, "blocs.");
 

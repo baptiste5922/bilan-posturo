@@ -117,7 +117,8 @@ function charger(reglages) {
     });
     const canvasFactice = (largeur, hauteur) => ({
         width: largeur, height: hauteur,
-        getContext() { return { fillStyle: "", fillRect() {}, drawImage() {} }; },
+        getContext() { return { fillStyle: "", fillRect() {}, drawImage() {},
+            getImageData: () => ({ data: [255, 255, 255, 255] }) }; },
         toDataURL() { return "data:image/jpeg;base64,"; }
     });
 
