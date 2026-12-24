@@ -2,8 +2,9 @@
 
 > **Version du 23 décembre 2026.** Déroulée et corrigée sur un Windows d'intégration continue
 > (`docs/essais/C1-T4b-repetition-ci.md`), puis **sur une VM le soir du 23 décembre** (annexe B.4) :
-> Assistance rapide éprouvée vers un second PC, §1 à §8 joués sur la VM. **Restent dus** : la
-> tablette, le redémarrage (§10.7) et le retour arrière sur la VM (§12).
+> Assistance rapide éprouvée vers un second PC, §1 à §8 joués sur la VM. Le 24 décembre, **la
+> tablette du cabinet** a exporté depuis les deux formulaires, avant et après un redémarrage.
+> **Restent dus** : le stylet (§10.5, au jour J) et le retour arrière sur la VM (§12).
 > Version du 18 décembre : corrige le brouillon du 17 décembre
 > d'après sa revue (`docs/revues/C1-T4b-fiche.md` : M1 à M7, m1 à m9) et la livraison d1
 > de C3-T3d, fusionnée le 18 décembre (`docs/revues/C3-T3d1.md`, dernière section).
@@ -258,7 +259,7 @@ Par téléphone, quelques jours avant :
   taille, que la VM et ses trois bilans fictifs ne reproduisent pas ;
 - avoir le mot de passe du formulaire en tête (P11) ; si son compte Windows n'est pas
   administrateur, celui d'un compte administrateur aussi, qu'elle seule tapera ;
-- tablette chargée, aucun bilan en cours ;
+- tablette chargée, aucun bilan en cours, **stylet sous la main et chargé** (§10.5) ;
 - si D-P3 conduit à une dérogation : son accord écrit (P7) ;
 - l'annonce de la purge des journaux (§11.3), à redire en séance.
 
@@ -1044,6 +1045,11 @@ D'abord le favori (§9), puis l'adresse habituelle :
 
 ### 10.5 Deux exports d'essai
 
+**D'abord le stylet, avant tout bilan réel** : jamais essayé avec cette version. **Dire :** « Posez
+la paume et tracez un trait sur chaque schéma. » Seul le stylet doit marquer ; le doigt est ignoré
+exprès, comme en août. Rien ne s'inscrit : l'essayer dans une autre application, puis sur le favori de secours ; s'il écrit ailleurs mais pas ici, §12.2.
+Le trait doit se retrouver dans le PDF des deux exports.
+
 Patient fictif, « Essai Moteur » depuis le formulaire, « Essai Secours » depuis le favori
 (la mesure de C6-T1 dans le navigateur réel du cabinet). Pour chacun : le message « Bilan
 … et déposé sur le PC : … » ; sur la tablette, la première page du PDF porte l'en-tête et
@@ -1491,9 +1497,9 @@ Aucune adresse du cabinet, aucun nom de patient, aucune donnée de `journal.log`
 | 19 | §8.3 : installation (ou dérogation) | « Le serveur ecoute sur le port 8000… » | sous dérogation, code 0 | ☑ | |
 | 20 | §8.4 : tâches, droits | `Running` / `Ready`, pas de sonde, `icacls` conforme | conforme | ☑ | |
 | 21 | §10.2 : `/etat` | version, identité, `DESACTIVEE`, ni adresse ni nom de fichier | | ☐ | |
-| 22 | §9, §10.4-10.5 : favori, deux exports | deux « déposé sur le PC », logo par défaut | | ☐ | |
+| 22 | §9, §10.4-10.5 : favori, deux exports | deux « déposé sur le PC », logo par défaut | 24 décembre, tablette du cabinet : deux PDF déposés, deux pages complètes, logo présent ; certificat d'essai non installé, avertissement accepté ; **stylet non essayé** | ☑ | |
 | 23 | §10.6 : A5 | huit « identique » | | ☐ | |
-| 24 | §10.7 : redémarrage, session fermée | `/sante` ok avant ouverture de session ; `adresse=changee` ? | | ☐ | |
+| 24 | §10.7 : redémarrage, session fermée | `/sante` ok avant ouverture de session ; `adresse=changee` ? | serveur reparti seul (session 0, avant le bureau), `adresse=conforme`, formulaire rechargé par la tablette ; mais session ouverte dans la foulée : `/sante` session fermée non vu | ☐ | |
 | 25 | §12.1 puis §12.3 : niveau 1, puis niveau 2 A ; `d43350a` relancé par le geste d'août sous 3.14.11 (P19) | bilan repris sur la secours ; messages attendus ; empreintes `d43350a` ; serveur d'août démarré | | ☐ | |
 | 26 | §12.5 : « Choisir le dossier… » sous `d43350a` (P9) | « Le dossier n'a pas pu être enregistré. » | | ☐ | |
 | 27 | §12.5 : après effacement des données du site (P9) | dossier choisi, export enregistré dedans | | ☐ | |
