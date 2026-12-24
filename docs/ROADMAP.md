@@ -2235,7 +2235,7 @@ gratuits.
 
 > **Codée, auditée, CI verte le 23 décembre 2026** sur la branche `c6-t14-relance` (base `repetition-ensemble-23`), à
 > fusionner après elle, après le jour J : contrat `docs/contrats/C6-T14.md`, audit
-> `docs/audits/C6-T14.md`. D1 (relancer aussi un refus de démarrer) prise par défaut, à confirmer.
+> `docs/audits/C6-T14.md`. D1 (relancer aussi un refus de démarrer) confirmée par Baptiste le 24 décembre.
 
 - **Effort :** S
 - **Process :** Allégé + audit — touche au démarrage du serveur et à la mise à jour.
