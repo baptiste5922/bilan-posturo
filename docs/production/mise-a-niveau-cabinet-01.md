@@ -1106,8 +1106,10 @@ D'après `docs/references-visuelles/CONSTAT-2026-11-06-C1-T4a.md` (E1 à E7, N1)
   saisie n'est pas perdue ;
 - si le formulaire ne se charge pas, un message renvoie au favori « Formulaire — secours V1 » ;
 - un second appui sur « Générer le PDF » pendant un export est ignoré ;
-- **Dire :** « Après « Générer le PDF », ne touchez plus l'écran jusqu'au message de
-  fin. » « Restaurer » et « Nouveau bilan » restent actifs pendant l'export ;
+- **Dire :** « Après « Générer le PDF », ne touchez plus l'écran **et ne tournez pas la
+  tablette** jusqu'au message de fin. » « Restaurer » et « Nouveau bilan » restent actifs
+  pendant l'export ; tablette tournée, la fin du bilan peut manquer au PDF, annoncé
+  réussi quand même. Le défaut existe déjà dans la version d'août ; corrigé par C6-T15 ;
 - **inchangés** : le nom du fichier PDF, et le PDF lui-même.
 
 **Défauts connus de cet affichage**, corrigés dans une version suivante (C6-T11). Chaque

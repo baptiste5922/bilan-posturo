@@ -1860,6 +1860,9 @@ gratuits.
 > sans troisième audit. Restes et essai sur la tablette : feuille de route de la branche.
 > **C6-T13** (le serveur ne démarre jamais à côté d'un autre), sur `c6-t13-port-tenu` (`78400a2`),
 > auditée CONFORME, suit le même chemin ; **C6-T14** (refus non relancé par Windows) y est candidate.
+> **C6-T15** (aucun PDF vide ni tronqué annoncé réussi : anciens iPad, tablette tournée pendant l'export),
+> sur `c6-t15-capture-limite`, auditée CONFORME : c'est cette branche, qui contient toutes les autres, qu'on
+> fusionne après le jour J. Fiches C6-T11 à C6-T15 : feuille de route de la branche.
 
 > **Ouverte le 1er décembre 2026**, par le contrat, l'audit et la revue de C6-T9.
 > Défauts **antérieurs**, présents en production sur `d43350a`, non aggravés par

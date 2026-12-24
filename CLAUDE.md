@@ -5,11 +5,11 @@ formulaire et annote les schémas au stylet, le PDF est fabriqué dans le
 navigateur et déposé sur le PC du cabinet. Utilisée quotidiennement depuis
 août 2026 par une pédicure-podologue à Morlaix, pour la totalité de ses bilans.
 
-**Dernière mise à jour :** 23 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
+**Dernière mise à jour :** 24 décembre 2026, par `/cloture-projet`. **Version :** V1 au cabinet ; `main` porte la 1.1.0 (`formulaire/version.json`), sous **BUSL 1.1**
 **Jalon en cours :** V2 — rien n'en est au cabinet, qui tourne sur **`d43350a` (26 août)**, étiquette
 `production-cabinet-01`, fiche `docs/production/cabinet-01.md`. **GEL : aucun code dans `main` avant le jour J**
 (le 25 décembre) ; SHA livré = étiquette `candidat-cabinet-01-b` (`19ee2fe`, l'ancienne ne se livre plus). Attendent sur leur branche,
-relus et verts, seize lots déjà réunis, conflits résolus, dans **`c6-t14-relance`** (`repetition-ensemble-23` plus C6-T14) : c'est elle qu'on fusionne **ensuite**. Dans l'ordre : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`, `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur`, `c6-t11-e1-navigateur`, `c6-t11-e2-serveur`, `c3-t4-recette`, `c9-t4-paquet-propre`, `c6-t10-brouillon`, `c6-t13-port-tenu`, `c6-t14-relance`.
+relus et verts, dix-sept lots déjà réunis, conflits résolus, dans **`c6-t15-capture-limite`** (`c6-t14-relance` plus C6-T15) : c'est elle qu'on fusionne **ensuite**. Dans l'ordre : `c7-t8-pem-strict`, `c3-t3d2-adresse-certificat`, `c3-t3d3-identite`, `c3-t3e3-cles-et-licences`, `c3-t3e1-double-clic`, `c3-t3e2-retour`, `c3-t3e4-carte-reseau`, `c7-t4-recette-parc`, `c7-t3-file-navigateur`, `c6-t11-e1-navigateur`, `c6-t11-e2-serveur`, `c3-t4-recette`, `c9-t4-paquet-propre`, `c6-t10-brouillon`, `c6-t13-port-tenu`, `c6-t14-relance`, `c6-t15-capture-limite`.
 **Premier prospect hors pilote :** un formateur en posturologie (fiche hors dépôt).
 
 ## Architecture en bref
@@ -94,7 +94,7 @@ hors paquet, validé au démarrage (C2-T2, `docs/configuration.md` §7).
 | C3 | Adressage, certificat et installateur | T1, **T2 (T2a, T2b)**, T3a, **T3b, T3c, T3d1 (Python embarqué) livrés** ; **T3d2, T3d3 (poste nu), T3e3 (clés), T3e1 (`Installer.cmd`), T3e2 (`Desinstaller.cmd`), T3e4 (cartes réseau) sur branche** ; VM à faire ; **T4 (recette) écrite, à éprouver** ; T3f |
 | C4 | Observabilité et support | T1, T2, **T3 (`/etat`)**, T4, **T6 (chiffrement)** **livrés** ; T5 **sortie de la V2** |
 | C5 | Mises à jour signées | **T1, T2a, T2b livrés** (T2 cochée après les fiches A et B sur VM ; clé réelle à générer ; D9 avant T3) ; T3 |
-| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; **T11 (file d'attente : e1 écran, e2 serveur) sur branche** ; **T10 (brouillon), T13 (port déjà tenu) et T14 (serveur tombé relancé en 5 min) sur branche, auditées** ; T12 (aucun bilan écrasé) : contrat prêt, en réserve |
+| C6 | Durcissement de sécurité | **T1 (CSP), T2, T3, T4 à T8, T9 (brouillon proposé) livrés** ; **T11 (file d'attente : e1 écran, e2 serveur) sur branche** ; **T10 (brouillon), T13 (port déjà tenu), T14 (serveur tombé relancé en 5 min) et T15 (ni PDF vide, ni tronqué) sur branche, auditées** ; T12 (aucun bilan écrasé) : contrat prêt, en réserve |
 | C7 | Filet de tests | **T1, T2 (moteur), T5, T6, T7 livrés** (T7 : intermittents C5-T2 ; T6 : trente CI Windows à observer) ; **T8, T4 (le vrai paquet installé et mis à jour en CI), T3a (file dans un vrai Chrome) sur branche** ; T3 : essai sur la tablette dû |
 | C8 | Mécanisme de licence d'abonnement | **T1a livrée** (licence signée, grâce de 30 j puis export refusé dans le navigateur) ; T1b après C5-T3, D9, D-M3 |
 | C9 | Atelier de fabrication d'un client | **T1 livré** ; **T2 fusionnée**, mesures M-A et M-B à faire ; T3 décidé (révision annuelle) ; **T4 (paquet propre à chaque client) sur branche** |
@@ -135,8 +135,8 @@ contre celle-ci et listé ce que la praticienne verra changer
 bilans réels : `docs/production/mise-a-niveau-cabinet-01.md`. **Répétée le 23 décembre sur Windows de CI** (branche
 `repetition-jour-j`) **et sur VM, Assistance rapide comprise** ; restent tablette, redémarrage et retour arrière (annexe B, Baptiste). Une correction de code impose une étiquette neuve et une nouvelle répétition. D'ici là, un correctif d'urgence part de `maintenance-cabinet-01`, jamais de `main`.
 
-**Tests :** 2 287 Python sur les seize lots réunis (sautés sur le Mac : bacs Windows) et 20 suites Node, verts
-au 23 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
+**Tests :** 2 287 Python sur les dix-sept lots réunis (sautés sur le Mac : bacs Windows) et 21 suites Node, verts
+au 24 décembre 2026 (modules touchés aussi sous `python3 -O`), et en CI sur Linux (épinglé
 `ubuntu-24.04`), Windows et macOS, Python 3.9 et 3.14. La suite Python prend
 ~7 min, `npm test` davantage : en arrière-plan, sortie dans un fichier. Une
 suite Node s'inscrit dans `package.json` **et** `tests.yml` (`test_suites_node.py`).
@@ -165,6 +165,8 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
 
 ## Dernières sessions
 
+- [2026-12-24 — Ni PDF vide, ni bilan tronqué](docs/resumes/2026-12-24-ni-vide-ni-tronque.md) :
+  C6-T15 livrée sur branche ; essai sur un vrai iPad dû ; le jour J, ne pas tourner la tablette pendant l'export.
 - [2026-12-23 — Un serveur tombé repart tout seul](docs/resumes/2026-12-23-serveur-relance.md) :
   C6-T14 livrée sur branche, CI 11/11 ; la version du jour J, elle, ne se relance pas seule.
 - [2026-12-23 — Quinze lots réunis, le brouillon et le port](docs/resumes/2026-12-23-quinze-lots-reunis.md) :
@@ -173,8 +175,6 @@ C6-T5 sur ses fichiers réels, et un brouillon proposé à travers la veille (C6
   `candidat-cabinet-01-b`, fiche corrigée et rejouée sur trois Windows ; C9-T4 livrée sur branche ; C6-T10 en correction.
 - [2026-12-23 — Le PC répond toujours, et n'écrit qu'une fois](docs/resumes/2026-12-23-pc-repond-toujours.md) :
   C6-T11 e2 livrée sur branche ; onze branches réunies, CI 11/11 ; recette C3-T4 écrite, C9-T4 ouverte.
-- [2026-12-23 — L'écran dit vrai sur chaque bilan](docs/resumes/2026-12-23-ecran-dit-vrai.md) :
-  C6-T11 e1 livrée sur branche, conforme sous réserve au troisième passage ; e2 à livrer avec elle.
 
 ## Comment on travaille ici
 
@@ -258,7 +258,7 @@ sous 300 lignes. Il oriente ; il ne recopie pas `docs/ROADMAP.md`.
   rendue 127 : écrire `A() { … "$@"; }`) : toujours un témoin ; un `cd` raté l'arrête (C8-T1a).
   Muter une copie `git ls-files -z`, ou un clone jetable **sans `origin`**.
 - **Piloter Chrome** : défiler avant `Input.dispatchMouseEvent` ; sans `Network.setCacheDisabled`,
-  un PDF régénéré ressort identique ; pages selon la fenêtre (3 à 1 280 px, 6 vers 760 px).
+  un PDF régénéré ressort identique ; pages selon la fenêtre (3 à 1 280 px, 6 vers 760 px). **Safari perd un canevas trop grand sans erreur** : relire un pixel (C6-T15).
 - **Simuler Windows dans un test** : `lstat` aussi doit ignorer la casse, et
   `realpath` être isolé du faux `lstat` sous 3.9 ; un texte de test s'écrit en UTF-8
   avec `newline=""` (C3-T2b). Le 3.9.6 du Mac n'a pas `cryptography` et saute les
