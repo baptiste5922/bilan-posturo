@@ -102,11 +102,8 @@ Un bandeau de couleur dit ensuite où est le bilan :
   - « Le bilan n'est enregistré nulle part » : ne pas fermer la page, la saisie
     est toujours à l'écran ; prévenir le support.
   - « La création du PDF a échoué » : la saisie n'est pas perdue, réessayer.
-  - « La page a changé pendant la fabrication du PDF » : réessayer sans tourner la
-    tablette ni toucher l'écran avant le message final.
-  - « La tablette n'a pas réussi à fabriquer le PDF » : la saisie n'est pas perdue.
-    Fermer les autres onglets, tenir la tablette en hauteur et réessayer ; si le
-    message revient, prévenir le support.
+  - « La page a changé… » ou « La tablette n'a pas réussi… » : réessayer sans
+    tourner la tablette ni toucher l'écran, comme le message l'indique.
 
 **Le bandeau des bilans**, en haut de la page, reste affiché tant qu'un bilan
 demande quelque chose. Il ne nomme personne.
