@@ -4,7 +4,8 @@
 > (`docs/essais/C1-T4b-repetition-ci.md`), puis **sur une VM le soir du 23 décembre** (annexe B.4) :
 > Assistance rapide éprouvée vers un second PC, §1 à §8 joués sur la VM. Le 24 décembre, **la
 > tablette du cabinet** a exporté depuis les deux formulaires, puis rechargé le nouveau après un redémarrage.
-> **Restent dus** : le stylet (§10.5, au jour J) et le retour arrière sur la VM (§12).
+> Le retour arrière du §12.3 (variante A) a été joué sur la VM le même jour. **Restent dus** : le
+> stylet (§10.5, au jour J), et `/sante` session Windows fermée (§10.7).
 > Version du 18 décembre : corrige le brouillon du 17 décembre
 > d'après sa revue (`docs/revues/C1-T4b-fiche.md` : M1 à M7, m1 à m9) et la livraison d1
 > de C3-T3d, fusionnée le 18 décembre (`docs/revues/C3-T3d1.md`, dernière section).
@@ -1247,7 +1248,9 @@ destination : les bilans de l'après. Si `dossier_pdf` est absolu, rien à faire
 dossier retiré, sur le PC. `config.json` revient à celui d'août : même mot de passe si
 elle l'a retapé au §7.
 
-**Vérifier, puis relancer comme en août** :
+**Vérifier, puis relancer comme en août** (`explorer $racine` ouvre le bon dossier : trois portent
+un nom voisin). `d43350a` n'a **pas** de page `/sante` : contrôler par le formulaire. Il ne démarre
+plus avec le PC : la fenêtre noire se rouvre chaque matin.
 
 ```powershell
 Set-Location $racine
@@ -1500,7 +1503,7 @@ Aucune adresse du cabinet, aucun nom de patient, aucune donnée de `journal.log`
 | 22 | §9, §10.4-10.5 : favori, deux exports | deux « déposé sur le PC », logo par défaut | 24 décembre, tablette du cabinet : deux PDF déposés, deux pages complètes, logo présent ; certificat d'essai non installé, avertissement accepté ; **stylet non essayé** | ☑ | |
 | 23 | §10.6 : A5 | huit « identique » | | ☐ | |
 | 24 | §10.7 : redémarrage, session fermée | `/sante` ok avant ouverture de session ; `adresse=changee` ? | serveur reparti seul (session 0, avant le bureau), `adresse=conforme`, formulaire rechargé par la tablette ; mais session ouverte dans la foulée : `/sante` session fermée non vu | ☐ | |
-| 25 | §12.1 puis §12.3 : niveau 1, puis niveau 2 A ; `d43350a` relancé par le geste d'août sous 3.14.11 (P19) | bilan repris sur la secours ; messages attendus ; empreintes `d43350a` ; serveur d'août démarré | | ☐ | |
+| 25 | §12.1 puis §12.3 : niveau 1, puis niveau 2 A ; `d43350a` relancé par le geste d'août sous 3.14.11 (P19) | bilan repris sur la secours ; messages attendus ; empreintes `d43350a` ; serveur d'août démarré | 24 décembre, §12.3 seul : deux paquets sans erreur, quatre empreintes égales, sept bilans conservés, `demarrer-serveur.bat` sous 3.14.11 (P19), export « Essai Retour » déposé depuis Edge ; **niveau 1 (« Restaurer » sur la secours) non joué** | ☐ | |
 | 26 | §12.5 : « Choisir le dossier… » sous `d43350a` (P9) | « Le dossier n'a pas pu être enregistré. » | | ☐ | |
 | 27 | §12.5 : après effacement des données du site (P9) | dossier choisi, export enregistré dedans | | ☐ | |
 | 28 | Retour au candidat : le dossier mémorisé est-il retrouvé ? | non vérifié à ce jour | | ☐ | |
