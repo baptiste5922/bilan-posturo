@@ -105,3 +105,14 @@ installation.en-cours
 # (il nomme les clients), notice, CGV. La feuille de route les veut hors du dépôt
 # public ; tests/test_juridique.py vérifie que ce dossier reste ignoré.
 docs/juridique/
+
+# Notes de travail internes : stratégie de déploiement, matériel et organisation
+# des clients, préparation des séances au cabinet. Elles restent sur le poste de
+# l'éditeur (étude du 28 décembre 2026).
+docs/installation-a-distance.md
+/Mise*distance du cabinet pilote.md
+notes-privees/
+
+# Vidéos de présentation : lourdes, et elles montrent l'écran d'un bilan.
+*.mp4
+*.mov
