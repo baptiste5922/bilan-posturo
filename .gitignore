@@ -60,6 +60,11 @@ cles-editeur/
 # protocole, qui n'a pas à être publié sans son accord.
 fiche_presentation.html
 
+# Fiches préparées pour des cabinets hors pilote : schéma, thème, logo, identité
+# et aperçus. Tout le dossier reste sur le poste de l'éditeur, jamais dans le
+# dépôt public. Un sous-dossier par client, nommé `cabinet-NN`.
+fiches-privees/
+
 # Sortie par défaut de outils/reference-visuelle/produire.js (PDF et captures
 # d'écran d'un bilan témoin). Ces fichiers ne sont JAMAIS versionnés (C1-T4a,
 # D4) : une capture montre bien plus que le formulaire. `git add -f` reste
@@ -100,3 +105,14 @@ installation.en-cours
 # (il nomme les clients), notice, CGV. La feuille de route les veut hors du dépôt
 # public ; tests/test_juridique.py vérifie que ce dossier reste ignoré.
 docs/juridique/
+
+# Notes de travail internes : stratégie de déploiement, matériel et organisation
+# des clients, préparation des séances au cabinet. Elles restent sur le poste de
+# l'éditeur (étude du 28 décembre 2026).
+docs/installation-a-distance.md
+/Mise*distance du cabinet pilote.md
+notes-privees/
+
+# Vidéos de présentation : lourdes, et elles montrent l'écran d'un bilan.
+*.mp4
+*.mov
