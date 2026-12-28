@@ -30,8 +30,10 @@ import warnings
 
 PROJET = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PROJET, "serveur"))
+sys.path.insert(0, os.path.join(PROJET, "tests", "outils"))
 
 import serveur
+from port_essai import port_libre  # noqa: E402
 
 # Depuis C5-T2a, serveur.py importe ces deux modules voisins (la forme d'un
 # numéro de version et la lecture JSON stricte, empruntées à paquet_signe) : un
@@ -89,16 +91,20 @@ def chercher_adresse(texte, ipv6=True):
     return None
 
 
-def port_libre():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def cryptography_absente():
     """cryptography ne sert qu'à fabriquer les certificats, jamais au
     serveur : son absence fait sauter ce test, pas échouer la suite."""
     return importlib.util.find_spec("cryptography") is None
+
+
+# LibreSSL (le Python d'Apple, /usr/bin/python3 du Mac) refuse toute chaîne dont l'autorité porte
+# une contrainte de noms IP, même la plus simple (mesuré le 20 décembre 2026, C3-T3d2) : une
+# autorité neuve du cabinet en porte une, donc les épreuves qui font accepter une telle chaîne à un
+# vrai client TLS ne jugent rien sous LibreSSL. La CI (OpenSSL, trois systèmes) les juge ; le
+# cabinet y est (le Python de python.org embarque OpenSSL). UNE définition, pour tous les tests.
+SOUS_OPENSSL = unittest.skipIf(
+    ssl.OPENSSL_VERSION.startswith("LibreSSL"),
+    "LibreSSL ne juge pas les contraintes de noms IP : la CI (OpenSSL) les juge")
 
 
 def attendre_ligne_technique(dossier, sous_chaine, limite=10):
@@ -621,10 +627,15 @@ class ServeurEnMarche(unittest.TestCase):
         self.assertFalse(os.path.exists("/tmp/evasion-test.pdf"))
 
     def test_collision_ne_perd_aucun_bilan(self):
+        # Deux bilans DIFFÉRENTS au même nom : les mêmes octets renvoyés sont
+        # reconnus et non récrits (C6-T11, test_depot_fiable).
         _, _, premier = self.deposer("collision.pdf")
-        _, _, second = self.deposer("collision.pdf")
+        _, _, second = self.deposer("collision.pdf", PDF + b"second")
         self.assertEqual(json.loads(premier)["fichier"], "collision.pdf")
         self.assertEqual(json.loads(second)["fichier"], "collision-2.pdf")
+        for nom, attendu in (("collision.pdf", PDF), ("collision-2.pdf", PDF + b"second")):
+            with open(os.path.join(self.bilans, nom), "rb") as f:
+                self.assertEqual(f.read(), attendu)
 
     def test_aucun_fichier_partiel_dans_le_dossier(self):
         self.deposer("propre.pdf")
@@ -830,7 +841,8 @@ class ServeurEnMarche(unittest.TestCase):
             # chemin : la cause la plus probable de fuite (décision D4).
             os.chmod(self.bilans, 0o500)
             try:
-                statut, _, _ = self.deposer(nom)
+                # Un autre contenu : le même serait « déjà reçu », sans écriture.
+                statut, _, _ = self.deposer(nom, PDF + b"autre")
                 self.assertEqual(statut, 500)
             finally:
                 os.chmod(self.bilans, 0o700)

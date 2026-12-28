@@ -235,9 +235,9 @@ def _inspecter_archive(chemin):
                         break
                     condensat.update(bloc)
                     taille += len(bloc)
-                    # Les trois pièces dont la signature a besoin se gardent en
+                    # Les pièces dont la signature a besoin se gardent en
                     # mémoire ; le reste n'est que haché.
-                    if nom.endswith(("/formulaire/version.json",
+                    if nom.endswith(("/formulaire/version.json", "/docs/PAQUET.txt",
                                      "/formulaire/schema.json", "/" + NOM_CLES_DE_CONFIANCE,
                                      "/" + NOM_CLES_DE_LICENCE)):
                         contenus[nom] = contenus.get(nom, b"") + bloc
@@ -330,6 +330,13 @@ def signer(args):
     if contenus.get(racine + "/formulaire/schema.json") != attendu:
         raise Echec("formulaire/schema.json de l'archive n'est pas celui de "
                     "clients/%s/schema.json" % args.client)
+
+    # Deux clients peuvent avoir le même schéma : seul docs/PAQUET.txt, écrit par
+    # faire-paquet.sh, dit pour qui l'archive a été fabriquée (C9-T4).
+    ecrit = contenus.get(racine + "/docs/PAQUET.txt", b"").decode("utf-8", "replace")
+    if [l for l in ecrit.splitlines() if l.startswith("client :")] != ["client : " + args.client]:
+        raise Echec("docs/PAQUET.txt de l'archive ne nomme pas le client %s : fabriquez "
+                    "le paquet pour lui" % args.client)
 
     # Sans clé de confiance dans le paquet, le cabinet ne pourrait pas vérifier
     # la mise à jour SUIVANTE.

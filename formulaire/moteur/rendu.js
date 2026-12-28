@@ -1370,9 +1370,8 @@ function creerGrille(document, bloc) {
  * jour, jamais deux qui pourraient diverger.
  */
 const MESSAGE_REPLI =
-    "Le formulaire n'a pas pu être chargé. Utilisez le favori "
-  + "« Formulaire — secours V1 » (adresse : index-v1.html) "
-  + "pour continuer la consultation.";
+    "Le formulaire n'a pas pu être chargé. Ouvrez la page de secours : favori "
+  + "« Formulaire — secours V1 », ou index-v1.html à la fin de l'adresse.";
 
 /**
  * Récupère `schema.json`, valide, rend dans `<main>` — jamais directement

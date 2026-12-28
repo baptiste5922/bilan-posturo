@@ -147,8 +147,8 @@ function construireCoquille() {
     const attente = creerElement("p");
     attente.setAttribute("id", "attente-moteur");
     attente.textContent = "Chargement du formulaire… Si rien ne s'affiche après "
-        + "quelques secondes, utilisez le favori « Formulaire — secours V1 » "
-        + "(adresse : index-v1.html) pour continuer la consultation.";
+        + "quelques secondes, ouvrez la page de secours : favori "
+        + "« Formulaire — secours V1 », ou index-v1.html à la fin de l'adresse.";
     main.appendChild(attente);
     formBilan.appendChild(main);
     return { formBilan, main, attente };

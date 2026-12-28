@@ -32,13 +32,13 @@ Bordeaux** : le paquet ne part pas tant que la partie A n'est pas complète.
 
 ### Installation
 
-Suivre `docs/LISEZMOI.txt`, étapes 1 à 8, avec le dossier d'installation
+Suivre `docs/exploitation.md`, « Installation à la main », étapes 1 à 8, avec le dossier d'installation
 `C:\BilanPosturo` (le dossier du paquet **renommé**, pas un sous-dossier d'une
 installation existante).
 
 | Étape | Fait | Remarque |
 |---|---|---|
-| 1 à 8 de `LISEZMOI.txt` | | |
+| 1 à 8 de « Installation à la main » | | |
 
 ### Les cinq vérifications
 

@@ -2,8 +2,9 @@
 
 Tablet-based assessment recording, with automatic saving to the practice PC.
 
-> English translation of `Mode_emploi.md`. The French version is the one
-> shipped to the practice and is the reference for day-to-day use.
+> **Not shipped in any package.** Translation of the documentation as it stood
+> before task C9-T4; the French files (`Mode_emploi.md` for the practitioner,
+> `exploitation.md` for the publisher) are the reference.
 
 ---
 
@@ -17,7 +18,7 @@ open, nothing to leave running.
 From the tablet or from the PC, open:
 
 ```
-https://192.168.1.13:8000/sante
+https://<address>:8000/sante
 ```
 
 `{"etat":"ok"}` means the server is running. This is the only check worth
@@ -36,7 +37,7 @@ server then runs in a visible window.
 
 | Message | What to do |
 |---|---|
-| `Port 8000 indisponible` | The server is already running; nothing to do. |
+| `Port 8000 indisponible` | The server is already running: if the form opens, nothing to do; otherwise close the other server window and start again. |
 | `certificat.pem introuvable` | See the Maintenance section. |
 | `config.json absent` | See the Maintenance section. |
 | `Refus de démarrer : le dossier formulaire mène…` ("Refusing to start: the formulaire folder leads…") | See the Maintenance section; do not move the `formulaire` folder or replace it with a shortcut. |
@@ -55,7 +56,12 @@ Fill in the form. Stylus annotations on the skeletal diagrams and the
 footprints are saved into the final PDF.
 
 > **The draft is saved automatically.** If the tablet shuts down or Chrome
-> closes, the entry is offered for recovery at the next launch.
+> closes, the entry is offered at the top of the page at the next launch.
+> **Restaurer** ("restore") puts it back on screen; what was there takes its
+> place at the top. **Ignorer** ("ignore") erases the offered assessment, and
+> only that one. You can start another assessment without choosing: the offered
+> one is then kept for 30 days. If it left for the PC while the page that exported
+> it was still open, it is erased at the next opening.
 >
 > A red message about the **draft** ("Un brouillon illisible a été écarté",
 > "Bilan restauré, sauf …", "Ce brouillon ne correspond pas…", "La
@@ -75,25 +81,85 @@ footprints are saved into the final PDF.
 
 Tap the PDF generation button at the bottom of the form. Two things happen:
 
-1. The PDF is sent to the PC and lands in `C:\Bilan_entrants`
+1. The PDF is sent to the PC and lands in `<assessment folder>`
 2. A copy is downloaded onto the tablet
 
-A coloured banner confirms the outcome:
+With a chosen folder, a second assessment of the same patient on the same day is
+named "…-2.pdf": the first one stays.
 
-- **Green** — the assessment reached the PC. All good.
-- **Orange** — the practice server was not answering. The assessment is held
-  on the tablet and **will be sent on its own** as soon as the server answers.
-  Nothing to redo, and above all do not regenerate the PDF.
-- **Red** — PDF creation failed, or the PC rejected the file. Nothing is lost:
-  try again.
+A coloured banner then says where the assessment is (the messages themselves
+are in French):
 
-While assessments are waiting, a banner stays at the top of the page with the
-count. **Réessayer maintenant** forces an attempt straight away.
+- **Green** — the assessment reached the PC. "Plus aucun bilan en attente
+  d'envoi" (nothing left waiting) only says the queue is empty: if the
+  assessment banner (below) is showing, there is still something to do.
+- **Orange, "Pas encore sur le PC"** ("Not on the PC yet") — the assessment is
+  held on the tablet and **will be sent on its own**: leave the page open. The
+  message says why (the PC is not answering, the connection was cut, a password
+  is required, the PC cannot save the file…) and, when there is something to do,
+  what. Do not regenerate the PDF. Once it leaves, the message turns green: "Le
+  bilan en attente est maintenant sur le PC".
+- **Orange, "La copie sur la tablette a échoué"** ("The tablet copy failed") —
+  the assessment is on the PC; only the tablet copy is missing.
+- **Red** — read the message, it says what to do:
+  - "le PC l'a refusé" or "Le PC a refusé un bilan" (the PC rejected it): it is
+    not on the PC and will not be sent on its own. Transfer the PDF kept on the
+    tablet by hand; if it is not there, redo the assessment.
+  - "Il n'est pas sur le PC et ne partira pas tout seul" (not on the PC, will
+    not be sent): do not close the page, check that the PDF opens on the tablet,
+    then transfer it by hand; if it is not there, redo the assessment.
+  - "Il est gardé dans la tablette : fermez complètement le navigateur": the
+    tablet can no longer read back its queued assessments. Close Chrome
+    completely, then reopen the form.
+  - "La copie sur la tablette a échoué, et le bilan n'est pas encore sur le PC":
+    leave the page open.
+  - "Le bilan n'est enregistré nulle part" (saved nowhere): do not close the
+    page, what you typed is still on screen; tell support.
+  - "La création du PDF a échoué" (PDF creation failed): nothing typed is lost,
+    try again.
+  - "La page a changé pendant la fabrication du PDF" (the page changed while the
+    PDF was being made): try again without rotating the tablet or touching the
+    screen before the final message.
+  - "La tablette n'a pas réussi à fabriquer le PDF" (the tablet could not make
+    the PDF): nothing typed is lost. Close the other tabs, hold the tablet
+    upright and try again; if it comes back, tell support.
+
+**The assessment banner**, at the top of the page, stays as long as an
+assessment needs something. It names nobody.
+
+- "… en attente d'envoi vers le PC" (waiting): they will be sent on their own.
+  **Réessayer maintenant** forces an attempt straight away.
+- "… ne partira pas tout seul : transférez le PDF de la tablette à la main"
+  (transfer by hand): you have to act. **Voir lesquels** ("show which") lists the
+  names (after a reload, only the date and time); the list closes on its own after
+  30 seconds, without removing anything. Once the PDFs are copied to the PC, tap
+  **C'est fait** ("done") and confirm: only the assessments shown are removed.
+  Exporting the same patient again does not remove them. **If a PDF is not on the
+  tablet, redo the assessment.** If the tablet is out of space ("La sauvegarde
+  automatique ne fonctionne pas"), this reminder disappears when the page closes:
+  write down the patient's name and tell support beforehand.
+- "… n'est enregistré nulle part" (saved nowhere): neither the PC nor the tablet
+  has the PDF. Tell support.
+- "Ne fermez pas cette page : la saisie y est encore" (do not close this page,
+  what you typed is still in it): the only reliable trace of an assessment is on
+  screen, or at the top of the page after "Restaurer". Do not close or reload the
+  page. "Nouveau bilan" (new assessment) and "Ignorer" warn before erasing it.
+- To send support a screenshot, **capture the assessment banner, not the list**:
+  the list shows patient names.
+- "liste illisible" (unreadable list): close Chrome completely and reopen the
+  form; if it comes back, tell support.
+
+**Never clear the browser data**: the queued assessments and the list of those to
+transfer live there.
 
 > **What keeps the queue moving is an open page.** Queued assessments are held
 > in the tablet and survive Chrome closing, but delivery only resumes when the
 > form is loaded again. At the end of the day, leave the page open until the
 > banner disappears.
+>
+> Reloaded while the PC is off, the page does not show at all: the browser
+> displays an error, with no banner. Queued assessments are not lost; they are
+> sent at the next successful load, with the PC on.
 
 > **A "subscription" frame at the top of the page** (subscribed practices only). It
 > only appears when the practice's subscription is ending or the licence needs
@@ -129,11 +195,11 @@ This is the step not to forget. It takes two minutes.
 
 ### On the PC
 
-Open `C:\Bilan_entrants`: the day's assessments are there, named
+Open `<assessment folder>`: the day's assessments are there, named
 `Bilan_2026-08-22_Dupont-Lea.pdf`.
 
 Move them to their permanent filing location (by patient, by year — whatever
-the practice uses). `C:\Bilan_entrants` should be **empty** at the end of the
+the practice uses). `<assessment folder>` should be **empty** at the end of the
 day: that is what makes it obvious at a glance what is still to be filed.
 
 ### On the tablet
@@ -157,9 +223,10 @@ To be done at least once a week.
 On Friday, check that the number of filed assessments matches the number of
 consultations for the week.
 
-A discrepancy can no longer come from a missed delivery: an assessment the
-server never received stays queued on the tablet and shows in the waiting
-banner. Opening the form is enough to resume delivery.
+Open the form first: that resumes delivery of queued assessments and shows the
+assessment banner. An assessment the PC never received is there either as
+"waiting" or as "to transfer by hand" (rejected by the PC, or impossible to keep
+on the tablet).
 
 If an assessment is missing all the same, the local copy is in the tablet's
 Downloads and can be transferred by hand.
@@ -177,12 +244,16 @@ Installed once, as administrator:
 ```
 
 It registers **two** scheduled tasks, both as SYSTEM: `BilanPosturo` (at system
-startup, restarted up to five times) and `BilanPosturo-MiseAJour`, the update client
+startup, restarted within five minutes) and `BilanPosturo-MiseAJour`, the update client
 (`python serveur\maj.py verifier`, three minutes after startup and then every hour, one
 hour at most). The second **does nothing until an update address is written** in
 `config.json` (no connection at all: see `docs/mise-a-jour.md`, French). It also registers
 the firewall rule. `.\desinstaller-demarrage.ps1` removes the update task first, **refuses**
 while it is running (retry in a few minutes), and reverts to manual start.
+
+**After an update, close every tab of the form on the tablet before opening the new
+version.** A tab left on the old one keeps rewriting its draft: typing in it piles
+assessments up at the top of the page.
 
 **Permissions (C3-T3b).** The task runs `pythonw.exe` and `serveur\serveur.py` as SYSTEM, so
 the installer refuses to register it while an ordinary account can modify the Python it
@@ -217,8 +288,17 @@ in the session may have modified it (`sitecustomize.py`). For example
 `icacls C:\BilanPosturo /inheritance:e` (inheritance from `C:\` comes back; the protected
 `mise-a-jour\` is untouched). **This command reopens the hole this task closes**: inheritance from
 `C:\` gives authenticated users the right to modify `serveur\`, which the SYSTEM task runs while it
-is installed. Run `.\installer-demarrage.ps1` again as soon as the cause is removed. An installer
-refusal **after** the permissions were set says so and gives this same command.
+is installed. Run `.\installer-demarrage.ps1` again as soon as the cause is removed.
+
+**This first command is not enough.** The installer reserves the configuration and the keys to
+SYSTEM and administrators, so they inherit nothing: `demarrer-serveur.bat` without elevation can no
+longer read them. Reopen them one by one, after the first command (default names, see
+`config.json`):
+`icacls C:\BilanPosturo\config.json /reset`, `icacls C:\BilanPosturo\cle.pem /reset`,
+`icacls C:\BilanPosturo\autorite-cle.pem /reset`. **This second step reopens, to every account on
+the PC, for reading and writing,** the password hash, the practice identity and the private keys.
+Running the installer again reserves them once more. An installer refusal that happens **after a
+first permission was set** says so and gives both steps.
 
 Before a remote installation, run the check-only mode first: it verifies the script's
 location, `config.json`, `pythonw.exe` and its permissions, the bills folder (location, drive)
@@ -234,9 +314,22 @@ installation.
 ```powershell
 Get-ScheduledTask -TaskName BilanPosturo          # state
 Get-ScheduledTaskInfo -TaskName BilanPosturo      # last result, last run
-Stop-ScheduledTask  -TaskName BilanPosturo        # stop
+Stop-ScheduledTask  -TaskName BilanPosturo        # stop: back within 5 minutes
 Start-ScheduledTask -TaskName BilanPosturo        # restart
 ```
+
+The task restarts the server every five minutes if it is no longer running,
+whatever the cause. If it is running, the request is ignored and the last result
+reads `2147946720`, which is normal. To **keep** it stopped, disable the task, and
+remember to enable it again (disabled, it does not start even with the PC):
+
+```powershell
+Disable-ScheduledTask -TaskName BilanPosturo ; Stop-ScheduledTask -TaskName BilanPosturo
+Enable-ScheduledTask -TaskName BilanPosturo ; Start-ScheduledTask -TaskName BilanPosturo
+```
+
+An installation older than this version does not have this restart: run
+`installer-demarrage.ps1` again to get it.
 
 The task runs under `pythonw.exe`, without a console: everything the server
 has to say goes to `journal.log`. After editing `config.json` or the
@@ -253,12 +346,15 @@ result of `1`. Under the scheduled task there is no console: the reason is in
 the **last line of `technique.log`**, which can be sent, of the form
 `… DEMARRAGE_REFUSE refus motif=<reason>`. `journal.log`, on site, also gives
 the paths involved; `demarrer-serveur.bat` prints the same message on screen.
+The task retries every five minutes: the line repeats while the cause remains, and
+the server comes back on its own once it is gone.
 
 | Reason | Cause | Action |
 |---|---|---|
 | `racine-cabinet` | the `formulaire` folder is a shortcut, link or junction leading to the installation folder or above it: `config.json` and the logs would be served to the tablet | delete that `formulaire`, then copy the `formulaire` folder back from the kept package: a real folder |
 | `dossier-pdf` | `dossier_pdf` points to a folder inside `formulaire`: the assessments would be served to the tablet | in `config.json`, set `"dossier_pdf": "bilans"` again (or another path outside `formulaire`) |
 | `indetermine` | the location of `formulaire` could not be checked | check the permissions on the installation folder; failing that, copy back `serveur/serveur.py` from the previous version's kept package |
+| `port-indisponible` | the port is already taken: the server is already running, or another program holds it (one double-click too many also leaves this line) | if the form opens, nothing to do; otherwise close the other server window and start again |
 
 Then `Start-ScheduledTask -TaskName BilanPosturo`, and check that
 `https://<address>:8000/sante` answers. Assessments made during the outage
@@ -283,7 +379,7 @@ plugging it back in and reloading the page is then enough.)
 
 **2. Preferred repair: restore the old address.** In the router's interface,
 reserve the original address for the PC (static DHCP lease: bind the PC's Wi-Fi
-MAC address to `192.168.1.13`), then restart the PC or reconnect its network.
+MAC address to `<address>`), then restart the PC or reconnect its network.
 **Nothing has to be reissued or reinstalled**, the tablet's shortcut works
 again, and the assessment queue and the draft in progress are preserved: the
 tablet files them by the shortcut's address, and that is the address you got
@@ -430,7 +526,7 @@ a **PC address that has changed**), reissue with the PC's **current** address
 certificate:
 
 ```powershell
-python serveur/generer_autorite.py 192.168.1.13
+python serveur/generer_autorite.py <address>
 Stop-ScheduledTask  -TaskName BilanPosturo
 Start-ScheduledTask -TaskName BilanPosturo
 ```
@@ -496,7 +592,9 @@ above). A single duration applies to both files.
 An assessment upload that stops mid-way (tablet asleep, Wi-Fi lost) and stays
 silent for more than two minutes is dropped by the server: `technique.log` then
 carries the line `DEPOT refus motif=transfert-interrompu`, with no address, and
-the tablet sends the assessment again. A slow upload that keeps moving is never
+the tablet keeps the assessment and sends it again, whether or not it got the
+server's answer. An assessment the PC already holds is not written a second
+time: the line then reads `DEPOT deja-recu`. A slow upload that keeps moving is never
 cut, whatever its total duration. A connection the browser opens in advance and
 never uses leaves no line at all.
 
@@ -597,8 +695,8 @@ To be excluded from any Git repository.
 
 | | |
 |---|---|
-| Tablet address | `https://192.168.1.13:8000` |
-| Assessments arrive in | `C:\Bilan_entrants` |
+| Tablet address | `https://<address>:8000` |
+| Assessments arrive in | `<assessment folder>` |
 | Project folder | `C:\BilanPosturo` |
 | Start | `demarrer-serveur.bat` |
 | Fallback | *Formulaire — secours V1* bookmark, or `index-v1.html` |

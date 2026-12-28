@@ -19,6 +19,7 @@ nouvelle signature. Rien d'ici n'est appelé par le serveur : c'est le lot A.
   TestHorloge     — aucune réémission avant le début de l'autorité ;
   TestTemps       — `_lire_temps`, la date de début de l'autorité ;
   TestOracle      — `verifier_par_ssl` ;
+  TestAutoriteContrainte — réémission sous une autorité à contraintes de nom (C3-T3d2) ;
   TestDuree       — JOURS_CERTIFICAT_SERVEUR suit generer_autorite.py.
 
     python3 -m unittest tests.test_certificat
@@ -52,8 +53,10 @@ import unittest.mock
 DOSSIER_TESTS = os.path.dirname(os.path.abspath(__file__))
 PROJET = os.path.dirname(DOSSIER_TESTS)
 sys.path.insert(0, os.path.join(PROJET, "serveur"))
+sys.path.insert(0, DOSSIER_TESTS)
 
 import certificat
+from test_integration import SOUS_OPENSSL  # noqa: E402
 
 CRYPTOGRAPHY_ABSENTE = importlib.util.find_spec("cryptography") is None
 SANS_CRYPTOGRAPHY = unittest.skipIf(
@@ -649,12 +652,38 @@ if not CRYPTOGRAPHY_ABSENTE:
         return cle, certificat_ca
 
     @functools.lru_cache(maxsize=None)
+    def autorite_contrainte(cn, bits=2048):
+        """(clé, certificat) d'une autorité à contraintes de nom, ÉCRITE COMME CELLE DU CABINET :
+        l'extension vient de `generer_autorite.contraintes_de_nom()`, jamais recopiée ici."""
+        import generer_autorite
+        cle = rsa.generate_private_key(public_exponent=65537, key_size=bits)
+        certificat_ca = (
+            x509.CertificateBuilder()
+            .subject_name(nom_de(cn)).issuer_name(nom_de(cn))
+            .public_key(cle.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(datetime.datetime(2020, 1, 1, tzinfo=UTC))
+            .not_valid_after(datetime.datetime.now(UTC) + 3650 * JOUR)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.KeyUsage(
+                digital_signature=True, content_commitment=False,
+                key_encipherment=False, data_encipherment=False,
+                key_agreement=False, key_cert_sign=True, crl_sign=True,
+                encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(
+                cle.public_key()), critical=False)
+            .add_extension(generer_autorite.contraintes_de_nom(), critical=True)
+            .sign(cle, hashes.SHA256()))
+        return cle, certificat_ca
+
+    @functools.lru_cache(maxsize=None)
     def cle_serveur(numero=0):
         return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
     ADRESSES = ("192.0.2.17", "127.0.0.1", "::1")
 
-    def ancien_certificat(cle_ca, cert_ca, cle, jours_restants=7, debut_jours=None):
+    def ancien_certificat(cle_ca, cert_ca, cle, jours_restants=7, debut_jours=None,
+                          adresses=ADRESSES):
         """Un certificat serveur d'avant la réémission, avec les extensions de
         generer_autorite.py : SAN, BasicConstraints, KeyUsage, EKU, AKI.
 
@@ -674,7 +703,7 @@ if not CRYPTOGRAPHY_ABSENTE:
             .not_valid_after(maintenant + jours_restants * JOUR)
             .add_extension(x509.SubjectAlternativeName(
                 [x509.DNSName("localhost")]
-                + [x509.IPAddress(ipaddress.ip_address(a)) for a in ADRESSES]),
+                + [x509.IPAddress(ipaddress.ip_address(a)) for a in adresses]),
                 critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None),
                            critical=True)
@@ -1255,6 +1284,89 @@ class TestOracle(Banc):
                 unittest.mock.patch.object(
                     socket.socket, "bind", side_effect=RuntimeError("réseau")):
             self.assertIsNone(self.verifier(chemin, der))
+
+
+@SANS_CRYPTOGRAPHY
+class TestAutoriteContrainte(AvecDossier, Refus):
+    """C3-T3d2, 8.d2.2 : une autorité neuve du cabinet porte une contrainte de noms (critique) ;
+    la réémission de C3-T3b recopie les extensions du certificat serveur à l'octet, puis fait
+    juger le neuf par OpenSSL contre cette autorité. Le certificat doit y passer ; un certificat
+    qui porterait une adresse publique (fabriqué ici, jamais par `generer_autorite`) doit être
+    refusé par l'oracle, et le même certificat sous une autorité SANS contrainte, accepté : le
+    refus vient bien de la contrainte et d'elle seule."""
+
+    ADRESSES_DU_CABINET = ("192.168.1.13", "127.0.0.1", "::1")
+
+    def setUp(self):
+        super().setUp()
+        self.cle_ca, self.cert_ca = autorite_contrainte("Autorité contrainte d'essai")
+        self.cle = cle_serveur()
+        self.chemin_autorite = self.ecrire(
+            "autorite.crt", self.cert_ca.public_bytes(serialization.Encoding.PEM))
+        self.chemin_cle = self.ecrire("cle.pem", pem_de_cle(self.cle))
+        self.cle_autorite = cle_rsa_de(self.cle_ca)
+
+    def reemettre(self, ancien, cert_ca=None, cle_ca=None):
+        """(DER neuf, chemin du PEM) de la réémission de `ancien` sous l'autorité donnée."""
+        der = certificat.reemettre(
+            der_de(ancien), der_de(cert_ca or self.cert_ca),
+            cle_rsa_de(cle_ca or self.cle_ca), MAINTENANT)
+        return der, self.ecrire("neuf-%d.pem" % len(os.listdir(self.dossier)),
+                                certificat.en_pem(der))
+
+    def verifier(self, chemin, der, autorite_chemin=None):
+        certificat.verifier_par_ssl(
+            chemin, self.chemin_cle, autorite_chemin or self.chemin_autorite,
+            TestOracle.fabrique, der)
+
+    def test_l_autorite_porte_une_contrainte_critique(self):
+        extension = self.cert_ca.extensions.get_extension_for_class(x509.NameConstraints)
+        self.assertTrue(extension.critical)
+
+    @SOUS_OPENSSL
+    def test_la_reemission_sous_une_autorite_contrainte_est_acceptee(self):
+        ancien = ancien_certificat(self.cle_ca, self.cert_ca, self.cle,
+                                   adresses=self.ADRESSES_DU_CABINET)
+        der, chemin = self.reemettre(ancien)
+        self.assertIsNone(self.verifier(chemin, der))
+
+    @SOUS_OPENSSL
+    def test_un_certificat_a_adresse_publique_est_refuse_par_l_oracle(self):
+        # Hors de `generer_autorite`, qui le refuserait : l'oracle est la seconde ligne.
+        public = ancien_certificat(self.cle_ca, self.cert_ca, self.cle,
+                                   adresses=("8.8.8.8", "127.0.0.1"))
+        chemin = self.ecrire("public.pem", public.public_bytes(serialization.Encoding.PEM))
+        self.assertRefus("verification", self.verifier, chemin, der_de(public))
+        # Sa réémission hérite du défaut : les extensions sont recopiées à l'octet.
+        der, neuf = self.reemettre(public)
+        self.assertRefus("verification", self.verifier, neuf, der)
+
+    def test_le_meme_certificat_est_accepte_sous_une_autorite_sans_contrainte(self):
+        # Le témoin : sans lui, le refus ci-dessus pourrait venir de n'importe quoi.
+        cle_ca, cert_ca = autorite("Autorité sans contrainte")
+        autorite_chemin = self.ecrire(
+            "libre.crt", cert_ca.public_bytes(serialization.Encoding.PEM))
+        public = ancien_certificat(cle_ca, cert_ca, self.cle, adresses=("8.8.8.8", "127.0.0.1"))
+        chemin = self.ecrire("public-libre.pem", public.public_bytes(serialization.Encoding.PEM))
+        self.assertIsNone(self.verifier(chemin, der_de(public), autorite_chemin))
+
+    @SOUS_OPENSSL
+    def test_un_nom_de_domaine_hors_du_nom_permis_est_refuse(self):
+        # La contrainte vaut aussi pour les noms : seul `localhost` est permis.
+        etranger = (
+            x509.CertificateBuilder()
+            .subject_name(nom_de("Bilan Posturologique")).issuer_name(self.cert_ca.subject)
+            .public_key(self.cle.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(datetime.datetime.now(UTC) - JOUR)
+            .not_valid_after(datetime.datetime.now(UTC) + 30 * JOUR)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("exemple.org")]),
+                           critical=False)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+                           critical=False)
+            .sign(self.cle_ca, hashes.SHA256()))
+        chemin = self.ecrire("etranger.pem", etranger.public_bytes(serialization.Encoding.PEM))
+        self.assertRefus("verification", self.verifier, chemin, der_de(etranger))
 
 
 # --------------------------------------------------------------------------

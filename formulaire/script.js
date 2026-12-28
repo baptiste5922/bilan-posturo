@@ -11,6 +11,7 @@ const PDF_HAUTEUR = 297;
 const MARGE_MM = 12;                // Marge sur les 4 bords, en millimètres réels
 const TAILLE_NUMERO = 9;            // Corps du numéro de page, en points
 const DELAI_DEPOT = 20000;          // ms : au-delà, on renonce au dépôt
+const DELAI_SONDE = 5000;           // ms : la sonde /sante ne retient ni l'export ni la file
 
 /**
  * Convertit une couleur CSS en triplet RVB pour jsPDF.
@@ -92,9 +93,94 @@ function couleursDocument() {
     return { fondCss, fondRgb, texteRgb };
 }
 
-function optionsCanvas(fond) {
+/*
+ * Bornes de la capture (C6-T15). Safari limite la surface d'un canevas : au-delà
+ * il ne lève aucune erreur, le canevas ne retient rien et le PDF sort vide. On
+ * relit donc la capture, et on recommence plus petit quand elle est perdue.
+ */
+const ECHELLE_CAPTURE = 2;          // Résolution doublée pour éviter le flou du texte
+const ECHELLE_CAPTURE_MIN = 1;      // La définition de l'écran : en dessous, on refuse
+const SURFACE_CAPTURE_SURE = 16777216;   // pixels : borne de Safari avant iPadOS 18
+
+const MESSAGE_CAPTURE_IMPOSSIBLE = "La tablette n'a pas réussi à fabriquer le PDF : rien n'a "
+    + "été enregistré ni envoyé. Votre saisie est conservée. Fermez les autres onglets, tenez "
+    + "la tablette en hauteur, puis réessayez. Si le message revient, prévenez le support.";
+
+// Page qui change pendant la capture : nombre de captures jetées avant de renoncer.
+const CAPTURES_DEPLACEES_MAX = 3;
+
+const MESSAGE_PAGE_CHANGEE = "La page a changé pendant la fabrication du PDF : rien n'a été "
+    + "enregistré ni envoyé. Votre saisie est conservée. Réessayez sans tourner la tablette "
+    + "ni toucher l'écran.";
+
+/**
+ * Vrai si la capture a retenu quelque chose. Le fond du document, opaque, la
+ * remplit entièrement : un coin transparent prouve qu'elle est perdue.
+ */
+function captureLisible(canvas) {
+    if (!(canvas.width > 0 && canvas.height > 0)) return false;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    return [[0, 0], [canvas.width - 1, canvas.height - 1]].every(function (point) {
+        return ctx.getImageData(point[0], point[1], 1, 1).data[3] > 0;
+    });
+}
+
+/**
+ * Échelle à essayer après une capture perdue à `echelle` : la plus grande qui
+ * tient sous la borne connue, sinon un quart de moins (mémoire insuffisante),
+ * et en dernier le plancher. Rend null une fois le plancher essayé.
+ */
+function echelleSuivante(largeur, hauteur, echelle) {
+    if (!(echelle > ECHELLE_CAPTURE_MIN)) return null;
+    // html2canvas arrondit d'abord les dimensions au pixel supérieur.
+    const l = Math.ceil(largeur), h = Math.ceil(hauteur);
+    const sure = Math.sqrt(SURFACE_CAPTURE_SURE / (l * h));
+    const voulue = sure < echelle && sure > ECHELLE_CAPTURE_MIN ? sure : echelle * 0.75;
+    // Une largeur entière de pixels : html2canvas tronque, et les coupes de
+    // page se calculent sur le rapport des largeurs. Le centième absorbe
+    // l'arrondi de la multiplication inverse ; le pixel retiré garantit qu'il
+    // ne fait jamais repasser la borne.
+    const suivante = (Math.floor(voulue * l) - 1 + 0.01) / l;
+    return Math.max(suivante, ECHELLE_CAPTURE_MIN);
+}
+
+/** Taille du formulaire affiché et place de chacun de ses blocs, en pixels CSS. */
+function releverMiseEnPage(element) {
+    const origine = element.getBoundingClientRect();
     return {
-        scale: 2,          // Résolution doublée pour éviter le flou du texte
+        largeur: origine.width,
+        hauteur: origine.height,
+        blocs: Array.from(element.querySelectorAll(".bloc")).map(function (b) {
+            const r = b.getBoundingClientRect();
+            return {
+                nom: b.id || b.className,
+                haut: r.top - origine.top,
+                bas: r.bottom - origine.top
+            };
+        })
+    };
+}
+
+/** Vrai si deux relevés décrivent la même page, au pixel près. */
+function memeMiseEnPage(a, b) {
+    const proche = function (x, y) { return Math.abs(x - y) <= 1; };
+    return proche(a.largeur, b.largeur) && proche(a.hauteur, b.hauteur)
+        && a.blocs.length === b.blocs.length
+        && a.blocs.every(function (bloc, i) {
+            return proche(bloc.haut, b.blocs[i].haut) && proche(bloc.bas, b.blocs[i].bas);
+        });
+}
+
+/** Rend tout de suite la mémoire d'un canevas : Safari en borne aussi le total. */
+function libererCanvas(canvas) {
+    canvas.width = 0;
+    canvas.height = 0;
+}
+
+function optionsCanvas(fond, echelle) {
+    return {
+        scale: echelle,
         useCORS: true,     // Autorise le chargement des images du dossier images/
         backgroundColor: fond,
         logging: false,
@@ -294,6 +380,9 @@ async function exporterBilanPDF() {
         return;   // exportEnCours jamais posé à true : rien à relâcher
     }
 
+    // Hors du try : le finally rend leur mémoire quel que soit le chemin de sortie.
+    let canvas = null, tampon = null;
+
     exportEnCours = true;
     // Le bouton disparaît avant toute attente : la praticienne voit que son
     // geste est pris. Ce masquage n'arrête pas un second appel déjà en route
@@ -301,6 +390,8 @@ async function exporterBilanPDF() {
     if (bouton) bouton.style.display = "none";
 
     try {
+        // Rien ne change la fiche pendant qu'on la capture, la découpe et l'envoie.
+        majBoutonsBrouillon();
         // Un bilan de santé sans en-tête n'est pas versable au dossier patient
         // (décision D7) : l'export est refusé plutôt que dégradé. La garde vit
         // ici, dans la fonction, parce que la fiche de secours l'appelle par
@@ -318,7 +409,7 @@ async function exporterBilanPDF() {
         if (!identiteUtilisable()) {
             const message = cabinet
                 ? "L'identité du cabinet n'est pas configurée sur le PC : "
-                + "lancez python3 serveur/serveur.py --config, puis réessayez. "
+                + "appelez le support, vous n'avez rien à lancer. "
                 + "Votre saisie est conservée."
                 : "Le PC ne répond pas : vérifiez qu'il est allumé et que le "
                 + "serveur est démarré, puis réessayez. Votre saisie est "
@@ -352,27 +443,64 @@ async function exporterBilanPDF() {
         // message, et la praticienne verrait un bouton qui ne fait rien.
         const couleurs = couleursDocument();
 
-        // Le nom se lit ici, à l'instant où html2canvas copie la page : lu après la
-        // capture, il serait celui d'un autre patient si l'écran a changé entre-temps.
-        const nomFichier = construireNomFichier();
+        // Une seule capture retenue : tous les blocs partagent ainsi la même échelle.
+        // Une capture perdue recommence plus petit, ou refuse l'export (C6-T15).
+        let nomFichier, photo, miseEnPage;
+        let echelleDemandee = ECHELLE_CAPTURE;
+        let changements = 0;
+        for (;;) {
+            // Rejugée ici : une page tournée entre deux essais n'a plus la même largeur.
+            if (grilleTropLarge(element)) {
+                annoncer(MESSAGE_GRILLE_TROP_LARGE, "erreur", true);
+                return;
+            }
+            miseEnPage = releverMiseEnPage(element);
 
-        // Une seule capture : tous les blocs partagent ainsi la même échelle
-        const canvas = await html2canvas(element, optionsCanvas(couleurs.fondCss));
+            // Le nom se lit ici, à l'instant où html2canvas copie la page : lu après la
+            // capture, il serait celui d'un autre patient si l'écran a changé entre-temps.
+            // Il se relit donc à chaque essai, comme la photo.
+            nomFichier = construireNomFichier();
 
-        const origine = element.getBoundingClientRect();
-        const echelle = canvas.width / origine.width;
+            // La photo de ce qui va être capturé : déposée, sa date sera notée « sur le
+            // PC » (C6-T10). Ni elle ni la note ne peuvent interrompre l'export.
+            photo = sauvegarder() ? ecrit : null;
+
+            canvas = await html2canvas(element, optionsCanvas(couleurs.fondCss, echelleDemandee));
+
+            // Tablette tournée, ou texte qui s'allonge, pendant la capture : l'image
+            // montre l'ancienne page, et les coupes tomberaient au mauvais endroit.
+            if (!memeMiseEnPage(miseEnPage, releverMiseEnPage(element))) {
+                console.warn("La page a changé pendant la capture.");
+                libererCanvas(canvas);
+                changements += 1;
+                if (changements >= CAPTURES_DEPLACEES_MAX) {
+                    annoncer(MESSAGE_PAGE_CHANGEE, "erreur", true);
+                    return;
+                }
+                // Sans attendre l'événement « resize », qui peut n'arriver qu'après :
+                // les traits seraient copiés à la taille de l'ancienne page.
+                zonesDessin.forEach(redessiner);
+                continue;
+            }
+            if (captureLisible(canvas)) break;
+
+            console.warn("Capture perdue à l'échelle", echelleDemandee);
+            libererCanvas(canvas);
+            echelleDemandee = echelleSuivante(miseEnPage.largeur, miseEnPage.hauteur, echelleDemandee);
+            if (echelleDemandee === null) {
+                annoncer(MESSAGE_CAPTURE_IMPOSSIBLE, "erreur", true);
+                return;
+            }
+        }
+
+        const echelle = canvas.width / miseEnPage.largeur;
 
         const marge = MARGE_MM;
         const largeurUtile = PDF_LARGEUR - 2 * marge;
         const hauteurUtile = PDF_HAUTEUR - 2 * marge;
 
-        const blocs = Array.from(element.querySelectorAll(".bloc")).map(function (b) {
-            const r = b.getBoundingClientRect();
-            return {
-                nom: b.id || b.className,
-                haut: (r.top - origine.top) * echelle,
-                bas: (r.bottom - origine.top) * echelle
-            };
+        const blocs = miseEnPage.blocs.map(function (b) {
+            return { nom: b.nom, haut: b.haut * echelle, bas: b.bas * echelle };
         });
 
         if (blocs.length === 0) {
@@ -385,7 +513,7 @@ async function exporterBilanPDF() {
         const pages = calculerPages(blocs, hauteurPagePx, canvas.height);
 
         // Canvas tampon d'une page pleine, prérempli au fond du document
-        const tampon = document.createElement("canvas");
+        tampon = document.createElement("canvas");
         tampon.width = canvas.width;
         tampon.height = Math.round(hauteurPagePx);
         const ctx = tampon.getContext("2d");
@@ -408,7 +536,12 @@ async function exporterBilanPDF() {
                 pdf.rect(0, 0, PDF_LARGEUR, PDF_HAUTEUR, "F");
             }
 
-            pdf.addImage(tampon.toDataURL("image/jpeg", 0.92), "JPEG",
+            // Un canevas perdu rend « data:, » sans lever : la page serait vide.
+            const image = tampon.toDataURL("image/jpeg", 0.92);
+            if (!image.startsWith("data:image/jpeg")) {
+                throw new Error("Page " + (index + 1) + " : image illisible.");
+            }
+            pdf.addImage(image, "JPEG",
                          marge, marge, largeurUtile, hauteurUtile);
 
             // Numéro de page, centré dans la marge du bas
@@ -421,42 +554,68 @@ async function exporterBilanPDF() {
                      { align: "center" });
         });
 
+        // Relue après la dernière page : perdue en route, elle laisserait des pages
+        // au fond uni, que rien d'autre ne distingue d'une page vide.
+        if (!captureLisible(canvas)) throw new Error("Capture perdue pendant la découpe.");
+
+        // Sans attendre le finally : le dépôt qui suit peut durer.
+        libererCanvas(canvas);
+        libererCanvas(tampon);
+
         console.log("PDF généré :", pages.length, "page(s) pour", blocs.length, "blocs.");
 
         // Deux copies systématiques : une sur le PC, une sur la tablette.
         // Le PDF entre d'abord dans la file, avant toute tentative d'envoi :
-        // une coupure entre la génération et le dépôt ne le perdrait pas.
-        const enFile = await mettreEnFile(pdf.output("blob"), nomFichier);
+        // une coupure entre la génération et le dépôt ne le perdrait pas. Un
+        // seul Blob pour la file et un éventuel dépôt direct : mêmes octets.
+        const blob = pdf.output("blob");
+        const date = new Date().toISOString();
+        const idBilan = await mettreEnFile(blob, nomFichier, date);
+        const cle = cleBilan(idBilan, date);
+        if (photo) photosExportees.set(cle, photo);   // parti plus tard, il sera noté
+        // Sans copie tant qu'elle n'a pas réussi : un refus essuyé pendant
+        // qu'elle traîne, par une autre tournée, s'inscrit comme tel.
+        sansCopie.add(cle);
 
         // Le dépôt passe avant la copie locale pour que le déclenchement du
         // téléchargement ne perturbe pas la requête réseau.
-        const depot = enFile
-            ? await ecoulerFile()
-            : await deposerDirectement(pdf, nomFichier);
-        const local = await enregistrerSurTablette(pdf, nomFichier);
+        const sort = await remettreAuPC(idBilan, blob, nomFichier);
+        if (sort.etat === "depose" && photo) noterSurLePC(photo);
 
-        const surTablette = local.dossier
-            ? "enregistré dans le dossier « " + local.dossier + " »"
-            : "téléchargé sur la tablette";
-
-        if (depot.restants) {
-            // Le bilan n'est pas perdu : il est en file et repartira seul.
-            // Le message le dit, pour ne pas alarmer en fin de consultation.
-            const cause = await serveurRepond()
-                ? "le PC refuse le dépôt (" + (depot.motif || "cause inconnue") + ")"
-                : "le serveur du cabinet ne répond pas";
-            annoncer("Bilan " + surTablette + ". Envoi au PC différé : "
-                   + cause + ". " + (depot.restants === 1
-                        ? "Il partira automatiquement."
-                        : depot.restants + " bilans partiront automatiquement."),
-                     "avertissement", true);
-        } else if (depot.refuses) {
-            annoncer("Bilan " + surTablette + ", mais le PC a refusé le fichier ("
-                   + depot.motif + "). Le transférer à la main.", "erreur", true);
-        } else {
-            annoncer("Bilan " + surTablette + " et déposé sur le PC : "
-                   + depot.fichier, "succes");
+        // Refusé, ou ni en file ni sur le PC : seul un geste le sauvera. Inscrit
+        // avant la copie, qui peut traîner ou ne jamais finir (§7.5, Q4).
+        if (sort.etat === "refuse" || sort.etat === "hors-file") {
+            saisieSeule = cle;
+            inscrireATransferer(cle, nomFichier, false, date);
         }
+
+        // La copie a son propre try : le bilan est déjà en file ou sur le PC, son
+        // échec ne doit pas faire dire que rien n'a été enregistré.
+        let copie = null;
+        try {
+            copie = await enregistrerSurTablette(pdf, nomFichier);
+        } catch (erreur) {
+            console.error("Copie sur la tablette impossible :", erreur);
+        }
+
+        if (copie) sansCopie.delete(cle);
+        // Le fichier de la tablette peut porter un autre nom : c'est celui-là
+        // qu'il faudra transférer.
+        const nomLocal = (copie && copie.nom) || nomFichier;
+        nomsConnus.set(cle, nomLocal);
+        // « C'est fait » a pu passer pendant la copie : ce qu'un geste doit
+        // encore sauver revient dans la liste.
+        if (sort.etat === "refuse" || sort.etat === "hors-file" || estRefusee(cle)) {
+            inscrireATransferer(cle, nomLocal, !!copie, date);
+        }
+
+        // La saisie reste la seule version sûre tant que le PC n'a pas le bilan
+        // et que la file ne le garde pas avec sa copie (§7.5, Q3).
+        const sur = sort.etat === "depose"
+            || (!!copie && (sort.etat === "en-file" || sort.etat === "en-file-illisible"));
+        saisieSeule = sur ? null : cle;
+        majBarreAttente();
+        annoncerExport(sort, copie, idBilan);
 
     } catch (erreur) {
         console.error("Erreur lors de la génération du PDF :", erreur);
@@ -464,7 +623,10 @@ async function exporterBilanPDF() {
                + "votre saisie est intacte.", "erreur");
     } finally {
         exportEnCours = false;
+        if (canvas) libererCanvas(canvas);
+        if (tampon) libererCanvas(tampon);
         if (bouton) bouton.style.display = "block";
+        majBoutonsBrouillon();
     }
 }
 
@@ -514,34 +676,58 @@ function construireNomFichier() {
 }
 
 /**
- * Dépôt sans file, pour le cas où IndexedDB est indisponible (navigation
- * privée, quota saturé). Rend le même compte que ecoulerFile() afin que
- * l'appelant n'ait pas deux formes de résultat à distinguer.
+ * Remet au PC le bilan qu'on vient de produire, et dit ce qu'il est devenu :
+ * « depose » (avec `fichier`), « refuse » (avec `motif`), ou, avec sa `cause`,
+ * « en-file », « en-file-illisible » ou « hors-file » quand rien ne le conserve.
  */
-async function deposerDirectement(pdf, nomFichier) {
-    const depot = await deposerSurLePC(pdf.output("blob"), nomFichier);
-    if (depot.ok) {
-        return { envoyes: 1, refuses: 0, restants: 0, motif: null,
-                 fichier: depot.fichier };
+async function remettreAuPC(id, blob, nomFichier) {
+    if (id === null) return deposerDirectement(null, blob, nomFichier, false);
+
+    let tournee = await ecoulerFile();
+    // Une tournée déjà en cours a pu lire la file avant que ce bilan y entre.
+    if (!tournee.resultats[id] && !tournee.cause && !tournee.illisible) {
+        tournee = await ecoulerFile();
     }
-    // Rien ne conserve ce bilan : l'échec doit rester visible, donc il est
-    // compté comme refusé plutôt que comme différé.
-    return { envoyes: 0, refuses: 1, restants: 0, motif: depot.motif,
-             fichier: null };
+    if (tournee.resultats[id]) return tournee.resultats[id];
+    if (tournee.illisible) return deposerDirectement(id, blob, nomFichier, true);
+    if (tournee.cause) return { etat: "en-file", cause: tournee.cause };
+    // Ni dans la file lue, ni dans les résultats : un autre onglet l'a retiré, et
+    // rien ne dit s'il l'a déposé ou s'il a été refusé. Seul le PC peut le dire.
+    return deposerDirectement(id, blob, nomFichier, false);
+}
+
+/**
+ * Dépôt hors file : IndexedDB refuse d'écrire (navigation privée, quota saturé)
+ * ou de relire, ou l'entrée n'y est plus. `gardeEnFile` dit si elle reste dans
+ * une file illisible ; sinon rien ne conserve le bilan.
+ */
+async function deposerDirectement(id, blob, nomFichier, gardeEnFile) {
+    const depot = await deposerSurLePC(blob, nomFichier);
+    // L'entrée ne quitte la file que déposée. Refusée, elle attend que son
+    // inscription soit écrite : une tournée la retirera (§7.5, Q2).
+    if (gardeEnFile && depot.ok) await retirerDeLaFile(id);
+
+    if (depot.ok) return { etat: "depose", fichier: depot.fichier };
+    if (depot.definitif) return { etat: "refuse", motif: depot.motif };
+    return { etat: gardeEnFile ? "en-file-illisible" : "hors-file",
+             cause: depot.cause };
 }
 
 /**
  * Envoie le PDF au serveur du cabinet. Le nom voyage en base64 dans un en-tête
  * car un en-tête HTTP ne transporte pas fiablement les accents.
  *
- * Retourne `definitif` avec l'échec : vrai quand le serveur a examiné le
- * fichier et le refuse, cas où le réessayer ne servirait à rien.
+ * Retourne avec l'échec `definitif`, vrai quand le serveur a examiné le fichier
+ * et le refuse, cas où le réessayer ne servirait à rien, et `cause`, qui choisit
+ * ce que l'écran dit quand le bilan n'est pas parti (CAUSES_ENVOI).
  */
 async function deposerSurLePC(blob, nomFichier) {
     // Sans délai maximal, un PC qui accepte la connexion sans jamais répondre
     // bloquerait la fin de consultation.
     const abandon = new AbortController();
     const minuterie = setTimeout(function () { abandon.abort(); }, DELAI_DEPOT);
+    const inattendu = { ok: false, definitif: false,
+                        motif: "réponse inattendue du PC", cause: "autre" };
 
     try {
         const reponse = await fetch("/depot", {
@@ -555,30 +741,49 @@ async function deposerSurLePC(blob, nomFichier) {
         });
 
         if (!reponse.ok) {
-            const detail = await reponse.json().catch(function () { return {}; });
+            const detail = await reponse.json().catch(function () { return null; });
             // 400 et 413 portent sur le contenu envoyé : il ne deviendra pas
             // acceptable en le renvoyant. 401 (mot de passe) et 5xx (disque
             // plein, droits) se corrigent sur le PC, donc on retente.
             return {
                 ok: false,
                 definitif: reponse.status === 400 || reponse.status === 413,
-                motif: detail.erreur || ("code " + reponse.status)
+                motif: (detail && detail.erreur) || ("code " + reponse.status),
+                cause: causeDuCode(reponse.status)
             };
         }
 
         const resultat = await reponse.json();
+        // Seul un accusé complet vaut dépôt : dans le doute, le bilan reste en file.
+        if (!resultat || resultat.ok !== true
+                || typeof resultat.fichier !== "string" || !resultat.fichier) {
+            return inattendu;
+        }
         return { ok: true, fichier: resultat.fichier };
 
     } catch (erreur) {
-        // fetch ne rejette que sur une panne réseau, pas sur un code d'erreur
-        if (erreur.name === "AbortError") {
-            return { ok: false, definitif: false,
-                     motif: "le PC n'a pas répondu à temps" };
-        }
-        return { ok: false, definitif: false, motif: "serveur injoignable" };
+        // fetch ne rejette que sur une panne réseau (TypeError) ou notre abandon ;
+        // le reste, un corps qui n'est pas du JSON par exemple, vient d'une réponse.
+        const expire = erreur.name === "AbortError";
+        if (!expire && erreur.name !== "TypeError") return inattendu;
+
+        const repond = await serveurRepond();
+        return {
+            ok: false,
+            definitif: false,
+            motif: expire ? "le PC n'a pas répondu à temps" : "serveur injoignable",
+            cause: !repond ? "muet" : (expire ? "delai" : "coupure")
+        };
     } finally {
         clearTimeout(minuterie);
     }
+}
+
+/** La cause d'un refus lu dans le code HTTP. */
+function causeDuCode(statut) {
+    if (statut === 401) return "identifiants";
+    if (statut === 408) return "coupure";
+    return statut >= 500 ? "ecriture" : "autre";
 }
 
 /* ===================== File d'attente des dépôts ===================== */
@@ -606,23 +811,30 @@ let ecoulementEnCours = null;
 function transactionFile(mode, action) {
     return ouvrirBase().then(function (base) {
         return new Promise(function (resoudre, rejeter) {
-            const transaction = base.transaction(MAGASIN_FILE, mode);
+            // Une écriture est demandée « stricte » : sur le disque avant d'être
+            // acquittée. Un navigateur qui ignore l'option s'en passe.
+            const transaction = base.transaction(MAGASIN_FILE, mode,
+                mode === "readwrite" ? { durability: "strict" } : undefined);
             const requete = action(transaction.objectStore(MAGASIN_FILE));
-            requete.onsuccess = function () { resoudre(requete.result); };
-            requete.onerror = function () { rejeter(requete.error); };
+            // Le succès de la requête n'acquiert rien : la transaction peut
+            // encore être abandonnée (quota, disque).
+            transaction.oncomplete = function () { resoudre(requete.result); };
+            transaction.onabort = transaction.onerror = function () {
+                rejeter(transaction.error || requete.error);
+            };
         });
     });
 }
 
 /** Place le PDF dans la file. Retourne son identifiant, ou null si le
  *  navigateur refuse d'écrire (navigation privée, quota saturé). */
-async function mettreEnFile(blob, nomFichier) {
+async function mettreEnFile(blob, nomFichier, date) {
     try {
         return await transactionFile("readwrite", function (magasin) {
             return magasin.add({
                 nom: nomFichier,
                 blob: blob,
-                date: new Date().toISOString()
+                date: date || new Date().toISOString()
             });
         });
     } catch (erreur) {
@@ -631,15 +843,11 @@ async function mettreEnFile(blob, nomFichier) {
     }
 }
 
+/** Le contenu de la file. Lève si elle ne se lit pas : illisible n'est pas vide. */
 async function listerFile() {
-    try {
-        return await transactionFile("readonly", function (magasin) {
-            return magasin.getAll();
-        }) || [];
-    } catch (erreur) {
-        console.error("Lecture de la file impossible :", erreur);
-        return [];
-    }
+    return await transactionFile("readonly", function (magasin) {
+        return magasin.getAll();
+    }) || [];
 }
 
 function retirerDeLaFile(id) {
@@ -662,43 +870,100 @@ function ecoulerFile() {
     return ecoulementEnCours;
 }
 
+/**
+ * Une tournée. Elle rend, en plus des compteurs : `illisible` (et `restants` vaut
+ * alors null), `cause`, l'échec qui l'a interrompue, et `resultats`, le sort de
+ * chaque entrée tranchée par le PC, par identifiant.
+ */
 async function ecoulerVraiment() {
-    const entrees = await listerFile();
+    const tentes = new Set();
+    const dejaRefusees = new Set();
+    const resultats = {};
+    let entrees = [];
+    let illisible = false;
     let envoyes = 0;
-    let refuses = 0;
+    const nouveaux = [];       // les refus que cette tournée essuie
     let dernier = null;
     let motif = null;
+    let cause = null;
 
-    for (const entree of entrees) {
+    // La file est relue avant chaque envoi : un bilan exporté pendant la tournée
+    // part avec elle. Une entrée n'est jamais tentée deux fois, même si son
+    // retrait échoue.
+    for (;;) {
+        try {
+            entrees = await listerFile();
+        } catch (erreur) {
+            console.error("Lecture de la file impossible :", erreur);
+            illisible = true;
+            break;
+        }
+        if (cause) break;      // tournée interrompue : cette lecture ne sert qu'à compter
+
+        const entree = entrees.find(function (e) { return !tentes.has(e.id); });
+        if (!entree) break;
+        tentes.add(entree.id);
+        const cle = cleBilan(entree.id, entree.date);
+        // Déjà refusée, ici, ailleurs ou avant un rechargement : ni renvoyée ni
+        // redite. Elle ne quitte la file qu'une fois son inscription écrite (Q2).
+        if (estRefusee(cle)) {
+            dejaRefusees.add(entree.id);
+            // Appris d'un autre onglet, ou d'une page d'avant : le délai court d'ici.
+            if (!refusConnus.has(cle)) refusConnus.set(cle, Date.now());
+            if (!listeNonEcrite && Date.now() - refusConnus.get(cle) >= DELAI_RETRAIT_REFUS) {
+                await retirerDeLaFile(entree.id);
+            }
+            continue;
+        }
+
         const depot = await deposerSurLePC(entree.blob, entree.nom);
 
         if (depot.ok) {
             await retirerDeLaFile(entree.id);
             envoyes += 1;
             dernier = depot.fichier;
+            if (photosExportees.has(cle)) noterSurLePC(photosExportees.get(cle));
+            if (saisieSeule === cle) saisieSeule = null;
+            if (saisieDeCote && saisieDeCote.cle === cle) saisieDeCote = null;
+            resultats[entree.id] = { etat: "depose", fichier: depot.fichier };
             continue;
         }
 
+        motif = depot.motif;
         if (depot.definitif) {
             // Le serveur a examiné ce fichier et le refuse : le renvoyer
             // indéfiniment ne ferait qu'encombrer la file.
             console.error("Dépôt refusé définitivement :", entree.nom, depot.motif);
-            await retirerDeLaFile(entree.id);
-            refuses += 1;
-            motif = depot.motif;
+            const copie = !sansCopie.has(cle);
+            const nom = nomsConnus.get(cle) || entree.nom;
+            refusConnus.set(cle, Date.now());
+            inscrireATransferer(cle, nom, copie, entree.date);
+            nouveaux.push({ nom: nom, motif: depot.motif, copie: copie });
+            resultats[entree.id] = { etat: "refuse", nom: nom, motif: depot.motif };
             continue;
         }
 
-        // Serveur injoignable : inutile d'essayer les suivants, ils
-        // échoueraient de la même façon.
-        motif = depot.motif;
-        break;
+        // La même cause frapperait les suivants : inutile d'insister.
+        cause = depot.cause;
     }
 
-    const restants = (await listerFile()).length;
-    majBarreAttente(restants);
-    return { envoyes: envoyes, refuses: refuses, restants: restants,
-             motif: motif, fichier: dernier };
+    // Une refusée d'avant, restée en file, n'est plus attendue par personne.
+    entrees = entrees.filter(function (e) { return !dejaRefusees.has(e.id); });
+    // En attente : ni déposé ni refusé, même si le retrait n'a pas eu lieu.
+    const attendent = entrees.filter(function (e) {
+        return !estRefusee(cleBilan(e.id, e.date))
+            && !(resultats[e.id] && resultats[e.id].etat === "depose");
+    }).map(function (e) { return e.id; });
+    restantsEnFile = illisible ? null : attendent.length;
+    majBarreAttente();
+
+    const tournee = { envoyes: envoyes, refuses: nouveaux.length, restants: restantsEnFile,
+                      attendent: attendent, motif: motif, fichier: dernier,
+                      illisible: illisible, cause: cause, resultats: resultats };
+    // Un refus se dit une fois, geste ou pas, sans recouvrir un bilan à sauver.
+    if (nouveaux.length && !bandeauTenu()) annoncer(texteRefus(nouveaux), "erreur", true);
+    else actualiserAttente(tournee, entrees);
+    return tournee;
 }
 
 /**
@@ -707,29 +972,390 @@ async function ecoulerVraiment() {
  * de passe est en cause.
  */
 async function serveurRepond() {
+    const abandon = new AbortController();
+    const minuterie = setTimeout(function () { abandon.abort(); }, DELAI_SONDE);
     try {
-        const reponse = await fetch("/sante", { cache: "no-store" });
+        const reponse = await fetch("/sante", { cache: "no-store",
+                                                signal: abandon.signal });
         return reponse.ok;
     } catch (erreur) {
         return false;
+    } finally {
+        clearTimeout(minuterie);
     }
 }
 
-function majBarreAttente(restants) {
+/** Le PDF peut manquer sur la tablette : ce qu'il reste alors à faire (§7.5, Q5). */
+function auPire(n) {
+    return n === 1 ? " ; s'il n'y est pas, refaites le bilan."
+                   : " ; s'il en manque un, refaites le bilan.";
+}
+
+function phraseATransferer(n) {
+    return (n === 1
+        ? "1 bilan n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de "
+          + "la tablette à la main"
+        : n + " bilans ne sont pas sur le PC et ne partiront pas tout seuls : transférez les "
+          + "PDF de la tablette à la main") + auPire(n);
+}
+
+function phraseNullePart(n) {
+    return n === 1
+        ? "1 bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette."
+        : n + " bilans ne sont enregistrés nulle part : ni sur le PC, ni sur la tablette.";
+}
+
+/** La barre : ce que la file attend, puis ce que seul un geste sauvera. Sans nom. */
+function majBarreAttente() {
     const barre = document.getElementById("barre-attente");
     const texte = document.getElementById("texte-attente");
     if (!barre || !texte) return;
 
-    if (!restants) {
-        barre.hidden = true;
+    const phrases = [];
+    if (restantsEnFile === null) {     // file illisible : on ne sait rien compter
+        phrases.push("Bilans en attente : liste illisible. Certains ne sont peut-être "
+            + "pas sur le PC.");
+    } else if (restantsEnFile) {
+        phrases.push(restantsEnFile === 1
+            ? "1 bilan en attente d'envoi vers le PC. Il partira automatiquement."
+            : restantsEnFile + " bilans en attente d'envoi vers le PC. Ils partiront "
+              + "automatiquement.");
+    }
+    const copies = aTransferer.filter(function (e) { return e.copie; }).length;
+    if (copies) phrases.push(phraseATransferer(copies));
+    if (copies < aTransferer.length) {
+        phrases.push(phraseNullePart(aTransferer.length - copies));
+    }
+    if (saisieSeule || saisieDeCote) phrases.push(
+        "Ne fermez pas cette page : la saisie y est encore.");
+    texte.textContent = phrases.join(" ");
+    barre.hidden = !phrases.length;
+
+    const reessayer = document.getElementById("btn-reessayer");
+    if (reessayer) reessayer.hidden = restantsEnFile === 0;
+    if (boutonListe) boutonListe.hidden = !aTransferer.length;
+}
+
+/* -------------------- La liste « à transférer » (§7.5) -------------------- */
+
+/*
+ * Un bilan qui n'est ni sur le PC ni en file ne sera sauvé que par un geste : le
+ * bandeau, qui n'a qu'une place, ne suffit pas à le retenir. Il entre dans cette
+ * liste, que la barre montre tant qu'elle n'est pas vide. Sur l'appareil, pour
+ * survivre au rechargement : un identifiant, la date, la copie. Ni nom ni motif.
+ */
+const CLE_A_TRANSFERER = "bilan-posturo-a-transferer";
+// ms : un refusé reste en file au moins ce temps, que sa mention atteigne le disque.
+const DELAI_RETRAIT_REFUS = 10000;
+let restantsEnFile = 0;               // null : file illisible
+let aTransferer = [];                 // [{ id, date, copie }]
+let listeNonEcrite = false;           // stockage refusé : la mémoire fait foi
+const nomsConnus = new Map();         // clé -> nom, pour cette page seulement
+const refusConnus = new Map();        // clé d'un refusé -> instant où cette page l'a su
+const sansCopie = new Set();          // clés des bilans sans PDF sur la tablette
+const photosExportees = new Map();    // clé -> la photo de ce qui a été capturé
+let saisieSeule = null;               // clé du bilan que seul l'écran garde sûrement
+let saisieDeCote = null;              // { cle, brut } : la même, mise de côté par « Restaurer »
+let montres = null;                   // ce que « C'est fait » retirera
+let minuterieListe = null;
+let boutonListe = null;
+
+/**
+ * Ce qui désigne un bilan : le numéro de son entrée ET sa date, car une base
+ * recréée redonne les mêmes numéros. Sans entrée (`idFile` nul), un tirage.
+ */
+function cleBilan(idFile, date) {
+    return (idFile === null ? "x" + Math.random() : "f" + idFile) + " " + date;
+}
+
+function estInscrit(cle) {
+    return aTransferer.some(function (e) { return e.id === cle; });
+}
+
+/** Refusé : par cette page, ou inscrit dans la liste par un autre ou avant elle. */
+function estRefusee(cle) {
+    return refusConnus.has(cle) || estInscrit(cle);
+}
+
+/** La liste telle qu'un autre onglet, ou la page d'avant, l'a laissée. */
+function relireListe() {
+    try {
+        const ecrite = JSON.parse(localStorage.getItem(CLE_A_TRANSFERER) || "[]")
+            .filter(function (e) {
+                return e && typeof e.id === "string" && typeof e.date === "string";
+            });
+        // Dernière écriture échouée : la mémoire n'est pas sur le disque, on
+        // réunit, et à identifiant égal elle prime. Un bilan acquitté ailleurs
+        // peut revenir : signaler deux fois plutôt que taire.
+        aTransferer = !listeNonEcrite ? ecrite
+            : ecrite.filter(function (e) { return !estInscrit(e.id); }).concat(aTransferer);
+    } catch (erreur) {
+        console.error("Liste à transférer illisible :", erreur && erreur.name);
+    }
+}
+
+function ecrireListe(liste) {
+    aTransferer = liste;
+    try {
+        localStorage.setItem(CLE_A_TRANSFERER, JSON.stringify(liste));
+        listeNonEcrite = false;
+    } catch (erreur) {
+        listeNonEcrite = true;
+        console.error("Liste à transférer non écrite :", erreur && erreur.name);
+    }
+    majBarreAttente();
+}
+
+/** Inscrit un bilan, ou corrige son inscription. */
+function inscrireATransferer(cle, nom, copie, date) {
+    nomsConnus.set(cle, nom);
+    relireListe();
+    ecrireListe(aTransferer.filter(function (e) { return e.id !== cle; }).concat(
+        { id: cle, date: date, copie: copie }));
+}
+
+function refermerListe() {
+    clearTimeout(minuterieListe);
+    montres = null;
+    if (boutonListe) boutonListe.textContent = "Voir lesquels";
+}
+
+/** « Voir lesquels », puis « C'est fait » : seul ce qui a été montré est retiré. */
+function voirOuAcquitter() {
+    relireListe();
+    if (montres) {
+        const vus = montres;
+        const nullePart = aTransferer.some(function (e) {
+            return vus.includes(e.id) && !e.copie;
+        });
+        // Un double toucher tombe ici : rien ne s'acquitte sans un oui (§7.5, Q1).
+        if (!confirm("Avez-vous transféré ces bilans sur le PC à la main ? Ils ne seront "
+                + "plus signalés."
+                + (nullePart ? " Attention : un bilan n'est enregistré nulle part." : ""))) {
+            masquerListeBientot();
+            return;
+        }
+        relireListe();          // un autre onglet a pu écrire pendant la question
+        saisieSeule = saisieDeCote = null;
+        ecrireListe(aTransferer.filter(function (e) { return !vus.includes(e.id); }));
+        document.getElementById("zone-messages").hidden = true;
+        refermerListe();
         return;
     }
+    const designer = function (e) {
+        const quand = new Date(e.date);
+        return nomsConnus.get(e.id) || "bilan du "
+            + quand.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " à "
+            + quand.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    };
+    const phrase = function (copie, debut) {
+        const lesquels = aTransferer.filter(function (e) { return !!e.copie === copie; });
+        if (!lesquels.length) return "";
+        return debut + lesquels.map(designer).join(", ")
+            + (copie ? auPire(lesquels.length) : ".");
+    };
+    annoncer([phrase(true, "Pas sur le PC, à transférer depuis la tablette : "),
+              phrase(false, "Ni sur le PC, ni sur la tablette : ")]
+        .filter(Boolean).join(" "), "erreur", true);
+    montres = aTransferer.map(function (e) { return e.id; });
+    boutonListe.textContent = "C'est fait";
+    masquerListeBientot();
+}
 
-    texte.textContent = restants === 1
-        ? "1 bilan en attente d'envoi vers le PC. Il partira automatiquement."
-        : restants + " bilans en attente d'envoi vers le PC. Ils partiront "
-          + "automatiquement.";
-    barre.hidden = false;
+/** La liste nomme des patients : elle quitte l'écran sans rien acquitter (§7.5, Q6). */
+function masquerListeBientot() {
+    clearTimeout(minuterieListe);
+    minuterieListe = setTimeout(function () {
+        document.getElementById("zone-messages").hidden = true;
+        refermerListe();
+    }, 30000);
+}
+
+/* ------------------- La saisie que seul l'écran garde (§7.5, Q3) ------------ */
+
+const SAISIE_PERDUE = "Un bilan n'est pas enregistré sur le PC : sa saisie sera perdue. ";
+
+/** À placer en tête d'une confirmation qui efface la saisie ; vide si rien ne presse. */
+function avertissementSaisie() {
+    return saisieSeule
+        ? SAISIE_PERDUE : "";
+}
+
+function libererSaisie() {
+    saisieSeule = null;
+    majBarreAttente();
+}
+
+/* ---------------- Ce que l'écran dit des bilans (contrat C6-T11) ----------- */
+
+// Pourquoi un bilan n'est pas parti, et ce que la praticienne peut y faire.
+const CAUSES_ENVOI = {
+    muet: { phrase: "le PC ne répond pas",
+            geste: " Vérifiez que le PC est allumé." },
+    coupure: { phrase: "la connexion a été coupée pendant l'envoi", geste: "" },
+    delai: { phrase: "le PC n'a pas confirmé à temps", geste: "" },
+    identifiants: { phrase: "le PC demande l'identifiant et le mot de passe",
+                    geste: " Touchez « Réessayer maintenant », puis saisissez-les." },
+    ecriture: { phrase: "le PC n'arrive pas à enregistrer le fichier",
+                geste: " Prévenez le support si cela dure." },
+    autre: { phrase: "le PC a répondu par une erreur",
+             geste: " Prévenez le support si cela dure." }
+};
+
+/** R3 : les refus que la tournée vient d'essuyer. */
+function texteRefus(refus) {
+    const copies = refus.filter(function (r) { return r.copie; });
+    const phrases = [];
+    if (copies.length === 1) {
+        phrases.push("Le PC a refusé un bilan : " + copies[0].nom + " (" + copies[0].motif
+            + "). Il n'est pas sur le PC et ne partira pas tout seul : transférez le PDF de "
+            + "la tablette à la main" + auPire(1));
+    } else if (copies.length) {
+        phrases.push("Le PC a refusé " + copies.length + " bilans : "
+            + copies.map(function (r) { return r.nom; }).join(", ")
+            + ". Ils ne sont pas sur le PC et ne partiront pas tout seuls : transférez les "
+            + "PDF de la tablette à la main" + auPire(copies.length));
+    }
+    if (copies.length < refus.length) {
+        phrases.push(phraseNullePart(refus.length - copies.length));
+    }
+    return phrases.join(" ");
+}
+
+/** Vrai tant que l'écran demande un geste pour un bilan : E4, E5, E7 ou E8. */
+function bandeauTenu() {
+    const zone = document.getElementById("zone-messages");
+    return !!(annoncer.tenu && zone && !zone.hidden);
+}
+
+/** Le message de fin d'export : il porte sur ce bilan-là. */
+function annoncerExport(sort, copie, id) {
+    const surTablette = copie && "Bilan " + (copie.dossier
+        ? "enregistré dans le dossier « " + copie.dossier + " » sous le nom « "
+          + copie.nom + " »"
+        : "téléchargé sur la tablette");
+    const echouee = "La copie sur la tablette a échoué";
+    const cause = CAUSES_ENVOI[sort.cause];   // absente quand le PC a tranché
+    let texte;
+    let type = "erreur";
+    let persistant = true;
+    let attente;
+    let tenu = false;     // E4, E5, E7, E8 : un refus ne doit pas les recouvrir
+    // Le bilan attend : si un essai suivant échoue pour une autre raison, le même
+    // message est redit avec elle.
+    const suivre = function () {
+        return { id: id, cause: sort.cause, redire: function (autre) {
+            annoncerExport({ etat: sort.etat, cause: autre }, copie, id);
+        } };
+    };
+
+    if (sort.etat === "depose") {
+        if (copie) {
+            texte = surTablette + " et déposé sur le PC : " + sort.fichier;
+            type = "succes";
+            persistant = false;
+        } else {
+            texte = "Bilan déposé sur le PC : " + sort.fichier + ". " + echouee + ".";
+            type = "avertissement";
+        }
+    } else if (sort.etat === "en-file") {
+        const suite = " Il partira tout seul : laissez cette page ouverte." + cause.geste;
+        attente = suivre();
+        if (copie) {
+            texte = surTablette + ". Pas encore sur le PC : " + cause.phrase + "." + suite;
+            type = "avertissement";
+        } else {
+            texte = echouee + ", et le bilan n'est pas encore sur le PC : "
+                + cause.phrase + "." + suite;
+            tenu = true;
+        }
+    } else if (sort.etat === "en-file-illisible") {
+        texte = (surTablette || echouee) + ". Pas encore sur le PC : " + cause.phrase
+            + ". Il est gardé dans la tablette : fermez complètement le navigateur, "
+            + "puis rouvrez le formulaire.";
+        attente = suivre();
+        tenu = true;
+    } else if (!copie) {               // refusé ou hors file, et pas de copie
+        texte = "Le bilan n'est enregistré nulle part : ni sur le PC, ni sur la tablette. "
+            + "Votre saisie est toujours à l'écran : ne fermez pas cette page et prévenez "
+            + "le support.";
+        tenu = true;
+    } else if (sort.etat === "refuse") {
+        texte = surTablette + ", mais le PC l'a refusé (" + sort.motif + "). Il n'est pas "
+            + "sur le PC et ne partira pas tout seul : transférez le PDF de la tablette à "
+            + "la main" + auPire(1);
+    } else {
+        texte = surTablette + ". Il n'est pas sur le PC et ne partira pas tout seul : "
+            + cause.phrase + ". Ne fermez pas cette page. Vérifiez que le PDF s'ouvre sur "
+            + "la tablette, puis transférez-le à la main" + auPire(1);
+        tenu = true;
+    }
+
+    annoncer(texte, type, persistant, attente);
+    annoncer.tenu = tenu;
+}
+
+/** R2 : ce qui attend encore, et pourquoi. `ids` : les bilans que ce message suit. */
+function direEnAttente(tournee, ids) {
+    const cause = CAUSES_ENVOI[tournee.cause];
+    annoncer((tournee.restants === 1
+        ? "Le bilan est toujours en attente : "
+        : "Les bilans sont toujours en attente : ") + cause.phrase + "." + cause.geste,
+        "avertissement", true, { ids: ids, cause: tournee.cause });
+}
+
+/** La réponse à « Réessayer maintenant » : où en sont les bilans qui attendaient. */
+function annoncerReprise(tournee) {
+    if (tournee.illisible) {
+        annoncer("La liste des bilans en attente ne peut pas être lue : certains "
+            + "ne sont peut-être pas sur le PC. Fermez complètement le navigateur, puis "
+            + "rouvrez le formulaire. N'effacez pas les données du navigateur. Si ce "
+            + "message revient, prévenez le support.", "erreur", true);
+    } else if (tournee.refuses) {
+        return;                        // la tournée vient de le dire (R3)
+    } else if (tournee.restants) {
+        direEnAttente(tournee, tournee.attendent);
+    } else {
+        annoncer("Plus aucun bilan en attente d'envoi.", "succes");
+    }
+}
+
+/**
+ * Le message qui annonçait une attente ne survit pas à ce qu'il annonçait : il
+ * est remplacé quand le bilan, ou toute la file, vient de partir, et masqué
+ * quand un autre onglet s'en est chargé.
+ */
+function actualiserAttente(tournee, entrees) {
+    const attente = annoncer.attente;
+    if (!attente) return;
+    const depose = function (id) {
+        return !!tournee.resultats[id] && tournee.resultats[id].etat === "depose";
+    };
+
+    if (attente.ids) {
+        attente.ids = attente.ids.filter(function (id) { return !depose(id); });
+        if (tournee.restants && tournee.cause && tournee.cause !== attente.cause) {
+            // Ceux qui sont partis sans avoir été vus déposés restent suivis :
+            // sinon on les dirait « sur le PC » à tort.
+            direEnAttente(tournee, Array.from(new Set(attente.ids.concat(tournee.attendent))));
+        }
+        if (tournee.restants !== 0) return;
+        // « Maintenant sur le PC » seulement si chacun y a été vu partir.
+        annoncer(attente.ids.length ? "Plus aucun bilan en attente d'envoi."
+            : "Les bilans en attente sont maintenant sur le PC.", "succes");
+    } else if (depose(attente.id)) {
+        annoncer("Le bilan en attente est maintenant sur le PC : "
+            + tournee.resultats[attente.id].fichier, "succes");
+    } else if (!tournee.illisible
+            && !entrees.some(function (e) { return e.id === attente.id; })) {
+        document.getElementById("zone-messages").hidden = true;
+        annoncer.attente = null;
+    } else if (tournee.cause && tournee.cause !== attente.cause
+               && !tournee.resultats[attente.id]) {
+        // « Vérifiez que le PC est allumé » ne tient plus quand il répond 401.
+        // Un bilan que la tournée vient de trancher, refusé, n'attend plus.
+        attente.redire(tournee.cause);
+    }
 }
 
 function initFileDepots() {
@@ -737,22 +1363,30 @@ function initFileDepots() {
     if (bouton) {
         bouton.addEventListener("click", async function () {
             bouton.disabled = true;
-            const bilan = await ecoulerFile();
+            const tournee = await ecoulerFile();
             bouton.disabled = false;
-
-            if (!bilan.restants) {
-                annoncer("Tout est déposé sur le PC.", "succes");
-            } else if (await serveurRepond()) {
-                annoncer("Le PC répond mais refuse le dépôt ("
-                       + (bilan.motif || "cause inconnue")
-                       + "). Les bilans restent en attente.", "erreur", true);
-            } else {
-                annoncer("Le serveur du cabinet ne répond toujours pas. "
-                       + "Vérifier qu'il est bien démarré sur le PC.",
-                         "avertissement", true);
-            }
+            annoncerReprise(tournee);
         });
     }
+
+    const barre = document.getElementById("barre-attente");
+    if (barre) {
+        // Créé ici : les deux pages HTML et la feuille de style ne changent pas.
+        boutonListe = document.createElement("button");
+        boutonListe.type = "button";
+        boutonListe.id = "btn-a-transferer";
+        boutonListe.textContent = "Voir lesquels";
+        boutonListe.addEventListener("click", voirOuAcquitter);
+        barre.appendChild(boutonListe);
+    }
+    // Un autre onglet a inscrit ou retiré un bilan.
+    window.addEventListener("storage", function (evenement) {
+        if (evenement.key !== CLE_A_TRANSFERER && evenement.key !== null) return;
+        relireListe();
+        majBarreAttente();
+    });
+    relireListe();
+    majBarreAttente();
 
     // Trois occasions de rattraper une panne passée : le rechargement de la
     // page, le retour du réseau, et le simple passage du temps.
@@ -1502,15 +2136,21 @@ const PERIODE_FILET = 15000;     // ms : sauvegarde périodique de sécurité
 
 let minuterieSauvegarde = null;
 
-// C6-T9. Vrai tant que la barre propose un brouillon et que la praticienne n'a
-// rien tranché : un formulaire VIDE ne doit pas alors l'effacer (le filet de 15 s
-// et un `change` sans contenu le faisaient, et un rechargement perdait le bilan
-// d'une consultation). Une saisie réelle n'est pas bridée : c'est la consultation
-// en cours, et l'export ne vide pas le brouillon, donc celui qu'on propose est
-// souvent celui d'un patient déjà exporté. Levé par une écriture réussie,
-// « Restaurer » (si quelque chose a été appliqué), « Ignorer » et « Nouveau
-// bilan ». Posé seulement si la barre s'affiche : sans elle, rien ne le lèverait.
-let brouillonPropose = false;
+/*
+ * Le brouillon (C6-T10) : aucun bilan n'en sort sans un geste qui le désigne.
+ * La clé commune porte la photo d'un écran ; elle est « étrangère » quand cette
+ * page ne l'a ni écrite ni restaurée. Avant d'être écrasée, une photo étrangère
+ * est mise « de côté », sous une seconde clé, et la barre la propose.
+ */
+const CLE_DE_COTE = "bilan-posturo-brouillons-de-cote";
+const DUREE_DE_COTE = 30 * 24 * 3600 * 1000;   // ms
+const PERIODE_PURGE = 3600000;                 // ms
+const DELAI_BOUTONS = 1000;                    // ms d'inactivité des boutons de la barre
+
+let ecrit = null;            // le texte de la clé qui est à cet écran, ou null
+let ecritContenu = null;     // ce que montrait alors l'écran, sans la date
+let propose = null;          // le texte du brouillon que la barre propose
+let minuterieBoutons = null;
 
 /**
  * Identifiant stable d'un champ. Les boutons radio des tableaux n'ont pas
@@ -1564,25 +2204,151 @@ function bilanNonVide(bilan) {
     return texteSaisi || caseCochee || traitTrace;
 }
 
+/** Ce qui fait un bilan, sa date mise à part. */
+function contenuDe(bilan) {
+    return JSON.stringify([bilan.valeurs, bilan.coches, bilan.dessins]);
+}
+
+/** La seconde clé. Illisible, elle est tenue pour vide. */
+function lireDeCote() {
+    const brut = localStorage.getItem(CLE_DE_COTE);
+    try {
+        const cote = JSON.parse(brut);
+        return { surLePC: cote.surLePC, bilans: cote.bilans.filter(function (e) {
+            return e && typeof e.brut === "string" && estNombreFini(e.depuis);
+        }) };
+    } catch (erreur) {
+        return { surLePC: null, bilans: [] };
+    }
+}
+
+function ecrireDeCote(cote) {
+    localStorage.setItem(CLE_DE_COTE, JSON.stringify(cote));
+}
+
+/** Ne garde de côté que ce que `garder` accepte ; rien n'est écrit si tout reste. */
+function filtrerDeCote(garder) {
+    const cote = lireDeCote();
+    const restent = cote.bilans.filter(garder);
+    if (restent.length === cote.bilans.length) return;
+    cote.bilans = restent;
+    ecrireDeCote(cote);
+}
+
+function retirerDeCote(bruts) {
+    filtrerDeCote(function (e) { return !bruts.includes(e.brut); });
+}
+
+/**
+ * La SEULE écriture de la clé commune, et dans cet ordre : une photo étrangère
+ * est d'abord écrite de côté (un échec laisse la clé intacte), puis la clé
+ * prend `brut`, puis ce que cette page vient de remplacer quitte la liste.
+ * `serre` : la place manque, ce que le PC a déjà la cède, et lui seul.
+ */
+function ecrireLaCle(brut, contenu, serre) {
+    if (serre) filtrerDeCote(function (e) { return !e.surLePC || e.brut === brut; });
+    const actuel = localStorage.getItem(CLE_BROUILLON);
+    if (actuel !== null && actuel !== ecrit && actuel !== brut) {
+        const relu = relireBrouillon(actuel);
+        if (relu.ok && bilanNonVide(relu.bilan) && contenuDe(relu.bilan) !== contenu) {
+            const cote = lireDeCote();
+            const deja = !!relu.bilan.date && relu.bilan.date === cote.surLePC;
+            if (!(serre && deja)) mettreDeCote(cote, actuel, contenuDe(relu.bilan), deja);
+        }
+    }
+    localStorage.setItem(CLE_BROUILLON, brut);
+    const ancien = ecrit;
+    ecrit = brut;
+    ecritContenu = contenu;
+    retirerDeCote([ancien, brut]);
+}
+
+/**
+ * Un même contenu n'occupe qu'une place : un onglet d'une version d'avant réécrit
+ * le sien toutes les 15 s, date neuve, et remplirait la tablette.
+ */
+function mettreDeCote(cote, brut, contenu, surLePC) {
+    const autres = cote.bilans.filter(function (e) {
+        const relu = relireBrouillon(e.brut);
+        if (e.brut !== brut && !(relu.ok && contenuDe(relu.bilan) === contenu)) return true;
+        // Ce qu'on savait de cette place la suit.
+        surLePC = surLePC || e.surLePC;
+        if (saisieDeCote && saisieDeCote.brut === e.brut) saisieDeCote.brut = brut;
+        return false;
+    });
+    cote.bilans = [{ brut: brut, depuis: Date.now(), surLePC: surLePC }].concat(autres);
+    ecrireDeCote(cote);
+}
+
+function prendreLaCle(brut, contenu) {
+    try {
+        ecrireLaCle(brut, contenu, false);
+    } catch (erreur) {
+        ecrireLaCle(brut, contenu, true);
+    }
+}
+
+/** Rend vrai si le stockage a ce que montre l'écran. */
 function sauvegarder() {
     try {
         const bilan = collecterBilan();
         if (!bilanNonVide(bilan)) {
-            // Un formulaire vide ne dit rien du brouillon proposé (C6-T9).
-            if (brouillonPropose) return;
-            localStorage.removeItem(CLE_BROUILLON);
-            return;
+            // Un formulaire vide n'efface que ce que cette page a elle-même écrit.
+            if (ecrit === null) return true;
+            if (localStorage.getItem(CLE_BROUILLON) === ecrit) {
+                localStorage.removeItem(CLE_BROUILLON);
+            }
+            retirerDeCote([ecrit]);
+            ecrit = null;
+        } else {
+            const contenu = contenuDe(bilan);
+            // Rien n'a changé depuis la dernière écriture, et elle est toujours là.
+            if (ecrit !== null && contenu === ecritContenu
+                    && (localStorage.getItem(CLE_BROUILLON) === ecrit
+                        || lireDeCote().bilans.some(function (e) { return e.brut === ecrit; }))) {
+                return true;
+            }
+            prendreLaCle(JSON.stringify(bilan), contenu);
         }
-        localStorage.setItem(CLE_BROUILLON, JSON.stringify(bilan));
-        // Après l'écriture seulement : si elle échoue, le brouillon proposé reste
-        // le seul bilan du stockage, et il reste protégé.
-        brouillonPropose = false;
     } catch (erreur) {
         // Quota dépassé ou stockage désactivé : on prévient une seule fois
         console.error("Sauvegarde impossible :", erreur);
         annoncer("La sauvegarde automatique ne fonctionne pas sur cet appareil. "
                + "Exportez régulièrement.", "erreur", true);
+        return false;
     }
+    majBarreBrouillon();
+    return true;
+}
+
+/**
+ * La photo de cet écran, telle quelle, ou son contenu à toute date, sont-ils encore
+ * dans la clé ou de côté ? Relu dans un formulaire qui a changé, l'écran ne vaut
+ * plus aucune photo : sans le « telle quelle », deux onglets se renverraient la clé.
+ */
+function estGarde(contenu) {
+    return [localStorage.getItem(CLE_BROUILLON)]
+        .concat(lireDeCote().bilans.map(function (e) { return e.brut; }))
+        .some(function (brut) {
+            const relu = brut === null ? null : relireBrouillon(brut);
+            return brut === ecrit || (relu !== null && relu.ok && contenuDe(relu.bilan) === contenu);
+        });
+}
+
+/**
+ * Deux onglets peuvent tenir la même photo, et l'un l'effacer ou la recouvrir comme
+ * la sienne : celui qui la montre encore la remet. Un contenu encore gardé ne
+ * demande rien, ce qui exclut aussi le va-et-vient entre deux écrans égaux.
+ */
+function reprendreLaCle() {
+    try {
+        if (ecrit === null || estGarde(ecritContenu)) return;
+        // Telle quelle d'abord : elle tient dans la place libérée, même à plein.
+        prendreLaCle(ecrit, ecritContenu);
+    } catch (erreur) {
+        console.error("Brouillon non repris :", erreur && erreur.name);
+    }
+    sauvegarder();
 }
 
 /** Regroupe les frappes rapprochées en une seule écriture. */
@@ -1609,6 +2375,14 @@ const MESSAGE_BROUILLON_SANS_CORRESPONDANCE =
     "Ce brouillon ne correspond pas à ce formulaire : rien n'a été restauré.";
 const MESSAGE_RESTAURATION_ECHOUEE =
     "La restauration du brouillon a échoué : la saisie peut être incomplète.";
+const MESSAGE_RESTAURATION_PARTIELLE =
+    "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases. L'original "
+    + "reste proposé en haut de la page.";
+const MESSAGE_PAS_DE_COTE =
+    "Le bilan à l'écran n'a pas pu être mis de côté : rien n'a été restauré. "
+    + "Exportez-le, puis touchez « Nouveau bilan ».";
+const MESSAGE_PAS_RESTAURE =
+    "La sauvegarde sur la tablette ne fonctionne pas : rien n'a été restauré.";
 const TEXTE_BROUILLON_SANS_DATE = "Un bilan non terminé a été retrouvé.";
 
 // Les couleurs écrites par l'application sont toujours #RRGGBB : pastilles et
@@ -1792,7 +2566,7 @@ function restaurerBilan(bilan) {
     return appliques;
 }
 
-function effacerBilan() {
+function viderEcran() {
     champsDuFormulaire().forEach(function (champ) {
         if (champ.type === "checkbox" || champ.type === "radio") {
             champ.checked = false;
@@ -1808,9 +2582,252 @@ function effacerBilan() {
         zone.traits = [];
         redessiner(zone);
     });
+}
 
-    localStorage.removeItem(CLE_BROUILLON);
-    brouillonPropose = false;
+/** « Nouveau bilan » : l'écran, et ce que cette page en a gardé. Rien d'autre. */
+function effacerBilan() {
+    viderEcran();
+    sauvegarder();
+}
+
+/** Ce que la barre propose : la clé si elle n'est pas à cet écran, puis de côté. */
+function brouillonsProposes() {
+    const commun = localStorage.getItem(CLE_BROUILLON);
+    const cote = lireDeCote();
+    const liste = cote.bilans.filter(function (e) { return e.brut !== commun; });
+    if (commun !== null && commun !== ecrit) liste.unshift({ brut: commun });
+    return liste.map(function (e) {
+        const relu = relireBrouillon(e.brut);
+        if (!relu.ok || !bilanNonVide(relu.bilan)) return null;
+        const date = relu.bilan.date;
+        return { brut: e.brut, date: date, depuis: e.depuis,
+                 surLePC: e.surLePC || (!!date && date === cote.surLePC) };
+    }).filter(Boolean);
+}
+
+function texteDuBrouillon(brouillon, derriere) {
+    let texte = TEXTE_BROUILLON_SANS_DATE;
+    if (brouillon.date !== null) {
+        const date = new Date(brouillon.date);
+        const quand = " du " + date.toLocaleDateString("fr-FR")
+            + " à " + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+        texte = brouillon.surLePC
+            ? "Un bilan" + quand + " a été retrouvé. Il a déjà été déposé sur le PC."
+            : "Un bilan non terminé" + quand + " a été retrouvé.";
+    }
+    // Seule la mise de côté a une durée : la clé commune n'en a pas.
+    if (brouillon.depuis !== undefined && !brouillon.surLePC) {
+        texte += " Il sera effacé le "
+            + new Date(brouillon.depuis + DUREE_DE_COTE).toLocaleDateString("fr-FR") + ".";
+    }
+    if (derriere) {
+        texte += derriere === 1 ? " Un autre attend ensuite."
+            : " " + derriere + " autres attendent ensuite.";
+    }
+    return texte;
+}
+
+/** Un bouton inactif doit se voir : ceux-ci ont leurs couleurs, rien ne le montrait. */
+function activerBouton(id, actif) {
+    const bouton = document.getElementById(id);
+    if (!bouton) return;
+    bouton.disabled = !actif;
+    bouton.style.opacity = actif ? "" : "0.5";
+}
+
+/** Inertes le temps d'un export ; et une seconde quand le bilan montré change. */
+function majBoutonsBrouillon() {
+    activerBouton("btn-restaurer", !exportEnCours && minuterieBoutons === null);
+    activerBouton("btn-abandonner", minuterieBoutons === null);
+    activerBouton("btn-nouveau", !exportEnCours);
+}
+
+/** Un autre bilan prend la place : un double toucher ne doit pas l'atteindre. */
+function suspendreBoutons() {
+    clearTimeout(minuterieBoutons);
+    minuterieBoutons = setTimeout(function () {
+        minuterieBoutons = null;
+        majBoutonsBrouillon();
+    }, DELAI_BOUTONS);
+    majBoutonsBrouillon();
+}
+
+function majBarreBrouillon() {
+    try {
+        const barre = document.getElementById("barre-brouillon");
+        const texte = document.getElementById("texte-brouillon");
+        if (!barre || !texte) return;
+
+        const liste = brouillonsProposes();
+        const premier = liste.length ? liste[0].brut : null;
+        if (propose !== null && premier !== null && premier !== propose) suspendreBoutons();
+        propose = premier;
+        if (premier !== null) texte.textContent = texteDuBrouillon(liste[0], liste.length - 1);
+        barre.hidden = premier === null;
+    } catch (erreur) {
+        console.error("Brouillon non proposé :", erreur && erreur.name);
+    }
+}
+
+/** Les éléments saisis d'un brouillon, et ceux qui n'ont pas de place dans la page. */
+function compterPlaces(bilan) {
+    const places = new Set(Array.from(champsDuFormulaire()).map(function (champ) {
+        return (champ.type === "checkbox" || champ.type === "radio" ? "coche " : "texte ")
+            + cleChamp(champ);
+    }));
+    const saisis = Object.keys(bilan.valeurs)
+        .filter(function (cle) { return bilan.valeurs[cle].trim() !== ""; })
+        .map(function (cle) { return "texte " + cle; })
+        .concat(Object.keys(bilan.coches)
+            .filter(function (cle) { return bilan.coches[cle]; })
+            .map(function (cle) { return "coche " + cle; }));
+    let total = saisis.length;
+    let sans = saisis.filter(function (e) { return !places.has(e); }).length;
+    bilan.dessins.forEach(function (traits, i) {
+        if (!traits.length) return;
+        total += 1;
+        if (!zonesDessin[i]) sans += 1;
+    });
+    return { saisis: total, sans: sans };
+}
+
+/**
+ * « Restaurer » échange : l'écran est mis de côté AVANT de changer, puis vidé,
+ * pour qu'aucun champ ne garde la valeur d'un autre patient.
+ */
+function restaurerPropose() {
+    const brut = propose;
+    if (brut === null) return;
+    const relu = relireBrouillon(brut);
+    const places = compterPlaces(relu.bilan);
+    if (places.sans === places.saisis) {
+        annoncer(MESSAGE_BROUILLON_SANS_CORRESPONDANCE, "erreur", true);
+        return;
+    }
+    const occupe = bilanNonVide(collecterBilan());
+    // Sur une fiche vide, il n'y a rien à exporter : ne pas le demander.
+    const refus = occupe ? MESSAGE_PAS_DE_COTE : MESSAGE_PAS_RESTAURE;
+    if (!sauvegarder()) {
+        annoncer(refus, "erreur", true);
+        return;
+    }
+    const photoEcran = ecrit;
+    const contenuEcran = ecritContenu;
+    const contenu = contenuDe(relu.bilan);
+    try {
+        ecrit = null;          // la photo de l'écran devient étrangère : elle part de côté
+        prendreLaCle(brut, contenu);
+    } catch (erreur) {
+        ecrit = photoEcran;
+        ecritContenu = contenuEcran;
+        console.error("Mise de côté impossible :", erreur && erreur.name);
+        annoncer(refus, "erreur", true);
+        return;
+    }
+
+    // La saisie que seul l'écran gardait sûrement suit sa photo, et en revient.
+    const revient = saisieDeCote && saisieDeCote.brut === brut ? saisieDeCote.cle : null;
+    if (revient) saisieDeCote = null;
+    if (photoEcran !== null && photoEcran !== brut && contenuEcran !== contenu) {
+        if (saisieSeule) saisieDeCote = { cle: saisieSeule, brut: photoEcran };
+        saisieSeule = null;
+    }
+    if (revient) saisieSeule = revient;
+
+    let interrompue = false;
+    // Seconde barrière : relireBrouillon garantit la forme, mais une
+    // restauration à moitié sans un mot est ce qu'il faut éviter.
+    try {
+        viderEcran();
+        restaurerBilan(relu.bilan);
+        ecritContenu = contenuDe(collecterBilan());
+    } catch (erreur) {
+        interrompue = true;
+        console.error("Restauration interrompue :", erreur && erreur.name);
+    }
+    // Incomplet, l'écran ne vaut pas l'original : celui-ci redevient étranger.
+    if (interrompue || places.sans) {
+        ecrit = null;
+        sauvegarder();
+        // Restauré une seconde fois : la photo d'avant ne dit rien de plus que la clé.
+        if (ecrit !== null && ecritContenu === contenuEcran) {
+            retirerDeCote([photoEcran]);
+            if (saisieDeCote && saisieDeCote.brut === photoEcran) {
+                saisieSeule = saisieDeCote.cle;
+                saisieDeCote = null;
+            }
+        }
+    }
+    majBarreAttente();
+    majBarreBrouillon();
+
+    if (interrompue) {
+        annoncer(MESSAGE_RESTAURATION_ECHOUEE, "erreur", true);
+        return;
+    }
+    let texte = "Bilan restauré.";
+    if (places.sans) {
+        texte = MESSAGE_RESTAURATION_PARTIELLE;
+    } else if (relu.ecartes === 1) {
+        texte = "Bilan restauré, sauf 1 élément illisible, ignoré.";
+    } else if (relu.ecartes > 1) {
+        texte = "Bilan restauré, sauf " + relu.ecartes + " éléments illisibles, ignorés.";
+    }
+    const erreur = places.sans > 0 || relu.ecartes > 0;
+    // Partielle, c'est l'original qui revient devant : la promesse serait fausse.
+    if (occupe && !places.sans) {
+        texte += " Celui qui était à l'écran est gardé : touchez « Restaurer » pour y revenir.";
+    }
+    annoncer(texte, erreur ? "erreur" : "succes", erreur);
+}
+
+/** « Ignorer » retire le brouillon montré, et lui seul. */
+function ignorerPropose() {
+    const brut = propose;
+    if (brut === null) return;
+    const saisie = !!saisieDeCote && saisieDeCote.brut === brut;
+    if (saisie && !confirm(SAISIE_PERDUE + "Ignorer ce bilan ?")) return;
+    try {
+        if (localStorage.getItem(CLE_BROUILLON) === brut) {
+            localStorage.removeItem(CLE_BROUILLON);
+        }
+        retirerDeCote([brut]);
+    } catch (erreur) {
+        console.error("Brouillon non retiré :", erreur && erreur.name);
+    }
+    if (saisie) {
+        saisieDeCote = null;
+        majBarreAttente();
+    }
+    majBarreBrouillon();
+}
+
+/** Le PC a accusé réception de ce que montre `photo` : sa date est notée. */
+function noterSurLePC(photo) {
+    try {
+        const date = JSON.parse(photo).date;
+        const cote = lireDeCote();
+        cote.surLePC = date;
+        cote.bilans.forEach(function (e) {
+            const relu = relireBrouillon(e.brut);
+            if (relu.ok && relu.bilan.date === date) e.surLePC = true;
+        });
+        ecrireDeCote(cote);
+    } catch (erreur) {
+        console.error("Dépôt non noté sur le brouillon :", erreur && erreur.name);
+    }
+}
+
+/** 30 jours après sa mise de côté ; à l'ouverture, aussi ce que le PC a déjà. */
+function purgerDeCote(ouverture) {
+    try {
+        filtrerDeCote(function (e) {
+            // Horloge reculée : la différence est négative, on garde.
+            return Date.now() - e.depuis < DUREE_DE_COTE && !(ouverture && e.surLePC);
+        });
+    } catch (erreur) {
+        console.error("Purge des brouillons impossible :", erreur && erreur.name);
+    }
 }
 
 /**
@@ -1824,80 +2841,24 @@ function proposerBrouillon() {
     // automatique ni du bouton « Nouveau bilan ». La console ne reçoit qu'un
     // motif ou un nom d'exception, jamais un contenu de brouillon.
     try {
+        purgerDeCote(true);
         const brut = localStorage.getItem(CLE_BROUILLON);
-        if (!brut) return;
-
-        const relu = relireBrouillon(brut);
-        const barre = document.getElementById("barre-brouillon");
-        const texte = document.getElementById("texte-brouillon");
-
-        // Rejet entier, ou brouillon sans rien de saisi : il n'y a rien à
-        // proposer. On prévient seulement si quelque chose a été perdu.
-        if (!relu.ok || !bilanNonVide(relu.bilan)) {
-            localStorage.removeItem(CLE_BROUILLON);
-            if (barre) barre.hidden = true;
-            if (!relu.ok || relu.ecartes > 0) {
-                const motif = relu.ok ? "vide" : relu.motif;
-                console.error("Brouillon écarté :", motif);
-                annoncer(MESSAGE_BROUILLON_ILLISIBLE, "erreur", true);
+        if (brut) {
+            const relu = relireBrouillon(brut);
+            // Rejet entier, ou brouillon sans rien de saisi : il n'y a rien à
+            // proposer. On prévient seulement si quelque chose a été perdu.
+            if (!relu.ok || !bilanNonVide(relu.bilan)) {
+                localStorage.removeItem(CLE_BROUILLON);
+                if (!relu.ok || relu.ecartes > 0) {
+                    console.error("Brouillon écarté :", relu.ok ? "vide" : relu.motif);
+                    annoncer(MESSAGE_BROUILLON_ILLISIBLE, "erreur", true);
+                }
             }
-            return;
         }
-
-        if (!barre || !texte) return;
-
-        if (relu.bilan.date === null) {
-            texte.textContent = TEXTE_BROUILLON_SANS_DATE;
-        } else {
-            const date = new Date(relu.bilan.date);
-            texte.textContent = "Un bilan non terminé du "
-                + date.toLocaleDateString("fr-FR")
-                + " à " + date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-                + " a été retrouvé.";
-        }
-
-        // Après la garde ci-dessus : sans barre, personne ne pourrait trancher.
-        brouillonPropose = true;
-        barre.hidden = false;
-
-        document.getElementById("btn-restaurer").addEventListener("click", function () {
-            let appliques = 0;
-            let interrompue = false;
-            // Seconde barrière : relireBrouillon garantit la forme, mais une
-            // restauration à moitié sans un mot est ce qu'il faut éviter.
-            try {
-                appliques = restaurerBilan(relu.bilan);
-            } catch (erreur) {
-                interrompue = true;
-                console.error("Restauration interrompue :", erreur && erreur.name);
-            }
-            barre.hidden = true;
-            // Un « Restaurer » qui n'a rien appliqué laisse le brouillon proposé
-            // protégé : le formulaire vide ne doit pas l'effacer (C6-T9).
-            if (!interrompue && appliques > 0) brouillonPropose = false;
-
-            if (interrompue) {
-                annoncer(MESSAGE_RESTAURATION_ECHOUEE, "erreur", true);
-            } else if (appliques === 0) {
-                annoncer(MESSAGE_BROUILLON_SANS_CORRESPONDANCE, "erreur", true);
-            } else if (relu.ecartes === 1) {
-                annoncer("Bilan restauré, sauf 1 élément illisible, ignoré.", "erreur", true);
-            } else if (relu.ecartes > 1) {
-                annoncer("Bilan restauré, sauf " + relu.ecartes
-                    + " éléments illisibles, ignorés.", "erreur", true);
-            } else {
-                annoncer("Bilan restauré.", "succes");
-            }
-        });
-
-        document.getElementById("btn-abandonner").addEventListener("click", function () {
-            localStorage.removeItem(CLE_BROUILLON);
-            brouillonPropose = false;
-            barre.hidden = true;
-        });
     } catch (erreur) {
         console.error("Brouillon non proposé :", erreur && erreur.name);
     }
+    majBarreBrouillon();
 }
 
 function initSauvegarde() {
@@ -1911,14 +2872,29 @@ function initSauvegarde() {
         formulaire.addEventListener("change", sauvegarderBientot);
     }
 
-    // Filet de sécurité : même sans frappe, l'état est réécrit régulièrement
+    // Filet de sécurité : une saisie qui n'a émis aucun évènement est écrite quand même.
     setInterval(sauvegarder, PERIODE_FILET);
+    // Un autre onglet a vidé ou recouvert la clé, sans rien mettre de côté.
+    window.addEventListener("storage", function (ecriture) {
+        if (ecriture.key === CLE_BROUILLON) reprendreLaCle();
+    });
+    setInterval(function () {
+        purgerDeCote(false);
+        majBarreBrouillon();
+    }, PERIODE_PURGE);
+
+    const restaurer = document.getElementById("btn-restaurer");
+    if (restaurer) restaurer.addEventListener("click", restaurerPropose);
+    const ignorer = document.getElementById("btn-abandonner");
+    if (ignorer) ignorer.addEventListener("click", ignorerPropose);
 
     const nouveau = document.getElementById("btn-nouveau");
     if (nouveau) {
         nouveau.addEventListener("click", function () {
-            if (confirm("Effacer le bilan en cours et repartir d'une fiche vierge ?")) {
+            if (confirm(avertissementSaisie()
+                    + "Effacer le bilan en cours et repartir d'une fiche vierge ?")) {
                 effacerBilan();
+                libererSaisie();
                 annoncer("Nouvelle fiche vierge.", "succes");
             }
         });
@@ -1931,7 +2907,7 @@ function initSauvegarde() {
  * Remplace les alert() : un bandeau intégré à la page, qui ne bloque pas
  * l'interface et n'oblige pas à cliquer pour continuer.
  */
-function annoncer(message, type, persistant) {
+function annoncer(message, type, persistant, attente) {
     const zone = document.getElementById("zone-messages");
     if (!zone) {
         console.log(message);
@@ -1942,8 +2918,15 @@ function annoncer(message, type, persistant) {
     zone.className = "message " + (type || "info");
     zone.hidden = false;
 
+    // Ce que le message dit attendre, un bilan ({ id }) ou toute la file : la fin
+    // d'une tournée le remplacera. Tout autre message l'efface.
+    annoncer.attente = attente || null;
+    annoncer.tenu = false;
+    refermerListe();
+
+    // La minuterie du message précédent ne doit pas masquer celui-ci.
+    clearTimeout(annoncer.minuterie);
     if (!persistant) {
-        clearTimeout(annoncer.minuterie);
         annoncer.minuterie = setTimeout(function () { zone.hidden = true; }, 6000);
     }
 }
@@ -2062,6 +3045,36 @@ async function dossierMemorise() {
 }
 
 /**
+ * Le premier nom que rien ne porte dans le dossier : aucun bilan n'y en écrase
+ * un autre. Une réponse douteuse lève, et l'on télécharge : Chrome numérote.
+ */
+async function nomLibre(dossier, nomFichier) {
+    for (let rang = 1; rang <= 99; rang += 1) {
+        const nom = rang === 1 ? nomFichier : nomFichier.replace(/\.pdf$/, "-" + rang + ".pdf");
+        try {
+            await dossier.getFileHandle(nom);
+        } catch (erreur) {
+            if (erreur.name === "NotFoundError") return nom;
+            if (erreur.name !== "TypeMismatchError") throw erreur;
+        }
+    }
+    throw new Error("aucun nom libre dans le dossier");
+}
+
+/**
+ * L'écriture a échoué : le fichier que cet export vient de créer, resté vide,
+ * passerait pour le bilan. Rempli entre-temps par un autre, on n'y touche pas.
+ */
+async function retirerVide(dossier, nom, fichier, flux) {
+    try {
+        if (flux) await flux.abort().catch(function () {});
+        if ((await fichier.getFile()).size === 0) await dossier.removeEntry(nom);
+    } catch (erreur) {
+        console.error("Fichier vide non retiré :", erreur && erreur.name);
+    }
+}
+
+/**
  * Écrit le PDF sur la tablette : dans le dossier choisi si possible, sinon
  * par un téléchargement classique.
  */
@@ -2069,16 +3082,21 @@ async function enregistrerSurTablette(pdf, nomFichier) {
     const dossier = await dossierMemorise();
 
     if (dossier) {
+        let nom = null;
+        let fichier = null;
+        let flux = null;
         try {
-            const fichier = await dossier.getFileHandle(nomFichier, { create: true });
-            const flux = await fichier.createWritable();
+            nom = await nomLibre(dossier, nomFichier);
+            fichier = await dossier.getFileHandle(nom, { create: true });
+            flux = await fichier.createWritable();
             await flux.write(pdf.output("blob"));
             await flux.close();
-            return { ok: true, dossier: dossier.name };
+            return { ok: true, dossier: dossier.name, nom: nom };
         } catch (erreur) {
             // Dossier supprimé, déplacé, ou support plein : on ne perd pas
             // le bilan pour autant
             console.error("Écriture dans le dossier impossible :", erreur);
+            if (fichier) await retirerVide(dossier, nom, fichier, flux);
         }
     }
 

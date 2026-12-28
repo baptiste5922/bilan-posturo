@@ -6,6 +6,9 @@ embarque deux bibliothèques JavaScript tierces, vendorisées dans
 **MIT**, dont le texte figure une fois ci-dessous — leur licence propre n'est
 pas affectée par celle du dépôt.
 
+Le paquet **poste nu** redistribue en plus un Python embarqué et trois roues :
+voir « Paquet poste nu », à la fin de ce fichier.
+
 ## jsPDF
 
 - **Version :** 4.2.1
@@ -66,3 +69,131 @@ SOFTWARE.
   code est écrit en français, en Python pur ; qu'il reprenne ou non la structure
   du §6, la mention figure ici et dans l'en-tête du module, pour ne laisser aucun
   doute sur une copie livrée chez un client.
+
+## Paquet poste nu : Python embarqué et roues
+
+Les quatre éléments qui suivent ne partent **que dans le paquet poste nu**
+(`fournitures/`). Ni le dépôt, ni le paquet standard ne les portent. Leur seule
+source est `outils/installateur/epingles.json` (adresse et empreinte SHA-256).
+
+Ce qui est dit d'eux ici a été lu le 21 décembre 2026 **dans les archives
+épinglées elles-mêmes**, empreintes vérifiées : leurs textes de licence, leurs
+métadonnées, les informations de version et les chaînes de leurs binaires. C'est
+un relevé, non un avis juridique. Une version montée dans `epingles.json` impose
+de relire l'archive neuve et de reprendre sa section.
+
+## Python (distribution embarquable pour Windows)
+
+- **Version :** 3.14.11
+- **Fichier :** `python-3.14.11-embed-amd64.zip`
+- **Licence :** Python Software Foundation License Version 2 ; le même texte
+  reproduit les accords BeOpen.com, CNRI et CWI des versions historiques, et la
+  licence BSD « zéro clause » du code de la documentation
+- **Site :** <https://www.python.org/>
+- **Texte :** `LICENSE.txt`, à la racine de l'archive
+
+Composants que ce `LICENSE.txt` énumère :
+
+| Composant | Ce que le texte en dit |
+|---|---|
+| Code distribuable de Microsoft | Conditions supplémentaires, reproduites ci-dessous |
+| bzip2 et libbzip2 1.0.8 | Conditions propres, Julian R Seward |
+| libffi | Texte de permission, Anthony Green, Red Hat, Inc. et autres |
+| Zstandard | « BSD License », Meta Platforms, Inc. et ses filiales |
+| (sans intitulé) | Le texte de l'Apache License 2.0, sans dire quel composant il couvre |
+| (sans intitulé) | Deux textes aux noms des Regents of the University of California, de Sun Microsystems, Scriptics, ActiveState et autres (le second ajoute Apple Inc.), sans dire quel composant ils couvrent |
+
+D'autres composants, que `LICENSE.txt` **ne nomme pas**, ont été constatés dans
+les binaires de l'archive. Ce relevé n'est pas exhaustif :
+
+| Fichier de l'archive | Ce qui y a été constaté |
+|---|---|
+| `python314.dll` | zlib-ng (chaîne « 1.3.1.zlib-ng »), mimalloc (messages « mimalloc: »), HACL\* (sources `Modules\_hacl`) |
+| `_lzma.pyd` | liblzma (messages « liblzma ») |
+| `libcrypto-3.dll`, `libssl-3.dll` | OpenSSL 3.5.10, « Copyright 1998-2026 The OpenSSL Authors » |
+| `sqlite3.dll` | SQLite 3.50.4 |
+| `libtommath.dll` | Aucune information de version |
+| `pyexpat.pyd` | Expat 2.11.0 |
+| `_decimal.pyd` | libmpdec |
+| `vcruntime140.dll`, `vcruntime140_1.dll` | Microsoft Visual Studio, © Microsoft Corporation |
+
+Conditions supplémentaires, recopiées de `LICENSE.txt` :
+
+```
+Additional Conditions for this Windows binary build
+---------------------------------------------------
+
+This program is linked with and uses Microsoft Distributable Code,
+copyrighted by Microsoft Corporation. The Microsoft Distributable Code
+is embedded in each .exe, .dll and .pyd file as a result of running
+the code through a linker.
+
+If you further distribute programs that include the Microsoft
+Distributable Code, you must comply with the restrictions on
+distribution specified by Microsoft. In particular, you must require
+distributors and external end users to agree to terms that protect the
+Microsoft Distributable Code at least as much as Microsoft's own
+requirements for the Distributable Code. See Microsoft's documentation
+(included in its developer tools and on its website at microsoft.com)
+for specific details.
+
+Redistribution of the Windows binary build of the Python interpreter
+complies with this agreement, provided that you do not:
+
+- alter any copyright, trademark or patent notice in Microsoft's
+Distributable Code;
+
+- use Microsoft's trademarks in your programs' names or in a way that
+suggests your programs come from or are endorsed by Microsoft;
+
+- distribute Microsoft's Distributable Code to run on a platform other
+than Microsoft operating systems, run-time technologies or application
+platforms; or
+
+- include Microsoft Distributable Code in malicious, deceptive or
+unlawful programs.
+
+These restrictions apply only to the Microsoft Distributable Code as
+defined above, not to Python itself or any programs running on the
+Python interpreter. The redistribution of the Python interpreter and
+libraries is governed by the Python Software License included with this
+file, or by other licenses as marked.
+```
+
+## cryptography
+
+- **Version :** 51.0.1
+- **Fichier :** `cryptography-51.0.1-cp311-abi3-win_amd64.whl`
+- **Licence :** Apache-2.0 OR BSD-3-Clause, au choix
+- **Site :** <https://github.com/pyca/cryptography>
+- **Texte :** `cryptography-51.0.1.dist-info/licenses/` (`LICENSE`,
+  `LICENSE.APACHE`, `LICENSE.BSD`)
+
+La roue compile d'autres composants dans
+`cryptography/hazmat/bindings/_rust.pyd`, déclarés dans
+`cryptography-51.0.1.dist-info/sboms/` :
+
+- **OpenSSL 4.1.1** (`sbom.json`, construit avec `no-shared`). L'inventaire
+  n'indique pas sa licence et la roue n'en porte pas le texte.
+- **Des caisses Rust** (`cryptography-rust.cyclonedx.json`), sous les expressions
+  `Apache-2.0 OR BSD-3-Clause`, `BSD-3-Clause`, `MIT`, `Apache-2.0`,
+  `MIT OR Apache-2.0`, `Apache-2.0 OR GPL-2.0-only` (`self_cell`),
+  `Apache-2.0 WITH LLVM-exception` (`target-lexicon`) et
+  `(MIT OR Apache-2.0) AND Unicode-3.0` (`unicode-ident`). La roue ne porte pas
+  leurs textes.
+
+## cffi
+
+- **Version :** 2.1.1
+- **Fichier :** `cffi-2.1.1-cp314-cp314-win_amd64.whl`
+- **Licence :** MIT-0 (« MIT No Attribution »)
+- **Site :** <https://github.com/python-cffi/cffi>
+- **Texte :** `cffi-2.1.1.dist-info/licenses/LICENSE`
+
+## pycparser
+
+- **Version :** 3.12
+- **Fichier :** `pycparser-3.12-py3-none-any.whl`
+- **Licence :** BSD-3-Clause, Eli Bendersky
+- **Site :** <https://github.com/eliben/pycparser>
+- **Texte :** `pycparser-3.12.dist-info/licenses/LICENSE`

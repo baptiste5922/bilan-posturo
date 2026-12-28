@@ -602,7 +602,10 @@ class TestFil(unittest.TestCase):
         with unittest.mock.patch.object(
                 serveur, "entretenir_journaux", entretien), \
                 unittest.mock.patch.object(
-                    serveur, "veiller_certificat", veille):
+                    serveur, "veiller_certificat", veille), \
+                unittest.mock.patch.object(serveur, "veiller_licence"):
+            # Non doublée, la veille de la licence écrit dans le technique.log
+            # du dépôt.
             serveur.boucle_purge_periodique(ArretSimule(tours), attente=1)
 
     def test_une_veille_qui_leve_n_empeche_pas_la_purge(self):
@@ -640,7 +643,8 @@ class TestFil(unittest.TestCase):
             raise RuntimeError("horloge")
         with unittest.mock.patch.object(
                 serveur, "entretenir_journaux"), \
-                unittest.mock.patch.object(serveur, "veiller_certificat", veille):
+                unittest.mock.patch.object(serveur, "veiller_certificat", veille), \
+                unittest.mock.patch.object(serveur, "veiller_licence"):
             serveur.boucle_purge_periodique(
                 ArretSimule(2), attente=1, horloge=horloge)
         self.assertEqual(veille.call_count, 2)

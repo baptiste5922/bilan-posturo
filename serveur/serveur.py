@@ -12,7 +12,7 @@ Trois rôles :
 N'utilise que la bibliothèque standard : rien à installer au cabinet.
 Le certificat, lui, se fabrique avec generer_autorite.py.
 
-    python3 serveur/generer_autorite.py 192.168.1.13   # certificat, une fois
+    python3 serveur/generer_autorite.py <adresse>      # certificat, une fois
     python3 serveur/serveur.py --config                # identifiant, mot de passe
     python3 serveur/serveur.py                         # démarrage
 
@@ -32,7 +32,8 @@ faux coûte plus cher qu'un index absent.
                               motif_refus_racine_web), ET la saisie --config.
                               La bannière dit moins que le contenu : voir
                               docs/architecture-serveur.md.
-  Nom de fichier              assainir_nom, chemin_libre, écriture atomique.
+  Nom de fichier              assainir_nom, chemin_libre, bilan_deja_recu (C6-T11),
+                              écriture atomique.
   Journal                     journal.log, nominatif : rotation, purge, le fil
                               de purge périodique (C4-T2).
   Journal technique (C4-T1)   technique.log, conçu pour circuler : vocabulaire
@@ -68,6 +69,7 @@ import base64
 import binascii
 import ctypes
 import datetime
+import errno
 import getpass
 import hashlib
 import hmac
@@ -145,6 +147,20 @@ def lire_version(chemin=FICHIER_VERSION):
     return VERSION_INCONNUE
 
 TAILLE_MAX = 30 * 1024 * 1024      # 30 Mo : un bilan pèse ~1 à 3 Mo
+
+# Ce qu'un refus lit encore, après avoir répondu, pour que la réponse arrive
+# (Gestionnaire.jeter_corps, C6-T11). Deux fois le plafond : un fichier un peu
+# trop gros reçoit sa 413 ; au-delà, elle peut se perdre. Vingt secondes en tout :
+# la tablette renonce au même moment (DELAI_DEPOT, script.js).
+TAILLE_MAX_CORPS_JETE = 2 * TAILLE_MAX
+DELAI_CORPS_JETE_SECONDES = 20
+TAILLE_BLOC_CORPS_JETE = 64 * 1024
+
+# Ce qu'un dépôt attend au plus le verrou d'écriture (C6-T11) : sur un dossier des
+# bilans devenu lent, les dépôts s'empileraient sinon sans fin, chacun avec son PDF
+# en mémoire. Sous DELAI_DEPOT (script.js, 20 s) : la tablette lit encore la 500,
+# et garde le bilan.
+DELAI_VERROU_DEPOT_SECONDES = 10
 ITERATIONS = 240_000               # coût du hachage PBKDF2
 
 # Le serveur tourne désormais en service, donc en continu : sans rotation, le
@@ -456,6 +472,34 @@ DEPOTS_EN_COURS = 0
 DERNIERE_ACTIVITE = None      # time.monotonic() de la dernière requête, ou None
 DEMARRE_MONOTONIC = None      # time.monotonic() du démarrage, posé dans demarrer()
 
+class VerrouDepotOccupe(OSError):
+    """Le verrou d'écriture n'a pas été obtenu dans le délai : traité comme un
+    échec d'écriture, puisque rien ne sera écrit."""
+
+
+class VerrouDepot:
+    """Un verrou qu'on n'attend pas sans fin. `with` ne le rend que s'il a été
+    pris : __exit__ n'est pas appelé quand __enter__ lève."""
+
+    def __init__(self):
+        self._verrou = threading.Lock()
+
+    def __enter__(self):
+        if not self._verrou.acquire(timeout=DELAI_VERROU_DEPOT_SECONDES):
+            raise VerrouDepotOccupe("verrou de dépôt occupé")
+
+    def __exit__(self, *erreur):
+        self._verrou.release()
+
+    def locked(self):
+        return self._verrou.locked()
+
+
+# De la recherche d'un bilan déjà reçu jusqu'à son renommage (C6-T11) : sans lui,
+# deux dépôts simultanés au même nom reçoivent le même chemin libre, et le second
+# écrase le premier. Verrou PROPRE ; sous lui, ni journal, ni sommeil, ni réponse.
+_verrou_depot = VerrouDepot()
+
 # Seuls ces fichiers sont servis. Le filtre double la séparation des dossiers :
 # même si la racine web venait à contenir autre chose, rien d'autre ne sortirait.
 # .json y figure pour schema.json (moteur de rendu, C1-T3) : la racine web ne
@@ -557,12 +601,13 @@ MOTIFS_REFUS_LOGO = frozenset({
     "absent", "trop-volumineux", "illisible",
 })
 
-# Motifs de refus de démarrer quand la racine web englobe le cabinet (C6-T7),
-# fermés comme MOTIFS_REFUS_LOGO : seules valeurs qui atteignent technique.log,
-# les chemins de l'installation n'y entrent jamais.
-MOTIFS_REFUS_DEMARRAGE = frozenset({
+# Motifs de refus de démarrer : la racine web englobe le cabinet (C6-T7), ou le
+# port est déjà tenu (C6-T13). Fermés comme MOTIFS_REFUS_LOGO : seules valeurs qui
+# atteignent technique.log, les chemins de l'installation n'y entrent jamais.
+MOTIFS_REFUS_RACINE_WEB = frozenset({
     "racine-cabinet", "dossier-pdf", "indetermine",
 })
+MOTIFS_REFUS_DEMARRAGE = MOTIFS_REFUS_RACINE_WEB | {"port-indisponible"}
 
 CONFIG_DEFAUT = {
     "port": 8000,
@@ -883,7 +928,7 @@ def forme_non_resolue(chemin):
 
 def motif_refus_racine_web(racine_web, racine_cabinet, dossier_pdf):
     """None si la racine web résolue ne contient ni la racine du cabinet ni le
-    dossier des bilans ; sinon un motif de MOTIFS_REFUS_DEMARRAGE. Jamais de
+    dossier des bilans ; sinon un motif de MOTIFS_REFUS_RACINE_WEB. Jamais de
     levée.
 
     Le confinement des fichiers servis (D2 de C6-T6) accepte une racine web
@@ -960,6 +1005,54 @@ def valider_logo(chemin, racine_web=None):
     return chemin, None
 
 
+# Un fichier d'identité de l'atelier pèse quelques centaines d'octets : au-delà, ce n'est
+# plus lui (C3-T3d d3).
+IDENTITE_IMPORTEE_TAILLE_MAX = 64 * 1024
+
+
+def lire_identite_importee(chemin):
+    """Rend l'identité du cabinet lue dans un fichier préparé à l'atelier, ou lève ValueError
+    (message français, sans jamais citer une valeur : il peut finir dans une capture).
+
+    Les clés sont EXACTEMENT CLES_CABINET, toutes des chaînes, praticien renseigné : un fichier
+    qui n'est pas celui de l'atelier ne s'importe pas à moitié. Aucune entrée-sortie hors la
+    lecture du fichier.
+    """
+    try:
+        with open(chemin, "rb") as f:
+            brut = f.read(IDENTITE_IMPORTEE_TAILLE_MAX + 1)
+    except OSError:
+        raise ValueError("fichier d'identité illisible.")
+    if len(brut) > IDENTITE_IMPORTEE_TAILLE_MAX:
+        raise ValueError("fichier d'identité trop volumineux (64 Kio au plus).")
+    try:
+        identite = json.loads(brut.decode("utf-8"))
+    except (ValueError, RecursionError):    # JSON invalide, non UTF-8, ou imbriqué sans fin (3.9)
+        raise ValueError("fichier d'identité : JSON en UTF-8 attendu.")
+    if not isinstance(identite, dict):
+        raise ValueError("fichier d'identité : un objet JSON est attendu.")
+    # Des noms de clés seulement, tronqués et échappés : jamais une valeur.
+    def noms(cles):
+        return ", ".join(ascii(c[:40]) for c in sorted(cles)[:5])
+    en_trop = set(identite) - set(CLES_CABINET)
+    absentes = set(CLES_CABINET) - set(identite)
+    pas_chaines = [c for c in CLES_CABINET if c in identite and not isinstance(identite[c], str)]
+    if en_trop:
+        raise ValueError("fichier d'identité : clé(s) en trop : {}.".format(noms(en_trop)))
+    if absentes:
+        raise ValueError("fichier d'identité : clé(s) absente(s) : {}.".format(noms(absentes)))
+    if pas_chaines:
+        raise ValueError("fichier d'identité : valeur(s) qui ne sont pas des chaînes : {}."
+                         .format(noms(pas_chaines)))
+    try:                                # un substitut isolé (\ud800) est du JSON valide, pas de l'UTF-8
+        json.dumps(identite, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("fichier d'identité : une valeur porte un caractère qu'UTF-8 ne sait pas écrire.")
+    if not identite_renseignee({"cabinet": identite}):
+        raise ValueError("fichier d'identité : « praticien » est vide (l'export serait refusé).")
+    return identite
+
+
 def saisir_cabinet(config):
     """Demande chaque champ de l'identité du cabinet, valeur courante entre
     crochets ; une saisie vide la conserve. Ne fait aucune entrée-sortie
@@ -985,7 +1078,17 @@ def saisir_cabinet(config):
     return config
 
 
-def definir_mot_de_passe():
+def definir_mot_de_passe(fichier_identite=None):
+    identite = None
+    if fichier_identite is not None:
+        # Avant toute question et avant tout fichier : une identité refusée ne fait rien
+        # saisir et n'écrit rien (C3-T3d d3).
+        try:
+            identite = lire_identite_importee(fichier_identite)
+        except ValueError as erreur:
+            print("Refusé : {}".format(erreur))
+            return 1
+
     config = charger_config() or dict(CONFIG_DEFAUT)
 
     utilisateur = input("Identifiant [{}] : ".format(config["utilisateur"])).strip()
@@ -1000,7 +1103,10 @@ def definir_mot_de_passe():
         print("Refusé : les deux saisies diffèrent.")
         return 1
 
-    config = saisir_cabinet(config)
+    if identite is None:
+        config = saisir_cabinet(config)
+    else:
+        config["cabinet"] = identite
 
     # On avertit sans empêcher (décision D11) : l'installateur peut poser le
     # fichier après avoir saisi la configuration.
@@ -1011,12 +1117,18 @@ def definir_mot_de_passe():
               "images/cabinet/<nom>.png.".format(motif_logo))
 
     config["mot_de_passe"] = hacher(premier)
-    with open(CONFIG, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
+    # Encodé AVANT d'ouvrir, écrit SUR PLACE : un fichier remplacé hériterait des droits de la racine
+    # (lecture des comptes ordinaires) et perdrait la réservation de l'installateur (audit C3-T3d3).
+    contenu = json.dumps(config, indent=2, ensure_ascii=False).encode("utf-8")
+    with open(CONFIG, "wb") as f:
+        f.write(contenu)
     os.chmod(CONFIG, 0o600)      # lisible par le seul propriétaire
 
     print("\nConfiguration écrite dans config.json (permissions 600).")
     print("Identifiant : {}".format(config["utilisateur"]))
+    if identite is not None:
+        # Le nombre de champs, jamais une valeur.
+        print("Identité du cabinet importée ({} champs).".format(len(CLES_CABINET)))
     return 0
 
 
@@ -1046,15 +1158,47 @@ def assainir_nom(nom):
     return nom[:116] + ".pdf"
 
 
+def noms_candidats(dossier, nom):
+    """nom, puis nom-2, nom-3…, sans fin : la suite que parcourent à l'identique
+    chemin_libre et bilan_deja_recu."""
+    base, ext = os.path.splitext(nom)
+    yield os.path.join(dossier, nom)
+    n = 2
+    while True:
+        yield os.path.join(dossier, "{}-{}{}".format(base, n, ext))
+        n += 1
+
+
 def chemin_libre(dossier, nom):
     """Ajoute un suffixe numérique plutôt que d'écraser un bilan existant."""
-    base, ext = os.path.splitext(nom)
-    candidat = os.path.join(dossier, nom)
-    n = 2
-    while os.path.exists(candidat):
-        candidat = os.path.join(dossier, "{}-{}{}".format(base, n, ext))
-        n += 1
-    return candidat
+    for candidat in noms_candidats(dossier, nom):
+        if not os.path.exists(candidat):
+            return candidat
+
+
+def bilan_deja_recu(dossier, nom, contenu):
+    """Chemin du bilan de ce nom, ou de ses suivants, qui porte exactement ces
+    octets ; None sinon.
+
+    Une réponse perdue, ou deux onglets, font renvoyer le même PDF : le
+    reconnaître évite le doublon, sans rien mémoriser (C6-T11, D1). Deux exports
+    ne donnent jamais les mêmes octets, donc un bilan neuf n'est pas avalé. Seul
+    vaut un fichier ordinaire, pas un lien, de même taille et aux octets
+    identiques : au moindre doute, None, et un fichier de plus sera écrit.
+    """
+    for candidat in noms_candidats(dossier, nom):
+        if not os.path.exists(candidat):
+            return None
+        if os.path.islink(candidat) or not os.path.isfile(candidat):
+            continue
+        try:
+            if os.path.getsize(candidat) != len(contenu):
+                continue
+            with open(candidat, "rb") as f:
+                if f.read() == contenu:
+                    return candidat
+        except OSError:
+            continue
 
 
 def ecrire_atomiquement(destination, contenu):
@@ -1526,17 +1670,60 @@ def journaliser(ligne):
 # Journal technique (C4-T1) — non identifiant, conçu pour circuler
 # --------------------------------------------------------------------------
 
+def _der_du_pem(texte):
+    """Le DER du SEUL bloc `CERTIFICATE` de ce texte, ou None. Ne lève jamais.
+
+    Pendant de `certificat.der_unique`, mêmes règles de cadre et de base64 : une
+    ligne BEGIN et une ligne END exactes, rien d'autre que des espaces hors du
+    bloc, un corps non vide en base64 strict (donc aucune ligne `-----` dedans). Le DER
+    n'est PAS validé : l'empreinte d'un DER que le parseur ne sait pas lire doit
+    survivre (`charger_certificat`).
+
+    Écrite ici plutôt que importée : `certificat` est chargé paresseusement, pour
+    qu'un module absent ou cassé coûte la réémission et jamais le démarrage. Le
+    test `test_le_serveur_lit_ce_que_lit_la_reemission` garde l'accord des deux.
+    Le décodeur laxiste de la bibliothèque `ssl` n'est plus employé : il s'arrête
+    au premier `=` de bourrage et ignore les caractères hors alphabet, de sorte
+    qu'un PEM écrit deux fois rendait le premier certificat, ou rien, selon la
+    longueur du DER modulo 3 (C7-T8).
+    """
+    debut = "-----BEGIN CERTIFICATE-----"
+    fin = "-----END CERTIFICATE-----"
+    try:
+        etat = 0                      # 0 avant, 1 dans le bloc, 2 après
+        corps = []
+        for ligne in texte.split("\n"):
+            ligne = ligne.strip(" \t\r")
+            if ligne == debut and etat == 0:
+                etat = 1
+            elif ligne == fin and etat == 1:
+                etat = 2
+            elif etat == 1:
+                # Une ligne `-----…` dans le bloc (second bloc, autre type) tombe
+                # sur le base64 strict : le tiret n'est pas de l'alphabet.
+                corps.append(ligne)
+            elif ligne:
+                return None           # du texte hors du bloc, second BEGIN compris
+        corps = "".join(corps)
+        if etat != 2 or not corps:
+            return None
+        return base64.b64decode(corps, validate=True)
+    except (ValueError, AttributeError):
+        return None
+
+
 def _der_du_fichier(chemin):
     """Le DER du certificat que contient ce fichier PEM, ou None s'il est absent,
-    illisible, hors ASCII ou mal encadré. Le fichier n'est ouvert qu'une fois, et
+    illisible, hors ASCII, mal encadré ou s'il contient autre chose qu'UN bloc
+    `CERTIFICATE` au base64 strict. Le fichier n'est ouvert qu'une fois, et
     c'est le SEUL endroit qui l'ouvre : `charger_certificat` en tire trois réponses
     d'une même lecture, jamais d'un état hybride (C3-T3c, R5)."""
     try:
         with open(chemin, encoding="ascii") as f:
             pem = f.read()
-        return ssl.PEM_cert_to_DER_cert(pem)
-    except (OSError, ValueError, ssl.SSLError):
+    except (OSError, ValueError):
         return None
+    return _der_du_pem(pem)
 
 
 def _empreinte_der(der):
@@ -1663,12 +1850,20 @@ def detail_depot_ok(octets):
     return "ok {} octets".format(octets)
 
 
+def detail_depot_deja_recu(octets):
+    """Compose le détail d'un bilan renvoyé, que le PC avait déjà : une taille,
+    jamais un nom."""
+    return "deja-recu {} octets".format(octets)
+
+
 def detail_echec_ecriture(erreur):
     """Compose le détail d'un échec d'écriture à partir d'errno et de
     strerror seuls : str(OSError) inclurait le chemin complet, donc le nom
     du patient (décision D4). C'est le point le plus facile à rater de tout
     le contrat — d'où une fonction dédiée, plutôt qu'un formatage recopié à
     chaque site."""
+    if isinstance(erreur, VerrouDepotOccupe):
+        return "motif=verrou-occupe"
     return "errno={} {}".format(erreur.errno, erreur.strerror)
 
 
@@ -3389,6 +3584,10 @@ class ServeurBilan(ThreadingHTTPServer):
     on retombe entièrement en IPv4 : mieux vaut perdre l'accès par ::1 que
     d'écouter en IPv6 pur, ce qui rendrait la tablette incapable de se
     connecter tout en laissant croire que le serveur tourne.
+
+    Sauf, sous Windows, si le port est déjà tenu (C6-T13) : le repli y réussit à
+    côté d'un serveur en double pile, et deux serveurs répondent. Toute autre
+    erreur garde le repli.
     """
 
     address_family = socket.AF_INET6
@@ -3408,11 +3607,23 @@ class ServeurBilan(ThreadingHTTPServer):
     # NEUF, affecté d'un bloc. None tant qu'aucun n'a été posé.
     contexte_tls = None
 
+    # Windows seulement : ailleurs le repli échoue déjà sur un port tenu.
+    refuse_port_tenu = (os.name == "nt")
+
     def __init__(self, adresse, gestionnaire):
+        if self.refuse_port_tenu:
+            # Windows accepte la double pile par-dessus un serveur en IPv4 seul.
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as essai:
+                    essai.bind(adresse)
+            except OSError as erreur:
+                if erreur.errno == errno.EADDRINUSE:
+                    raise
         try:
             super().__init__(adresse, gestionnaire)
-        except OSError:
-            if self.address_family != socket.AF_INET6:
+        except OSError as erreur:
+            if self.address_family != socket.AF_INET6 or (
+                    self.refuse_port_tenu and erreur.errno == errno.EADDRINUSE):
                 raise
             self.address_family = socket.AF_INET
             super().__init__(adresse, gestionnaire)
@@ -3525,6 +3736,9 @@ class Gestionnaire(SimpleHTTPRequestHandler):
     # Délai d'inactivité de chaque connexion (StreamRequestHandler.timeout, posé
     # sur la socket par setup()) : voir INACTIVITE_CONNEXION_SECONDES.
     timeout = INACTIVITE_CONNEXION_SECONDES
+    # Vrai quand traiter_post a répondu sans toucher au corps de la requête
+    # (C6-T11) : do_POST le lit alors pour le jeter.
+    corps_a_jeter = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=FORMULAIRE, **kwargs)
@@ -3952,8 +4166,44 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             self.traiter_post()
         finally:
             sortir_depot()
+        # Après sortir_depot (C6-T11, D6) : compté comme un dépôt, le corps d'un
+        # inconnu repousserait l'arrêt concerté de vingt secondes par requête.
+        if self.corps_a_jeter:
+            self.jeter_corps()
+
+    def jeter_corps(self):
+        """Lit le corps qu'un refus a laissé en route, et le jette (C6-T11).
+
+        Fermer une connexion sur des octets non lus la réinitialise : sous
+        Windows la tablette perd alors la réponse déjà partie, lit « serveur
+        injoignable » au lieu du 401, et ne demande jamais le mot de passe. La
+        réponse est envoyée ; on laisse le client finir son envoi.
+
+        Ouverte sans authentification : la lecture est bornée en octets et en
+        durée TOTALE (le délai de la socket est ramené au temps qui reste), elle
+        ne garde, n'écrit et ne journalise rien.
+        """
+        try:
+            reste = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return
+        reste = min(reste, TAILLE_MAX_CORPS_JETE)
+        echeance = time.monotonic() + DELAI_CORPS_JETE_SECONDES
+        try:
+            while reste > 0:
+                temps = echeance - time.monotonic()
+                if temps <= 0:
+                    return
+                self.connection.settimeout(temps)
+                bloc = self.rfile.read1(min(reste, TAILLE_BLOC_CORPS_JETE))
+                if not bloc:
+                    return
+                reste -= len(bloc)
+        except OSError:
+            return              # client parti ou muet : il n'y a plus rien à sauver
 
     def traiter_post(self):
+        self.corps_a_jeter = True
         if not self.authentifie():
             self.exiger_authentification()
             return
@@ -3982,6 +4232,7 @@ class Gestionnaire(SimpleHTTPRequestHandler):
                                {"erreur": "Fichier trop volumineux"})
             return
 
+        self.corps_a_jeter = False
         try:
             contenu = self.rfile.read(taille)
         except OSError:
@@ -3995,7 +4246,10 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             journaliser_technique("DEPOT",
                                   detail_refus_depot("transfert-interrompu"))
             try:
-                self.repondre_json(HTTPStatus.BAD_REQUEST,
+                # 408 et non 400 (C6-T11) : la page tient un 400 pour un refus
+                # définitif, et une tablette réveillée après sa mise en veille
+                # retirerait de sa file un bilan que le PC n'a pas.
+                self.repondre_json(HTTPStatus.REQUEST_TIMEOUT,
                                    {"erreur": "Transfert interrompu"})
             except OSError:
                 pass            # la tablette n'est plus là pour la lire
@@ -4018,10 +4272,14 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             return
 
         nom = assainir_nom(nom_brut)
-        destination = chemin_libre(self.dossier_pdf, nom)
-
+        # Le nom demandé, pour la ligne d'échec, tant qu'aucun nom libre n'est choisi.
+        destination = os.path.join(self.dossier_pdf, nom)
         try:
-            ecrire_atomiquement(destination, contenu)
+            with _verrou_depot:
+                existant = bilan_deja_recu(self.dossier_pdf, nom, contenu)
+                if existant is None:
+                    destination = chemin_libre(self.dossier_pdf, nom)
+                    ecrire_atomiquement(destination, contenu)
         except OSError as erreur:
             self.log_message("ECHEC ecriture %s : %s", destination, erreur)
             # errno/strerror seuls, jamais str(erreur) : il contient le
@@ -4029,6 +4287,20 @@ class Gestionnaire(SimpleHTTPRequestHandler):
             journaliser_technique("ECHEC_ECRITURE", detail_echec_ecriture(erreur))
             self.repondre_json(HTTPStatus.INTERNAL_SERVER_ERROR,
                                {"erreur": "Écriture impossible sur le PC"})
+            return
+
+        if existant is not None:
+            # Rien n'est écrit, et DERNIER_DEPOT ne bouge pas : ce bilan est
+            # arrivé la première fois.
+            self.log_message("DEPOT déjà reçu %s (%d octets)",
+                             os.path.basename(existant), len(contenu))
+            journaliser_technique("DEPOT", detail_depot_deja_recu(len(contenu)))
+            self.repondre_json(HTTPStatus.OK, {
+                "ok": True,
+                "fichier": os.path.basename(existant),
+                "octets": len(contenu),
+                "deja_recu": True,
+            })
             return
 
         self.log_message("DEPOT %s (%d octets)",
@@ -4167,6 +4439,12 @@ def demarrer():
     except OSError as erreur:
         print("Port {} indisponible : {}".format(config["port"], erreur))
         print("Une autre instance du serveur tourne probablement déjà.")
+        # Sous la tâche planifiée il n'y a pas de console : sans trace, rien.
+        journaliser("{} DEMARRAGE refusé motif=port-indisponible port={} errno={}\n"
+                    .format(datetime.datetime.now().isoformat(timespec="seconds"),
+                            config["port"], erreur.errno))
+        journaliser_technique("DEMARRAGE_REFUSE",
+                              detail_refus_demarrage("port-indisponible"))
         return 1
 
     # Sans négociation à l'acceptation : elle a lieu dans le fil de chaque
@@ -4282,10 +4560,15 @@ def main():
         description="Serveur du bilan posturologique.")
     analyseur.add_argument("--config", action="store_true",
                            help="configure l'identifiant et le mot de passe")
+    analyseur.add_argument("--identite", metavar="FICHIER",
+                           help="avec --config : importe l'identité du cabinet d'un fichier "
+                                "préparé à l'atelier, au lieu de la saisir")
     arguments = analyseur.parse_args()
 
+    if arguments.identite is not None and not arguments.config:
+        analyseur.error("--identite n'est admis qu'avec --config")
     if arguments.config:
-        return definir_mot_de_passe()
+        return definir_mot_de_passe(arguments.identite)
     return demarrer()
 
 

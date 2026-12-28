@@ -977,8 +977,169 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
 >   PowerShell 7 hérité ; seuls les lancements de `preparer-poste.ps1` et du test F1 le retirent
 >   (`environnement_windows_powershell`) : à étendre dès qu'un script y utilise un cmdlet de
 >   `Microsoft.PowerShell.Utility`.
-> - C3-T3d (poste nu), C3-T3e (le geste unique), C3-T3f (la racine jusqu'à la
->   tablette, conditionnelle) : contrats à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
+> - **C3-T3d2 — Adresse, certificat, magasin : livrée sur la branche
+>   `c3-t3d2-adresse-certificat` (20 décembre 2026), NON fusionnée : elle attend la mise à
+>   niveau du pilote (étiquette `candidat-cabinet-01`, contrat §11).** `preparer-poste.ps1`
+>   étapes 3 et 5 à 9 ; `installation.py certificat --adresse` (roues épinglées de `cryptography`
+>   extraites à la racine protégée, générateur en processus fils, dossier effacé en `finally`) ;
+>   autorité neuve à contraintes de nom critiques (réseaux privés et bouclage) ; autorité dans
+>   `Cert:\LocalMachine\Root`, zéro `CurrentUser`. Mises en échec :
+>   `docs/audits/C3-T3d2-mises-en-echec.md` ; fiche : `docs/essais/C3-T3d-windows.md` §6 (Chrome,
+>   Edge, tablette réelle : 8.d2.8, à jouer). M4 de la revue de d1 réglé (cache et trois essais) et
+>   `PSModulePath` retiré par défaut. **Reste, hors périmètre de d2 :**
+>   `docs/production/mise-a-niveau-cabinet-01.md`, ligne 1314 (gelée pour le jour J, non touchée),
+>   cite encore `CurrentUser\Root` ; **à corriger après la mise à niveau du pilote**. `README.md`
+>   est corrigé (20 décembre).
+>   **Audit de d2 (`docs/audits/C3-T3d2.md`, CONFORME SOUS RÉSERVE) : les deux constats sont
+>   corrigés sur la branche** : `fournitures\` est désormais réservé aux administrateurs par
+>   `proteger-racine` (et relu par elle) **et** jugé par `certificat` avant toute lecture
+>   (propriétaire, droits, liens, racine et parents) ; les clés neuves sont créées vides puis
+>   réservées à SY et BA par `reserver_les_cles` avant que le générateur n'y écrive un octet.
+>   **Observations versées, non corrigées :** (1) l'étape 8 importe sans la juger une autorité déjà
+>   présente (D-d7, à relire si l'on prépare un poste depuis un dossier existant) ; (2) l'autorité
+>   n'a pas d'`extendedKeyUsage` : dans `LocalMachine\Root` elle vaut pour tous les usages, la
+>   contrainte de noms ne borne que les noms ; restreindre à `serverAuth` change l'autorité de
+>   d2, donc à décider **après** 8.d2.8 (Chrome Android réel), pas avant ; (3) l'adresse figure
+>   dans la sortie de réussite de `certificat` (`generer_autorite.py`, « Adresses déclarées ») :
+>   écran seulement en d2, le journal d'installation de C3-T3e devra la filtrer (D-d11) ; (4) les
+>   droits de `Pour la tablette` (hérités du Bureau public) ne sont pas mesurés : à relever sur
+>   VM avec la fiche. **Corrigée** : les plages privées de `preparer-poste.ps1` ne sont plus une
+>   liste tenue à la main, un test évalue le prédicat du script contre `PLAGES_PERMISES`.
+>   **Réaudit (20 décembre, `a1b592d`) : CONFORME SOUS RÉSERVE, un faible reste ouvert, versé
+>   ici après deux boucles.** `reserver_les_cles` crée le fichier vide aux droits hérités (lecture
+>   des Utilisateurs) avant ses trois `icacls` : un programme d'une session ordinaire qui l'ouvre
+>   pendant cette fenêtre garde son descripteur, et lit la clé que le générateur y écrit ensuite
+>   en `O_TRUNC`. **Condition d'exploitation :** un programme déjà actif dans une session
+>   ordinaire du PC **au moment de l'installation**, qui surveille la racine et ouvre le fichier
+>   dans l'intervalle de quelques millisecondes : c'est ce qui le classe « faible ».
+>   Propriété à rétablir : le fichier qui recevra une clé privée n'est **à aucun
+>   moment** ouvrable par un autre compte que SY et BA — par exemple le créer dans un
+>   sous-dossier fermé par `icacls` **avant** toute création de fichier, puis l'y laisser ou
+>   le déplacer. Ne bloque pas la fusion après le jour J ; à reprendre avant l'envoi au prospect.
+>   **Refermé par C3-T3e e3** (ci-dessous) : la clé naît réservée.
+> - **C3-T3d3 — Identité importée et paquet poste nu : livrée sur la branche
+>   `c3-t3d3-identite` (21 décembre 2026), NON fusionnée, EMPILÉE sur d2** (`c3-t3d2-adresse-certificat`) :
+>   **d2 se fusionne avant d3**, et toutes deux après la mise à niveau du pilote. `preparer-poste.ps1`
+>   étapes 4 et 10 ; `serveur.py --config --identite <fichier>` (+77 lignes pour un plafond de 70, écart consigné au contrat §6 note 6 ; refus avant toute saisie,
+>   aucune valeur dans un message) ; `faire-paquet.sh <client> --poste-nu --atelier <dossier>` (paquet
+>   standard inchangé à l'octet, jugé sans `fournitures/` ni `preparer-poste.ps1`) ;
+>   `fournitures.py assembler` et `identite` ; `maj.py` refuse déjà les deux chemins (CHEMIN_PROTEGE).
+>   Mises en échec : `docs/audits/C3-T3d3-mises-en-echec.md` ; fiche : `docs/essais/C3-T3d-windows.md` §7
+>   (8.d3.7 : VM neuve, de l'extraction à `/sante`, chronométrée, **à jouer par Baptiste**). **La CI ne
+>   prouve pas** la saisie réelle par `getpass` sous Windows ni la copie du logo par l'étape 4 : seuls
+>   les chemins de saut et de refus sont joués, la fiche couvre le reste.
+>   **Audit de d3 (`docs/audits/C3-T3d3.md`) : CONFORME SOUS RÉSERVE (1 moyen, 3 faibles), corrigés le
+>   21 décembre** : identité réencodée dès la validation et `config.json` encodé avant d'être ouvert
+>   (écrit sur place, **pas** remplacé : un fichier remplacé perdrait la réservation de l'étape 5 ;
+>   écart de plafond, 77 lignes sur 70, au contrat §6 note 6) ; logo de blancs = « pas de logo » ;
+>   `RecursionError` sous 3.9 = un refus ; le client dans le nom du paquet poste nu.
+>   **Reste, hors périmètre de d3, versé ici :** (1) `TIERS.md` ne cite pas la licence du Python
+>   embarqué que le paquet poste nu redistribue ; (2) la fenêtre des clés neuves de d2 (réaudit,
+>   faible) ; (3) **le retrait de l'autorité du magasin et du dossier `Pour la tablette` n'a toujours
+>   aucun script** (la fiche §7.7 le fait à la main) : à faire par un script avec C3-T3e ; (4) un test de
+>   bout en bout du paquet poste nu avec les VRAIES épingles exige le réseau et reste manuel (fiche
+>   §7.1) ; (5) **limite W4, précisée par la revue** : la garde du code de sortie de l'import a **deux preuves
+>   qui rougissent seules** : `test_un_mot_de_passe_vide_n_est_pas_un_mot_de_passe` (Windows ; un
+>   `config.json` préexistant empêche la relecture `Test-Path` d'intervenir) et la garde statique
+>   mutée (`test_chaque_regle_de_l_identite_rougit_pour_sa_raison`). Seule la garde de relecture (« config.json
+>   n'a pas été écrit », pour un import qui rendrait 0 sans écrire) n'a que sa garde statique : faire mentir
+>   le vrai Python n'est pas possible en CI ;
+>   (6) le paquet **standard** garde un nom sans client (`BilanPosturo-AAAA-MM-JJ.zip`) : sans identité,
+>   il n'expose rien, mais deux clients fabriqués le même jour se remplacent ; (7) `saisir_cabinet`
+>   (la saisie au clavier) laisse passer un caractère non encodable : `config.json` est désormais
+>   intact, mais le praticien voit une trace au lieu d'un refus.
+> - **C3-T3e — Le geste unique : contrat écrit le 21 décembre 2026** (`docs/contrats/C3-T3e.md`),
+>   **découpé en trois livraisons** : e1 (un double-clic), e2 (la désinstallation), e3 (clés et
+>   licences). Aucun paquet ne part au prospect avant les trois et la fiche VM.
+> - **C3-T3e e3 — Clés et licences : livrée sur la branche `c3-t3e3-cles-et-licences`
+>   (22 décembre 2026), NON fusionnée, EMPILÉE sur d3 puis d2 ; audit CONFORME (4 faibles,
+>   `docs/audits/C3-T3e3.md`), revue faite et corrigée (`docs/revues/C3-T3e3.md`).** Les clés
+>   neuves naissent réservées (`CreateFileW`) et les secrets existants le sont en un appel, avant
+>   tout `icacls` ; `TIERS.md` nomme le Python embarqué et les trois roues. **Une fenêtre plus large
+>   que celle du réaudit de d2 était ouverte** : chaque `proteger-racine` rendait `config.json` et les
+>   clés, déjà remplis, lisibles des utilisateurs le temps de deux appels (prouvé en CI avant le
+>   correctif, exécution 50909003524 ; faible, même condition d'exploitation). Le cabinet, sur
+>   `d43350a`, n'a pas `installation.py` ; **le candidat de la mise à niveau (`candidat-cabinet-01`)
+>   la porte** : sans effet à la première pose (les secrets y sont déjà lisibles avant), elle joue à
+>   chaque réinstallation jusqu'à ce qu'e3 y arrive. Pas de motif de rompre le gel. Mises en
+>   échec : `docs/audits/C3-T3e3-mises-en-echec.md`. **Reste, hors périmètre, relevé ici :**
+>   (1) **l'étape 3 de `preparer-poste.ps1` peut s'arrêter sur une exception de
+>   `Get-NetIPConfiguration`** (`Exception setting "NetAdapter"`), vue une fois sur un lanceur
+>   portant un commutateur virtuel (`vEthernet (nat)` sans état) : un PC avec Hyper-V pourrait la
+>   rencontrer ; à traiter avec e1, qui touche cette étape (**traité par e4**, ci-dessous) ; (2) `test_maj_reseau`,
+>   `test_des_en_tetes_lents_ne_laissent_aucun_minuteur_ni_fil`, a échoué une fois sur Ubuntu 3.9
+>   (`3 not less than or equal to 2`, exécution 50912681208) ; (3) l'archive du Python embarqué
+>   contient des composants que son `LICENSE.txt` ne nomme pas, et la roue de `cryptography` ne porte
+>   pas les textes d'OpenSSL ni de ses caisses Rust : à poser au conseil avec les autres questions
+>   (R2), avant le premier envoi ; (4) **un `config.json` ou une clé supprimés puis recréés à la main**
+>   sous une racine protégée (`serveur.py --config`, `generer_autorite.py`) héritent de la lecture des
+>   utilisateurs jusqu'au `proteger-racine` suivant (antérieur à e3) ; (5) **à jouer sur VM** : un
+>   secret sans entrée pour les administrateurs (refus attendu, et le `/reset` conseillé y échouerait),
+>   et un refus tardif suivi du retour arrière documenté. **Accepté :** un lien échangé entre le
+>   contrôle et la pose des droits, à la première pose, ne peut que réserver un fichier étranger (déni
+>   d'accès, jamais une ouverture).
+> - **C3-T3e e1 — Un double-clic : livrée sur la branche `c3-t3e1-double-clic` (22 décembre 2026),
+>   NON fusionnée, EMPILÉE sur e3, elle-même sur d3 puis d2 ; audit CONFORME au réaudit
+>   (`docs/audits/C3-T3e1.md`), revue corrigée (`docs/revues/C3-T3e1.md`).** Les faibles R-1
+>   (planificateur muet) et R-2 (relevé partiel) du réaudit sont corrigés après lui, sans nouvelle
+>   relecture. Une route ou un profil « introuvable » ne vaut pas erreur du relevé : un Windows
+>   sain en laisse toujours.
+>   `Installer.cmd` puis `installer-poste.ps1` : refus avant tout effet, enchaînement des deux
+>   scripts, `installation.log` à liste fermée, reprise, une seule adresse à la fin ; paquet poste
+>   nu seulement. La tête d'e3 (`8118f07`) y est fusionnée. Au passage, l'étape 3 passe outre une
+>   carte réseau illisible (reliquat (1) d'e3, traité). **Aucun paquet au prospect** avant e2 et la
+>   fiche VM (`docs/essais/C3-T3e-windows.md`, 8.e1.9). Mises en échec :
+>   `docs/audits/C3-T3e1-mises-en-echec.md`. **Relevé, hors périmètre :** (1) les commandes à la
+>   main de la fiche d3 (§7) se heurtent à la stratégie d'exécution par défaut d'un Windows neuf :
+>   les précéder de `Set-ExecutionPolicy -Scope Process Bypass` ; (2) `installer-demarrage.ps1`
+>   liste toutes les adresses du PC, cartes virtuelles comprises, avant le bloc final du
+>   double-clic, qui seul fait foi. **Acceptés :** dossier modifiable pendant la réservation et
+>   la saisie (comme d3) ; `config.json` ouvert si l'installation s'arrête avant la protection
+>   (dit au `LISEZMOI`). **Reste :** (3) **un `autorite.crt` tronqué par une coupure** bloque chaque
+>   relance sur « Le générateur de certificats a refusé » : le support efface alors, en console
+>   administrateur, `autorite.crt` et `autorite-cle.pem`, **sur une première installation
+>   seulement** (aucune tablette équipée), puis relance ; (4) **pour e2 :** l'annulation ne se fie
+>   pas au seul témoin (le témoin d'un cabinet dont la tâche est en place est désormais retiré) ;
+>   un seul verrou `Global\BilanPosturo-installation` à partager avec la désinstallation.
+>   **Observations du réaudit, non traitées :** (5) l'avertissement « réseau Public » regarde tous
+>   les réseaux, pas celui de l'adresse retenue : faux positif avec un second réseau public, et un
+>   réseau de domaine n'est pas signalé ; (6) « remettre `autorite.crt` » (clé seule) suppose que la
+>   copie de « Pour la tablette » va avec la clé : le support compare avant de remettre ; (7) pour
+>   un `dossier_pdf` réseau ou derrière une jonction, « activer BitLocker » n'est pas le bon geste.
+> - **C3-T3e e2 — Le retour : livrée sur la branche `c3-t3e2-retour` (22 décembre 2026), NON
+>   fusionnée, EMPILÉE sur e1 ; audit et revue faits et corrigés, réaudit CONFORME
+>   (`docs/audits/C3-T3e2.md`, `docs/revues/C3-T3e2.md`).** `Desinstaller.cmd` et
+>   `desinstaller-poste.ps1` (tâches, pare-feu, autorité par son empreinte, « Pour la tablette »,
+>   Python embarqué, témoin ; le dossier, les bilans, la configuration et les clés restent) ;
+>   `installer-poste.ps1` annule une installation ratée commencée sans cabinet en service, et ne
+>   retire que ce qui n'était pas là avant elle. Paquet poste nu seulement. Mises en échec :
+>   `docs/audits/C3-T3e2-mises-en-echec.md` ; fiche VM §11 (8.e2.7, **à jouer par Baptiste** : aucun
+>   double-clic, aucun vrai Ctrl+C, aucune tablette). **Aucun paquet au prospect** avant la fiche VM.
+>   **Relevé, hors périmètre :** (1) `desinstaller-demarrage.ps1` conseille à l'écran de supprimer la
+>   règle de pare-feu à la main (tu pendant le retrait depuis les corrections) ; (2) son
+>   `Get-ScheduledTask -ErrorAction SilentlyContinue` lit une panne comme une absence (le retrait relit
+>   les tâches après lui) ; (3) ce qu'une installation tuée avait posé n'est pas retiré par
+>   l'annulation de la reprise (voulu : seul `Desinstaller.cmd` le retire).
+>   **Corrigé après audit et revue :** l'annulation ne retire que ce que l'exécution a pu poser
+>   (une installation faite par une autre console n'est plus défaite) ; sujet exigé avec
+>   l'empreinte ; autorités restantes annoncées ; retrait refusé si un programme du bilan tourne ;
+>   copie de la tablette gardée sans `autorite.crt` ; messages et fiche VM. **Résidus acceptés**
+>   (notes d'e2 du contrat) : numéro de processus réattribué, droits resserrés non rendus d'un
+>   cabinet sans tâche, Ctrl+C entre `/sante` et la réussite, autre console pendant
+>   `installer-demarrage.ps1`, tâche `BilanPosturo-…` ajoutée à la main (support), jonction non
+>   mesurée sous Windows 10. **Reste du réaudit (faible, R-1) :** `Desinstaller` joué depuis un autre
+>   dossier retire la règle et le Python d'un cabinet sans tâche dont le serveur est éteint.
+> - **C3-T3e e4 — La carte réseau illisible : sur la branche `c3-t3e4-carte-reseau` (22 décembre
+>   2026), NON fusionnée, EMPILÉE sur e2 ; audit CONFORME, trois constats faibles traités depuis
+>   sans réaudit ; pas de revue.** Le double-clic s'arrêtait à
+>   l'étape 3 sur une exception brute : sous le `try` de l'installateur, l'erreur de
+>   `Get-NetIPConfiguration` sur une carte virtuelle emportait toutes les cartes. Le relevé part
+>   désormais des routes par défaut et lit chaque carte sous son propre `try`. Corrigé aussi : le
+>   test intermittent `ArretCoteClient` (le faux serveur n'essayait qu'une fois ; le vrai reprend).
+>   Après l'audit : carte virtuelle ou sur liaison signalée avant la confirmation, consigne quand
+>   la carte du cabinet manque au menu, passerelle de la route de plus faible métrique.
+>   **Non mesuré :** un PC de bureau avec Hyper-V, un VPN actif, deux adaptateurs au même numéro.
+> - C3-T3f (la racine jusqu'à la tablette, conditionnelle) : contrat à écrire. **D1 (a), D2 (iii), D3 (réservation box) et D6
 >   (identité importée) tranchées le 17 décembre 2026** (`docs/contrats/C3-T3.md`) :
 >   C3-T3d et C3-T3e ne sont plus bloquées. **Traité par C3-T3d1 :**
 >   `serveur/installation.py` et `generer_autorite.py` sont dans `PIECES_INDISPENSABLES`, et un
@@ -1062,6 +1223,16 @@ Android abandonne, ou le fait mal et appelle au support chaque semaine. À
   du prospect de Bordeaux.
 
 ### C3-T4 — Procédure de recette d'installation
+
+> **Écrite le 23 décembre 2026, à éprouver à la première installation** (branche
+> `c3-t4-recette`) : `docs/recette-installation.md` porte en tête la liste de contrôle
+> (avant le jour, installation, tablette, bilans, file d'attente, redémarrage, `/etat`,
+> retour arrière, effacement, remise) et, en fin, le modèle vierge de la fiche à signer.
+> Aucun de ses gestes n'a été joué sur un vrai PC ni sur une tablette.
+>
+> **Le critère « signée et archivée » reste ouvert** : aucune fiche n'a été remplie.
+> La fiche remplie se range hors de tout dépôt, dans le dossier de travail du client à
+> l'atelier.
 
 - **Effort :** S
 - **Process :** Direct — procédure écrite et liste de contrôle.
@@ -1866,10 +2037,41 @@ gratuits.
 
 > **Ouverte le 1er décembre 2026**, par le contrat, l'audit et la revue de C6-T9.
 > Défauts **antérieurs**, présents en production sur `d43350a`, non aggravés par
-> C6-T9. Tâche candidate : à cadrer si la visite C1-T4b ou l'usage les montrent
-> réels.
+> C6-T9.
+>
+> **e1 (brouillon) codée le 23 décembre 2026** sur branche (`c6-t10-brouillon`, à fusionner après
+> le jour J), à auditer : mises en échec `docs/audits/C6-T10-mises-en-echec.md`, preuve au pixel
+> `docs/references-visuelles/CONSTAT-2026-12-23-C6-T10.md`. Essai sur la tablette dû.
+>
+> **e2 (restes de la file, dans la page) codée le 23 décembre 2026** sur la même branche, à
+> auditer : refusé gardé 10 s en file, « C'est fait » pendant la copie, deux onglets à stockage
+> plein, cause redite, nom libre dans le dossier choisi. Dossier Android réel non essayé.
+>
+> **Audit et revue corrigés le 23 décembre 2026** (contrat §13), à relire : nom du PDF et boutons
+> pendant l'export, une place par contenu, place libérée par le déposé, onglets à la même photo,
+> départ par la file noté, fichier vide retiré.
+>
+> **Restent ouverts** : F2 (une horloge avancée efface ce qui est de côté, à trancher avec la règle
+> des 30 jours) ; F3 (marque « sur le PC » non portée par l'entrée) ; O1 (nom du fichier en
+> console) et O2 (message de place toutes les 15 s), antérieurs ; tablette pleine et deux onglets
+> à la même photo. Après fusion avec C9-T4, compléter la phrase « L'adresse du PC a changé » du
+> mode d'emploi : les bilans gardés en haut de la page restent aussi à l'ancienne adresse.
+>
+> **Second audit, 23 décembre** : M3 (deux onglets sans fin) et F7 (boutons du stylet) corrigés ;
+> M4 couverte par une consigne (fermer les onglets avant la version neuve). Restent, sans code :
+> M4 dans le code (la saisie dans un onglet d'avant empile des copies partielles) ; F8 (boutons
+> gris pendant l'envoi sans un mot : annoncer « Export en cours… ») ; F9 (effacement pas encore
+> écrit quand un autre onglet reprend la photo : sauvegarder au passage en arrière-plan) ; F10
+> (`retirerVide` mesure puis retire : intervalle entre les deux).
+>
+> **Cadrage du 23 décembre 2026**, contrat `docs/contrats/C6-T10.md`, deux livraisons.
+> Les quatre constats sont reproduits dans un vrai Chrome (N9), et quatre
+> autres pertes trouvées en décrivant les états. **e1** : le brouillon proposé et la saisie ne
+> partagent plus une place ; une seconde clé garde le premier, 30 jours au plus. **e2** : les
+> restes de C6-T11 dans la page, et un nom libre pour la copie dans le dossier de la tablette.
+> Part de `c6-t11-e2-serveur`, à fusionner après le jour J. Les restes du serveur vont à C6-T12.
 
-- **Effort :** S à M
+- **Effort :** L (e1 : M ; e2 : S à M)
 - **Process :** Allégé + audit — touche à la conservation d'un bilan en cours.
 - **Dépendances :** C6-T9 (livrée)
 - **Périmètre :** `formulaire/script.js` (`sauvegarder`, `proposerBrouillon`)
@@ -1892,6 +2094,191 @@ gratuits.
 - **Critères d'acceptation :** aucun des quatre chemins ne perd de contenu sans
   geste explicite ; clés et format écrits inchangés ; test Node mis en échec par
   mutation ; preuve au pixel des deux pages.
+
+### C6-T11 — La file d'attente ne perd ni ne double un bilan, et l'écran dit vrai
+
+> **Ouverte le 22 décembre 2026**, par C7-T3a. Cadrée le même jour : contrat
+> `docs/contrats/C6-T11.md`, deux livraisons.
+>
+> **e1 (navigateur) livrée sur branche le 22 décembre 2026** (`c6-t11-e1-navigateur`,
+> à fusionner après le jour J) : P7, P5, P11, P14, P3, P4, P8 et P9 corrigés
+> dans `formulaire/script.js`, seul fichier du produit modifié. Auditée non conforme et
+> revue « à corriger » le 23 décembre, puis reprise le même jour (contrat §7.5 : un bilan
+> que seul un geste peut sauver entre dans une liste « à transférer », montrée par la
+> barre). Réauditée non conforme le même jour (constats R1 à R8) et reprise (§7.5, Q1 à
+> Q6) : « C'est fait » demande confirmation, un refusé reste en file tant que son
+> inscription n'est pas écrite, la barre dit quand la saisie à l'écran est la seule
+> trace. **Vérification finale : conforme sous réserve, rien ne bloque la livraison** ;
+> CI `51231238414` verte sur 9 jobs. Restes d'e1 : liste plus bas.
+> **Avant tout retour à une version antérieure à la liste « à transférer » :** transférer
+> les bilans signalés, puis vider la liste ; l'ancienne page ne la montre pas (§11).
+> Mises en échec
+> `docs/audits/C6-T11-mises-en-echec.md`, preuve au pixel
+> `docs/references-visuelles/CONSTAT-2026-12-22-C6-T11.md`.
+>
+> **e2 (serveur) livrée sur branche le 23 décembre 2026** (`c6-t11-e2-serveur`, partie
+> d'e1, à fusionner avec elle après le jour J) : P10, P13, P1, P2 et P12 corrigés dans
+> `serveur/serveur.py`. Le PC répond à un refus puis lit et jette le corps (60 Mo et 20 s au
+> total), répond 408 à un transfert interrompu, reconnaît un bilan renvoyé à ses octets et
+> écrit sous un verrou. **Mesure sous Windows** (Chrome de la CI, en direct, bilan de
+> 1,5 Mo) : avant, 19 refus perdus sur 20, les bons identifiants perdus 3 fois sur 3, la 413
+> de 31 Mo 5 fois sur 5 ; après, 40 « code 401 » sur 40 en deux séries. La 413 s'est encore
+> perdue **une fois** sur les cinq premiers essais, puis jamais sur 260 (31 Mo) et 10
+> (45 Mo) ; cause non trouvée : un échec de P10 sur la seule 413 se capture, il ne se relance
+> pas (l'assertion donne la durée, la réception par le PC et les dernières lignes `DEPOT`).
+> Le constat 5 de l'audit d'e1 est corrigé (`script.js` : E2, E5 et E7 redisent la cause du
+> dernier essai). **P6 écarté** (D8).
+> **Auditée conforme sous réserve et revue « à livrer »** le 23 décembre, puis une passe de
+> corrections : le verrou s'attend 10 s au plus (au-delà, 500 et le bilan reste en file), une
+> erreur avant le choix du nom est journalisée, un bilan que la tournée vient de refuser
+> n'est plus redit en attente, et les trous des tests sont bouchés.
+> Mises en échec : `docs/audits/C6-T11-mises-en-echec.md`.
+>
+> **Restes d'e2 :**
+>
+> - *faible* — « Les bilans sont toujours en attente : … » (R2) garde la cause du dernier geste
+>   si une reprise automatique échoue ensuite pour une autre ;
+> - *faible* (constat 3 de l'audit) — aucun plafond des lectures jetées simultanées : 300
+>   connexions sans mot de passe envoyant 60 Mo ont porté un dépôt de 0,08 à 5,8 s (boucle
+>   locale). Au-delà d'un nombre fixé, fermer comme avant ;
+> - au-delà de 60 Mo, une 413 peut encore se perdre (D5) ; l'essai sur la tablette (contrat
+>   §12, veille, Wi-Fi coupé en plein envoi) reste dû.
+>
+> **Tâche candidate, distincte de C6-T11 : un bilan écrasé quand `os.path.exists` répond faux
+> à tort** (micro-coupure d'un `dossier_pdf` en partage réseau). `os.replace` écrase alors le
+> bilan existant ; joué par injection par l'audit d'e2, identique avant e2 : la seule voie
+> d'écrasement qu'il ait trouvée. Rien n'est codé. Pistes, à mesurer sous Windows et sur un
+> vrai partage :
+>
+> - `os.rename` au lieu de `os.replace` : sous Windows il refuse une destination existante
+>   (`FileExistsError`, passer au nom suivant) ; sous Linux et macOS il écrase sans rien
+>   dire, donc un test ne vaut que sous Windows, et le POSIX resterait découvert. Sur un
+>   partage, un renommage dont la réponse se perd peut paraître échoué alors qu'il a eu lieu
+>   (le renvoi serait alors reconnu à ses octets) ;
+> - `os.link` du fichier temporaire vers le nom, puis retrait du temporaire : refus atomique
+>   d'une destination existante, sous les trois systèmes ; mais les liens physiques manquent
+>   sur FAT, exFAT et bien des partages, qui demanderaient un repli ;
+> - réserver le nom par `open(..., "xb")` avant le renommage : création exclusive tenue par
+>   NTFS et SMB2, moins sûre sur d'anciens partages NFS ; mais un arrêt entre les deux laisse
+>   un PDF vide, et « un bilan n'apparaît qu'entier » cesse d'être vrai.
+>
+> **Après le jour J** : `docs/production/mise-a-niveau-cabinet-01.md` (l. 1022) cite encore
+> « Envoi au PC différé » ; le remplacer par les messages d'e1 quand la version sera livrée.
+>
+> Défauts **constatés** à l'ouverture. Seul P6 reste décrit par un cas `CONSTAT` de
+> `tests/test_file_navigateur.js` ; ceux de P1 à P5, P8 et P10 sont inversés. Mesures :
+> Chrome de bureau, panne provoquée ou injectée ; aucune n'a été observée au cabinet.
+
+| N° | Défaut |
+|---|---|
+| P10 | **Sous Windows, le refus d'un dépôt ne parvient pas à la tablette.** Le serveur répond 401 sans lire le corps puis ferme : sur un bilan de 1,5 Mo, la réponse est perdue (154 fois sur 155 mesurées, Chrome, sans relais) et l'écran dit « serveur injoignable » et l'invite de mot de passe n'apparaît pas : les bons identifiants prêts, le bilan ne part pas (40 sur 40). Aléatoire sous Linux, rare sous macOS ; aucune perte sur un dépôt de 200 octets ni après le seuil de 10 refus. Le bilan reste en file. La version du cabinet (`d43350a`) refuse aussi sans lire le corps et n'émet aucune autre requête que le dépôt : **concernée par lecture du code, non mesurée** |
+| P7 | `transactionFile` conclut sur `request.onsuccess`, pas sur `transaction.oncomplete`. Un échec au commit (quota) annonce « déposé sur le PC : null » en vert, sans rien sur le PC **ni en file** (mesuré par une transaction avortée à la main, hors suite) |
+| P5 | File illisible : `listerFile` rend `[]`. « Réessayer » annonce « Tout est déposé sur le PC. » avec des bilans en attente ; l'export annonce « … et déposé sur le PC : null », PC éteint compris |
+| P1 | Réponse perdue après écriture : doublon `-2`, sans un mot à l'écran |
+| P2 | Deux onglets écoulent la même file : doublon `-2` |
+| P3 | Export pendant un écoulement : le bilan attend la relance suivante et l'écran dit « le PC refuse le dépôt (cause inconnue) », alors que le PC va bien |
+| P4 | Le bandeau orange « Envoi au PC différé » reste affiché après le départ réussi du bilan |
+| P6 | Page rechargée PC éteint : page d'erreur de Chrome, aucun compteur visible ; les bilans restent en file |
+| P8 | Ligne coupée pendant l'envoi alors que `/sante` répond : « le PC refuse le dépôt (serveur injoignable) », deux affirmations contraires |
+| P9 | Un message d'erreur persistant affiché moins de 6 s après un succès est masqué par la minuterie de ce succès (`annoncer` ne l'annule que pour un message non persistant) ; mesuré en isolant la fonction, hors suite |
+| P11 | Un refus définitif pendant une reprise retire le bilan de la file sans un mot ; « Réessayer » annonce « Tout est déposé sur le PC. » (lecture) |
+| P12 | Deux dépôts simultanés de bilans différents au même nom : l'un écrase l'autre, les deux sont annoncés déposés (mesuré sur les deux fonctions, pas à travers HTTP) |
+| P13 | Tablette endormie en plein envoi : le serveur répond 400 « Transfert interrompu », que la page tient pour un refus définitif (lecture) |
+| P14 | Le message de l'export porte sur la tournée et non sur ce bilan ; une copie tablette en échec fait dire « Rien n'a été enregistré » (lecture) |
+
+- **Piste pour P10 (serveur) :** lire et jeter le corps, borné au plafond de 30 Mo,
+  avant de fermer sur un refus (401, et par le même chemin 413 et 400 d'en-tête, **non
+  mesurés** : un 413 perdu serait retenté sans fin). À noter : à l'export, la demande
+  de licence précède le dépôt et provoque l'invite ; la reprise seule (bouton,
+  minuterie) n'en provoque aucune.
+- **Ordre proposé :** P10 d'abord s'il est confirmé au cabinet ; puis P7 et P5 (l'écran
+  affirme un dépôt qui n'a pas eu lieu), P1 et P2 (doublon chez un patient), enfin les
+  libellés.
+
+**Restes d'e1**, versés par la vérification finale (`docs/audits/C6-T11-e1.md`) :
+
+- *moyen* — un refusé retiré de la file moins de cinq secondes après le refus, Chrome tué
+  aussitôt : l'écran est muet à la réouverture. Ne le retirer que 10 s après le refus ;
+- *faible* — « C'est fait » confirmé pendant que la copie sur la tablette traîne : le bilan
+  n'est plus dans la liste. Le réinscrire à la fin de la copie ;
+- *faible* — deux onglets et `localStorage` plein puis libéré : une liste écrase l'autre.
+  Fusionner par identifiant après un échec d'écriture ;
+- *faible* — bilan hors file et stockage plein : plus rien après un rechargement. Le dire
+  dans le mode d'emploi.
+
+**Hors périmètre de C6-T11, à cadrer :**
+
+- la copie dans le dossier choisi sur la tablette remplace un fichier du même nom
+  (deux bilans d'un même patient le même jour) : cadré par C6-T10, e2 ;
+- un bilan qui échoue toujours (Blob illisible, envoi de plus de 20 s) retient ceux
+  qui le suivent dans la file ;
+- `navigator.storage.persist()` contre l'éviction du stockage de la tablette.
+
+### C6-T13 — Le serveur ne démarre jamais à côté d'un autre
+
+> **Codée et auditée CONFORME le 23 décembre 2026**, sur la branche `c6-t13-port-tenu` : contrat
+> `docs/contrats/C6-T13.md`, audit `docs/audits/C6-T13.md` (trois constats de texte, corrigés).
+> Pas encore fusionnée. Vue à la répétition du jour J (`docs/essais/C1-T4b-repetition-ci.md`).
+>
+> **Fusion avec `c9-t4-paquet-propre` :** conflit sur `docs/Mode_emploi.md`. Prendre la version de
+> C9-T4 et porter les **deux** textes dans `docs/exploitation.md` : la ligne « Port 8000 indisponible »
+> du tableau des messages, et la ligne `port-indisponible` de la table des motifs.
+
+- **Effort :** S
+- **Process :** Allégé + audit — touche au démarrage du serveur : un refus à tort prive le cabinet de dépôt.
+- **Dépendances :** C6-T11 e2 (même fichier) ; à fusionner après elle, après le jour J.
+- **Périmètre :** `serveur/serveur.py` (`ServeurBilan`, `demarrer`), `installer-demarrage.ps1`
+- **Constat :** sous Windows, le port tenu par un autre serveur fait échouer la double pile, le repli en
+  IPv4 réussit, et deux serveurs répondent : l'un à `localhost`, l'autre à la tablette. L'inverse existe
+  aussi : la double pile s'ouvre par-dessus un serveur en IPv4 seul.
+- **Travail :** sous Windows, essayer les deux familles et refuser sur `EADDRINUSE` seulement ; garder le
+  repli pour toute autre erreur ; écrire `DEMARRAGE_REFUSE refus motif=port-indisponible` ; arrêter
+  l'installateur si le port reste tenu. `SO_EXCLUSIVEADDRUSE` est écarté sur mesures : il refuserait un
+  cabinet où un logiciel n'écoute que sur la boucle locale.
+- **Critères d'acceptation :** refus face à un serveur en double pile ou en IPv4 ; démarrage face à un
+  logiciel limité à `127.0.0.1` ou `::1` ; relance immédiate au premier essai ; mutations du contrat ;
+  CI Windows verte, tests joués et non sautés.
+- **À voir à part :** C6-T14, ci-dessous.
+
+### C6-T14 — Un serveur arrêté en erreur repart tout seul
+
+> **Codée, auditée, CI verte le 23 décembre 2026** sur la branche `c6-t14-relance` (base `repetition-ensemble-23`), à
+> fusionner après elle, après le jour J : contrat `docs/contrats/C6-T14.md`, audit
+> `docs/audits/C6-T14.md`. D1 (relancer aussi un refus de démarrer) prise par défaut, à confirmer.
+
+- **Effort :** S
+- **Process :** Allégé + audit — touche au démarrage du serveur et à la mise à jour.
+- **Dépendances :** C6-T13, C5-T2
+- **Constat :** avec les réglages de l'installateur, Windows ne relance **ni** un code 1, **ni** un
+  plantage, **ni** un processus tué (mesuré sur Windows Server 2022, 2025 et Windows 11 ARM64).
+  `-RestartCount` ne couvre que le programme introuvable. Le serveur restait arrêté jusqu'au prochain
+  démarrage du PC, alors que le mode d'emploi promet qu'il « se relance tout seul ».
+- **Travail :** un second déclencheur toutes les cinq minutes sur la tâche du serveur ; la bascule d'une
+  mise à jour arrête de force tout serveur relancé pendant la pose des fichiers.
+- **Reste dû :** l'essai après un vrai redémarrage du PC, sur Windows x64. Un cabinet déjà installé
+  n'obtient la relance qu'en rejouant l'installateur, le pilote compris.
+- **Restes de l'audit, à cadrer :** `maj.py` devrait refuser une tâche **désactivée** avant tout arrêt du
+  serveur (`existe()` la dit présente, puis `/Run` échoue) ; une tâche oubliée désactivée n'apparaît ni
+  sur `/etat` ni dans `technique.log`.
+
+### C6-T15 — Aucun PDF vide n'est annoncé comme réussi
+
+> **Ouverte et codée le 24 décembre 2026** sur la branche `c6-t15-capture-limite` (base
+> `c6-t14-relance`), à fusionner après elle, après le jour J : contrat `docs/contrats/C6-T15.md`.
+
+- **Effort :** S
+- **Process :** Allégé + audit — l'export est le geste qui conserve un bilan.
+- **Dépendances :** C6-T10, C6-T11 (même fonction)
+- **Constat :** au-delà d'une certaine surface, Safari perd l'image du bilan **sans lever d'erreur** : trois
+  pages vides, annoncées « déposé sur le PC ». Reproduit sous WebKit avec la borne des iPad d'avant
+  iPadOS 18, simulée ; jamais constaté sur un vrai appareil.
+- **Second constat, trouvé par l'audit et présent en production :** une tablette tournée pendant la capture
+  donnait un PDF sans la fin du bilan, annoncé réussi. Reproduit sous WebKit et Chromium.
+- **Travail :** relire la capture, recommencer plus petit quand elle est perdue, la refaire quand la page a
+  changé, refuser sinon ; contrôler chaque page avant de l'ajouter au PDF.
+- **Reste dû :** l'essai sur un vrai iPad, qui couvrira aussi l'Apple Pencil, la pose du certificat et la
+  conservation du stockage par Safari après plusieurs jours sans visite.
+- **À voir à part :** sous Safari, les trois champs « Pointure » sortent en très petit dans le PDF.
 
 ---
 
@@ -1976,6 +2363,22 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 
 ### C7-T3 — Vérifier la file d'attente dans un vrai navigateur
 
+> **C7-T3a livrée sur branche le 22 décembre 2026** (`c7-t3-file-navigateur`, à
+> fusionner après le jour J) : contrat `docs/contrats/C7-T3.md`, mises en échec
+> `docs/audits/C7-T3a-mises-en-echec.md`. `tests/test_file_navigateur.js` pilote un
+> vrai Chrome contre le vrai `serveur.py`, en bac à sable et en HTTPS, et tourne en
+> intégration continue sous Linux et Windows.
+>
+> **C7-T3 reste ouverte : l'essai à la main sur la tablette du cabinet reste dû.**
+> La suite ne juge ni Android, ni le toucher, ni un vrai Wi-Fi, ni l'installation
+> de l'autorité sur la tablette, ni l'éviction du stockage.
+>
+> **Sa procédure est écrite** (C3-T4) : bloc F de la liste de contrôle de
+> `docs/recette-installation.md` (serveur arrêté puis relancé, Chrome fermé, Wi-Fi
+> coupé), avec la date, la version, la tablette et Chrome à consigner. Elle ne couvre
+> ni l'éviction du stockage ni les cas du §12 du contrat C6-T11 (mot de passe changé,
+> mise en veille, stockage presque plein).
+
 - **Effort :** S
 - **Process :** Direct — essai manuel sur la tablette du cabinet, à consigner.
 - **Dépendances :** aucune
@@ -1988,6 +2391,13 @@ devient un appel de support, et un appel de support consomme la marge du mois.
   version.
 
 ### C7-T4 — Recette du parc en intégration continue
+
+> **État : écrite le 22 décembre 2026, sur la branche `c7-t4-recette-parc`, pas fusionnée.** Les
+> vrais paquets d'un client sont installés sur un Windows neuf, mis à jour par la tâche SYSTEM,
+> ramenés en arrière puis retirés : vingt-trois constats et sept mises en échec, à la demande
+> (`docs/audits/C7-T4-mises-en-echec.md`). Ce que cette recette ne prouvera jamais reste dû aux
+> fiches sur machine virtuelle (`docs/contrats/C7-T4.md`, §4). Un défaut du produit relevé en
+> chemin, à l'étape 3 de l'installateur, est consigné en fin de contrat.
 
 - **Effort :** M
 - **Process :** Allégé — intégration continue, hors du chemin d'exécution du cabinet.
@@ -2190,6 +2600,27 @@ devient un appel de support, et un appel de support consomme la marge du mois.
 - **Critères d'acceptation :** un PEM doublé, quel que soit son reste modulo 3, rend
   `None` pour les trois lecteurs (`lire_debut_certificat`, `lire_certificat`,
   `charger_certificat`) ; aucun certificat valide du corpus n'est refusé.
+- **Contrat :** `docs/contrats/C7-T8.md`. **Mises en échec :**
+  `docs/audits/C7-T8-mises-en-echec.md`.
+- **Fait le 20 décembre 2026** sur la branche `c7-t8-pem-strict`, **non fusionnée** : gel
+  jusqu'à la mise à niveau du pilote (C1-T4b), critère A13. CI verte, sept jobs, run
+  50655072269 (commit `619900e`).
+  - [x] `_der_du_pem` (`serveur/serveur.py`) : un seul bloc `CERTIFICATE`, base64 strict,
+        mêmes règles de cadre que `certificat.der_unique`, sans valider le DER ; plus aucun
+        appel au décodeur laxiste de `ssl` dans `serveur/`.
+  - [x] `LecturePemStricte` (`tests/test_serveur.py`) : trois restes modulo 3 ancrés, LF et
+        CRLF, formes légitimes et fautives, accord des deux lecteurs sur le même corpus.
+  - [x] Mises en échec M1 à M7 (3.9 et 3.14, avec et sans `-O`) ; M3c écartée, équivalente.
+  - [x] `certificat.py` : commentaire seul. Aucune dépendance ajoutée.
+  - Hors périmètre consigné : un fichier doublé reste servi par OpenSSL
+    (`load_cert_chain`) alors que le lecteur Python le dit « inconnu ».
+  - [x] Audit **CONFORME** (`docs/audits/C7-T8.md`, 0 constat, 3 observations) ; garde de
+        confidentialité rejouée sur la branche avec la fiche du prospect (aucun saut).
+  - [ ] Fusion dans `main` **après** la mise à niveau du pilote, puis CI de `main`.
+  - Relevé en passant, préexistant sur `main` : sous le Python 3.9.6 du Mac,
+    `test_liens_servis.ConfinementServi.test_u8_jonction_simulee_invisible_a_islink` et
+    `test_logo.ConfinementLogo.test_jonction_invisible_a_islink` échouent (simulation de
+    jonction Windows) ; verts en CI 3.9. À ouvrir en tâche C7 si cela se confirme.
 
 ---
 
@@ -2371,6 +2802,47 @@ détermine le prix du setup **et** le plafond de croissance.
   révision annuelle.
 - **Critères d'acceptation :** la réponse est écrite dans les CGV et tarifée.
 
+### C9-T4 — Le paquet d'un client ne porte rien d'un autre, et dit vrai
+
+> **État : cadrée le 23 décembre 2026** (contrat `docs/contrats/C9-T4.md`, branche
+> `c9-t4-paquet-propre`), rien n'est écrit. Deux livraisons : **e1** (page de secours
+> selon le client, mode d'emploi du praticien, partie technique hors du paquet,
+> `docs/PAQUET.txt`, garde dérivée du paquet fabriqué) et **e2** (dérogation de
+> chiffrement reconduite au double-clic, sur un mot tapé et consigné).
+> **Préalable à l'envoi au premier client hors pilote**, avec D-O1 et D-O2.
+
+- **Effort :** M (e1 : M ; e2 : S)
+- **Process :** Complet — textes et code installés chez un client.
+- **Dépendances :** C3-T3e, C3-T4, C9-T2
+- **Périmètre :** `outils/faire-paquet.sh`, `outils/paquet/`, `docs/Mode_emploi.md`,
+  `docs/LISEZMOI.txt`, `docs/exploitation.md`, `installer-poste.ps1`, trois messages
+  du formulaire
+- **Travail :** retirer du paquet les valeurs, le formulaire de secours et les
+  consignes du cabinet pilote ; ne donner au praticien que des gestes possibles sur un
+  PC sans Python ; dire quel paquet est posé. Le pilote garde sa fiche de secours à
+  l'octet, et `maj.py` ne change pas.
+- **Critères d'acceptation :** le paquet d'un client fictif ne contient aucune valeur
+  du pilote, lue dans le commit en production et jamais écrite dans le test ; les
+  versions installées acceptent le paquet neuf ; un PC en dérogation se réinstalle au
+  double-clic, avec une ligne consignée de plus.
+
+**Gestes et restes, après l'audit et la revue** (`docs/audits/C9-T4.md`, `docs/revues/C9-T4.md`) :
+
+- [ ] **Remettre la feuille du cabinet au pilote** (adresse, dossier des bilans, dossier de
+  l'application, numéro du support) **avant la première mise à jour qui suit le jour J** :
+  son mode d'emploi n'aura plus ni adresse ni dossier.
+- [ ] **Droit de distribuer le dessin de l'onglet** (`formulaire/images/favicon.jpeg`) à
+  d'autres cabinets : à trancher par Baptiste avant le premier envoi ; `TIERS.md` n'en dit
+  rien. Ses métadonnées sont retirées, mais l'historique public garde l'ancien fichier, et
+  `docs/contrats/C2-T1.md` le tient à tort pour non identifiant.
+- [ ] **À la fusion de `c7-t4-recette-parc` :** son atelier (`ecrire_l_atelier`,
+  `tests/recette/fabriquer.py`) doit écrire le `schema.json` du client, sinon le paquet poste
+  nu est refusé.
+- Hors d'un dépôt Git, les fichiers non suivis ne sont pas vérifiés : seulement signalé.
+- Un dossier vide non suivi sous `formulaire/` ou `serveur/` part encore dans le paquet.
+- La garde des valeurs du pilote cherche des valeurs exactes (audit O1) ; `BILAN_COMMIT`
+  n'est pas contrôlé (O2).
+
 ---
 
 ## C10 — Hors périmètre V2
@@ -2405,6 +2877,7 @@ C3-T2 certificat ──► C3-T3 installateur ──► C3-T4 recette
 C5-T1 signature ──► C5-T2 client de MAJ ──► C5-T3 publication
 C8-T1a licence signée ──► C8-T1b renouvellement (après C5-T3, D9, D-M3)
 C9-T1 feuille de route ──► C9-T2 atelier ──► C9-T3 politique
+C3-T4 recette ──► C9-T4 paquet propre ──► premier client hors pilote
 C6, C7 au fil de l'eau, chaque tâche avec ses tests
 ```
 

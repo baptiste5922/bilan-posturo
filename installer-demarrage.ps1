@@ -283,18 +283,42 @@ Write-Host "Dossier des bilans : inscriptible par SYSTEM."
 # l'ancien serveur, d'avant les droits, continuerait de repondre.
 $existante = Get-ScheduledTask -TaskName $NOM_TACHE -ErrorAction SilentlyContinue
 if ($existante -and $existante.State -eq 'Running') {
-    Stop-ScheduledTask -TaskName $NOM_TACHE
-    $limiteArret = (Get-Date).AddSeconds(15)
-    while ((Get-Date) -lt $limiteArret -and
-           (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
-        Start-Sleep -Milliseconds 250
+    # Desactivee le temps de l'arret, sinon elle se relancerait pendant l'attente.
+    # Toujours reactivee : desactivee, elle ne demarrerait plus, meme avec le PC.
+    try {
+        Disable-ScheduledTask -TaskName $NOM_TACHE | Out-Null
+        Stop-ScheduledTask -TaskName $NOM_TACHE
+        $limiteArret = (Get-Date).AddSeconds(15)
+        while ((Get-Date) -lt $limiteArret -and
+               (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) {
+            Start-Sleep -Milliseconds 250
+        }
+    } finally {
+        Enable-ScheduledTask -TaskName $NOM_TACHE | Out-Null
     }
+}
+
+# Port encore tenu sur toutes les adresses : la tache serait refusee, tandis que la
+# fenetre ouverte repondrait a /sante et ferait croire l'installation reussie.
+if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
+    Where-Object { $_.LocalAddress -eq "::" -or $_.LocalAddress -eq "0.0.0.0" }) {
+    throw ("Le port $port est encore tenu, sans doute par un serveur lance a la main (fermer " +
+           "sa fenetre) ou par un autre programme (le fermer, ou changer de port). La tache " +
+           "existante, s'il y en a une, est arretee jusque-la. Relancer ensuite ce script.")
 }
 
 $action = New-ScheduledTaskAction -Execute $pythonw `
     -Argument ('"' + $serveur + '"') -WorkingDirectory $racine
 
 $declencheur = New-ScheduledTaskTrigger -AtStartup
+
+# Un serveur tombe repart en cinq minutes au plus : ni un plantage, ni un processus
+# tue, ni un code de sortie 1 ne sont relances par -RestartCount, qui ne couvre que
+# le programme introuvable (mesure, C6-T14). Serveur vivant : la demande est ignoree
+# (IgnoreNew). Pour l'arreter durablement : Disable-ScheduledTask, puis Stop.
+$declencheurRelance = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) `
+    -RepetitionInterval (New-TimeSpan -Minutes 5) `
+    -RepetitionDuration (New-TimeSpan -Days 7300)
 
 $reglages = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew `
@@ -304,7 +328,7 @@ $reglages = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
 Register-ScheduledTask -TaskName $NOM_TACHE -Action $action `
-    -Trigger $declencheur -Principal $principal -Settings $reglages `
+    -Trigger @($declencheur, $declencheurRelance) -Principal $principal -Settings $reglages `
     -Description "Serveur du bilan posturologique. Demarre avec le PC." `
     -Force | Out-Null
 

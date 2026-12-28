@@ -450,13 +450,24 @@ class TaillesEtDelais(Hebergement):
         self.assertEqual(exception.octets_recus, 10)
 
     def test_des_en_tetes_lents_ne_laissent_aucun_minuteur_ni_fil(self):
-        import threading
         self.heb.routes["/essai/stable.zip"] = faux.corps(b"ok")
-        avant = threading.active_count()
+        avant = set(threading.enumerate())
         for _ in range(5):
-            self.telecharger()
+            # Un délai total bien plus long que l'attente ci-dessous : un minuteur
+            # oublié vit encore quand elle expire, il ne peut pas s'éteindre seul.
+            self.telecharger(total=60)
             os.remove(self.destination)
-        self.assertLessEqual(threading.active_count(), avant)
+        # Le faux hébergement sert chaque connexion dans un fil qui peut survivre un
+        # instant à la réponse reçue : compter les fils aussitôt jugeait le serveur
+        # d'essai et non le client (intermittent). On laisse ces fils finir, puis on
+        # n'en admet aucun de NOUVEAU.
+        limite = time.monotonic() + 5
+        while True:
+            restes = [fil for fil in threading.enumerate() if fil not in avant]
+            if not restes or time.monotonic() > limite:
+                break
+            time.sleep(0.01)
+        self.assertEqual(restes, [], "des fils ou des minuteurs restent : %r" % restes)
 
     def test_le_delai_total_court_aussi_avant_la_reponse(self):
         self.heb.routes["/essai/stable.zip"] = faux.muet(10)

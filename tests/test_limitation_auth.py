@@ -620,7 +620,7 @@ def problemes_sommeil(arbre):
     return problemes
 
 
-VERROUS = ("_verrou_auth", "_verrou_journal", "_verrou_compteurs")
+VERROUS = ("_verrou_auth", "_verrou_journal", "_verrou_compteurs", "_verrou_depot")
 
 
 def problemes_verrous(arbre):
@@ -644,10 +644,10 @@ def problemes_verrous(arbre):
                     problemes.append("{} sous {} (ligne {})".format(
                         "time.sleep" if appelle_sleep(n) else "attendre()",
                         "+".join(tenus), n.lineno))
-    # Ancrages : les trois verrous existent et sont pris.
+    # Ancrages : les quatre verrous existent et sont pris.
     if vus["_verrou_auth"] < 2:
         problemes.append("ancrage : _verrou_auth pris moins de deux fois")
-    for nom in ("_verrou_journal", "_verrou_compteurs"):
+    for nom in ("_verrou_journal", "_verrou_compteurs", "_verrou_depot"):
         if vus[nom] < 1:
             problemes.append("ancrage : {} jamais pris".format(nom))
     return problemes
@@ -704,6 +704,7 @@ class GardesStructurelles(unittest.TestCase):
                 ("noter_echec_authentification", "_verrou_auth", "attendre(1.0)"),
                 ("noter_echec_authentification", "_verrou_auth", "time.sleep(1.0)"),
                 ("journaliser_technique", "_verrou_journal", "attendre(1.0)"),
+                ("traiter_post", "_verrou_depot", "time.sleep(1.0)"),
                 ("marquer_activite", "_verrou_compteurs", "time.sleep(1.0)")):
             with self.subTest(fonction=fonction, verrou=verrou):
                 muté = injecter(arbre_serveur(), fonction, instruction,

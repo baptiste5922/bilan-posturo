@@ -1478,7 +1478,10 @@ class TestFil(unittest.TestCase):
     def jouer(self, tours, entretien, reemission, veille, **kwargs):
         with unittest.mock.patch.object(serveur, "entretenir_journaux", entretien), \
                 unittest.mock.patch.object(serveur, "reemettre_si_due", reemission), \
-                unittest.mock.patch.object(serveur, "veiller_certificat", veille):
+                unittest.mock.patch.object(serveur, "veiller_certificat", veille), \
+                unittest.mock.patch.object(serveur, "veiller_licence"):
+            # Non doublée, la veille de la licence écrit dans le technique.log
+            # du dépôt.
             arret = ArretSimule(tours)
             serveur.boucle_purge_periodique(arret, attente=1, **kwargs)
         return arret
@@ -1577,6 +1580,9 @@ class TestFilEtVeille(banc_certificat.Banc):
                 unittest.mock.patch.dict(
                     serveur._VEILLE_CERTIFICAT, {"etat": None, "mono": None}),
                 unittest.mock.patch.object(serveur, "entretenir_journaux"),
+                # Elle n'écrit qu'au premier passage du processus : non doublée, le
+                # compte ci-dessous dépendrait de l'ordre des tests.
+                unittest.mock.patch.object(serveur, "veiller_licence"),
                 unittest.mock.patch.object(
                     serveur, "journaliser_technique",
                     lambda e, d="": ecrites.append((e, d)))):

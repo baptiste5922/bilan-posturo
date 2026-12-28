@@ -294,7 +294,7 @@ class SignalementDuRefus(Arborescence):
 
     def test_chaque_motif_a_son_message_et_ses_deux_lignes(self):
         messages = set()
-        for motif in sorted(serveur.MOTIFS_REFUS_DEMARRAGE):
+        for motif in sorted(serveur.MOTIFS_REFUS_RACINE_WEB):
             with self.subTest(motif=motif):
                 for chemin in (self.journal, self.technique):
                     if os.path.exists(chemin):
@@ -309,7 +309,7 @@ class SignalementDuRefus(Arborescence):
                 self.assertRegex(
                     lignes[0],
                     r"^\S+ DEMARRAGE_REFUSE refus motif={}$".format(motif))
-        self.assertEqual(len(messages), len(serveur.MOTIFS_REFUS_DEMARRAGE))
+        self.assertEqual(len(messages), len(serveur.MOTIFS_REFUS_RACINE_WEB))
 
     def test_le_message_nomme_le_dossier_et_le_geste(self):
         self.assertIn("formulaire", self.signaler("racine-cabinet"))
@@ -331,7 +331,7 @@ class SignalementDuRefus(Arborescence):
         self.assertEqual(len(lignes), 1)
 
     def test_aucun_chemin_dans_le_journal_technique(self):
-        for motif in serveur.MOTIFS_REFUS_DEMARRAGE:
+        for motif in serveur.MOTIFS_REFUS_RACINE_WEB:
             self.signaler(motif)
         texte = lire(self.tmp, "technique.log")
         self.assertNotIn(self.tmp, texte)
@@ -421,7 +421,7 @@ class Gardes(unittest.TestCase):
                                       "un retour doit être une constante")
                 if noeud.value.value is not None:
                     rendus.add(noeud.value.value)
-        self.assertEqual(rendus, set(serveur.MOTIFS_REFUS_DEMARRAGE))
+        self.assertEqual(rendus, set(serveur.MOTIFS_REFUS_RACINE_WEB))
 
     def test_g1_la_fonction_rend_aussi_none(self):
         # Ancrage : sans un `return None` explicite, la garde ci-dessus

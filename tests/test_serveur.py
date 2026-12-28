@@ -32,6 +32,7 @@ import unittest.mock
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "serveur"))
 
+import certificat
 import serveur
 
 # Garde-fou, pas un correctif (constat de revue C2-T1) : serveur.CONFIG
@@ -1154,6 +1155,150 @@ class LecteurCertificat(unittest.TestCase):
         # Absent, et un dossier à la place d'un fichier.
         self.assertEqual(serveur.lire_certificat(os.path.join(self.dossier, "absent")), vide)
         self.assertEqual(serveur.lire_certificat(self.dossier), vide)
+
+
+class LecturePemStricte(unittest.TestCase):
+    """Un fichier de certificat ne se lit que s'il contient UN SEUL bloc
+    CERTIFICATE, au base64 strict (C7-T8).
+
+    Le défaut vivait dans `ssl.PEM_cert_to_DER_cert` : elle décode sans contrôle
+    et s'arrête au premier `=` de bourrage. Un PEM écrit deux fois rendait alors
+    le premier certificat, ou rien, selon que la longueur du DER vaut 1, 2 ou 0
+    modulo 3. Le corpus porte donc les TROIS restes, et un test l'ancre : un
+    corpus qui n'en couvre qu'un seul ne voit rien.
+    """
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp(prefix="bilan-test-pem-")
+        self.addCleanup(shutil.rmtree, self.dossier, ignore_errors=True)
+
+    @staticmethod
+    def certificats_par_reste():
+        """Pour chaque reste modulo 3, le premier DER qui le porte."""
+        choisis = {}
+        for remplissage in range(8):
+            octets = faux_certificat(adresses=("192.0.2.7",), remplissage=remplissage)
+            choisis.setdefault(len(octets) % 3, octets)
+        return choisis
+
+    def ecrire(self, texte):
+        # En binaire : en mode texte, Windows convertirait le LF en CRLF et le
+        # cas CRLF n'existerait plus ailleurs qu'en CI Windows.
+        chemin = os.path.join(self.dossier, "certificat.pem")
+        with open(chemin, "wb") as f:
+            f.write(texte.encode("ascii"))
+        return chemin
+
+    @staticmethod
+    def en_crlf(texte):
+        return texte.replace("\n", "\r\n")
+
+    def corpus_de_formes(self, octets):
+        """Toutes les formes que les deux lecteurs doivent juger pareil, pour un
+        DER : (nom, texte, lisible). Jamais recopié de `der_unique` : le test
+        d'accord compare les deux lecteurs sur ce corpus."""
+        pem = ssl.DER_cert_to_PEM_cert(octets)
+        lignes = pem.split("\n")          # BEGIN, corps..., END, ""
+        entete, corps, pied = lignes[0], lignes[1:-2], lignes[-2]
+        cas = [
+            ("simple", pem, True),
+            ("sans fin de ligne finale", pem.rstrip("\n"), True),
+            ("crlf", self.en_crlf(pem), True),
+            ("crlf sans fin de ligne finale", self.en_crlf(pem).rstrip("\r\n"), True),
+            ("suivi d'une ligne vide", pem + "\n", True),
+            ("doublé", pem * 2, False),
+            ("doublé en crlf", self.en_crlf(pem) * 2, False),
+            ("texte avant", "du texte\n" + pem, False),
+            ("texte après", pem + "du texte\n", False),
+            ("second BEGIN dans le bloc",
+             "\n".join([entete, entete] + corps + [pied, ""]), False),
+            ("END en trop après le bloc", pem + pied + "\n", False),
+            ("autre type",
+             pem.replace("CERTIFICATE", "PRIVATE KEY"), False),
+            ("BEGIN sans END", "\n".join([entete] + corps + [""]), False),
+            ("corps vide", "\n".join([entete, pied, ""]), False),
+            ("hors alphabet",
+             "\n".join([entete, corps[0][:10] + "*" + corps[0][11:]]
+                       + corps[1:] + [pied, ""]), False),
+            # Quatre caractères hors alphabet gardent la longueur d'un multiple de
+            # quatre : un décodeur non strict les ignore et rend le DER d'origine.
+            ("hors alphabet, par quatre",
+             "\n".join([entete, corps[0][:10] + "****" + corps[0][10:]]
+                       + corps[1:] + [pied, ""]), False),
+            ("bourrage suivi de données",
+             "\n".join([entete] + corps + ["AA==", "AAAA", pied, ""]), False),
+        ]
+        return cas
+
+    def lire_quatre(self, chemin):
+        return (serveur.lire_debut_certificat(chemin),
+                serveur.lire_certificat(chemin),
+                serveur.charger_certificat(chemin),
+                serveur.empreinte_certificat(chemin))
+
+    def test_les_trois_restes_sont_couverts(self):
+        # Garde du corpus : sans les trois restes, le test du PEM doublé redevient
+        # aveugle à ce que le reste 1 ou 2 laissait passer.
+        choisis = self.certificats_par_reste()
+        self.assertEqual({len(d) % 3 for d in choisis.values()}, {0, 1, 2})
+
+    def test_un_pem_double_n_est_jamais_lu(self):
+        for reste, octets in sorted(self.certificats_par_reste().items()):
+            pem = ssl.DER_cert_to_PEM_cert(octets)
+            # Témoin : le même DER, en bloc unique, se lit. Sans lui, un
+            # « rien » du doublé pourrait venir d'un DER que le parseur refuse.
+            seul = self.ecrire(pem)
+            self.assertEqual(serveur.lire_debut_certificat(seul),
+                             datetime.datetime(2026, 1, 1, tzinfo=UTC))
+            self.assertEqual(serveur.lire_certificat(seul)["adresses"],
+                             (ipaddress.ip_address("192.0.2.7"),))
+            for fin_de_ligne, texte in (("LF", pem * 2),
+                                        ("CRLF", self.en_crlf(pem) * 2)):
+                with self.subTest(reste=reste, fin_de_ligne=fin_de_ligne):
+                    chemin = self.ecrire(texte)
+                    debut, lu, charge, empreinte = self.lire_quatre(chemin)
+                    self.assertIsNone(debut)
+                    self.assertEqual(lu, {"expire_le": None, "adresses": ()})
+                    self.assertIsNone(charge["expire_le"])
+                    self.assertIsNone(charge["valide_depuis"])
+                    self.assertEqual(charge["empreinte"], "indisponible")
+                    self.assertEqual(empreinte, "indisponible")
+
+    def test_un_certificat_legitime_est_toujours_lu(self):
+        legitimes = ("simple", "sans fin de ligne finale", "crlf",
+                     "crlf sans fin de ligne finale", "suivi d'une ligne vide")
+        for reste, octets in sorted(self.certificats_par_reste().items()):
+            for nom, texte, lisible in self.corpus_de_formes(octets):
+                if nom not in legitimes:
+                    continue
+                with self.subTest(reste=reste, forme=nom):
+                    self.assertTrue(lisible)
+                    chemin = self.ecrire(texte)
+                    self.assertEqual(serveur._der_du_fichier(chemin), octets)
+                    self.assertIsNotNone(serveur.lire_debut_certificat(chemin))
+
+    def test_les_formes_fautives_sont_refusees(self):
+        for reste, octets in sorted(self.certificats_par_reste().items()):
+            for nom, texte, lisible in self.corpus_de_formes(octets):
+                if lisible:
+                    continue
+                with self.subTest(reste=reste, forme=nom):
+                    chemin = self.ecrire(texte)
+                    self.assertIsNone(serveur._der_du_fichier(chemin))
+                    self.assertIsNone(serveur.lire_debut_certificat(chemin))
+
+    def test_le_serveur_lit_ce_que_lit_la_reemission(self):
+        # Deux définitions de « ce fichier est un certificat » existent : celle
+        # du serveur, qui ne doit pas importer `certificat` au démarrage, et
+        # celle de la réémission. Rien ne les lie que ce test.
+        for reste, octets in sorted(self.certificats_par_reste().items()):
+            for nom, texte, _ in self.corpus_de_formes(octets):
+                with self.subTest(reste=reste, forme=nom):
+                    try:
+                        attendu = certificat.der_unique(texte, "CERTIFICATE")
+                    except certificat.ReemissionRefusee:
+                        attendu = None
+                    self.assertEqual(serveur._der_du_pem(texte), attendu)
 
 
 class VerdictAdresse(unittest.TestCase):

@@ -54,6 +54,18 @@ nouveau y soit saisi.
 `600`) : c'est le seul moment où ce fichier est modifié, et c'est toujours un
 geste volontaire sur la machine du cabinet.
 
+**Identité importée (C3-T3d d3).** `python3 serveur/serveur.py --config --identite
+<fichier>` n'a pas besoin de la saisie des sept champs : il lit l'identité dans
+un fichier préparé à l'atelier (`identite-cabinet.json`, `outils/atelier/LISEZMOI.md`).
+Le fichier doit peser 64 Kio au plus, être un objet JSON en UTF-8 dont les clés sont
+**exactement** celles du bloc `cabinet` (une clé en trop ou manquante est nommée, jamais
+sa valeur), toutes des chaînes, **praticien renseigné** ; sinon la commande rend 1,
+**sans rien demander et sans écrire** `config.json`. L'identifiant et le mot de passe
+sont, eux, toujours saisis (jamais importés) : le récapitulatif ne cite aucune valeur
+d'identité, seulement « Identité du cabinet importée (7 champs) ». `--identite` n'est admis
+qu'avec `--config` (sinon code 2). C'est l'étape 4 de `preparer-poste.ps1` (paquet « poste
+nu ») qui l'emploie.
+
 ## 3. Les sept champs
 
 | Champ | Rôle | Défaut |

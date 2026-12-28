@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(RACINE_DEPOT, "tests", "outils"))
 
 import paquet_signe  # noqa: E402
 import ed25519_essai  # noqa: E402
+from port_essai import port_libre  # noqa: E402
 
 GRAINE_A = bytes(range(32))
 GRAINE_B = bytes(range(100, 132))
@@ -126,13 +127,6 @@ def certificats():
 
 
 NOMS_CERTIFICATS = ("certificat.pem", "cle.pem", "autorite.crt", "autorite-cle.pem")
-
-
-def port_libre():
-    import socket
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def fabriquer_installation(base, avec_certificats=True, client="cabinet-01", port=None,

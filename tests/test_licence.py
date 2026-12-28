@@ -23,6 +23,7 @@ LICENSE_MIT_HISTORIQUE = RACINE / "LICENSE-MIT-HISTORIQUE"
 PACKAGE_JSON = RACINE / "package.json"
 README = RACINE / "README.md"
 TIERS = RACINE / "TIERS.md"
+EPINGLES = RACINE / "outils" / "installateur" / "epingles.json"
 
 COMMIT_FRONTIERE = "9339ee9"
 
@@ -212,6 +213,29 @@ class Tiers(unittest.TestCase):
         for attendu in ("jsPDF", "4.2.1", "html2canvas", "1.4.1", "MIT"):
             with self.subTest(attendu=attendu):
                 self.assertIn(attendu, texte)
+
+
+    def test_tiers_nomme_chaque_fourniture_epinglee_avec_sa_version(self):
+        # C3-T3e e3 : dérivé d'epingles.json, jamais d'une liste recopiée. Chaque fourniture du
+        # paquet poste nu a SA section, avec sa version et son fichier exacts : une version montée
+        # sans relire la licence de la nouvelle archive rougit ici.
+        epingles = json.loads(_lire(EPINGLES))
+        fournitures = [("Python", epingles["python"]["version"], epingles["python"]["fichier"])]
+        for roue in epingles["roues"]:
+            nom, version = roue["fichier"].split("-")[:2]
+            fournitures.append((nom, version, roue["fichier"]))
+        self.assertGreaterEqual(len(fournitures), 2)
+        sections = {}
+        for bloc in re.split(r"(?m)^## ", _lire(TIERS))[1:]:
+            sections.setdefault(bloc.split()[0], []).append(bloc)
+        for nom, version, fichier in fournitures:
+            with self.subTest(nom):
+                self.assertEqual(len(sections.get(nom, [])), 1, "section « ## %s »" % nom)
+                lignes = sections[nom][0].splitlines()
+                self.assertIn("- **Version :** %s" % version, lignes)
+                self.assertIn("- **Fichier :** `%s`" % fichier, lignes)
+                for rubrique in ("- **Licence :** ", "- **Site :** ", "- **Texte :** "):
+                    self.assertTrue([li for li in lignes if li.startswith(rubrique)], rubrique)
 
 
 class ControleDesMentionsContradictoires(unittest.TestCase):

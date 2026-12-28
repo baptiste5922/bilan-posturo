@@ -583,6 +583,20 @@ class PaquetSigne(unittest.TestCase):
         self.assertIn("schema.json", resultat.stderr)
         self._aucun_fichier_de_signature(archive)
 
+    def test_paquet_fabrique_pour_un_autre_client(self):
+        # Même schéma, autre client : seul docs/PAQUET.txt les distingue (C9-T4).
+        for nom, ecrit in (("autre-client", b"client : cabinet-02\n"),
+                           ("deux-clients", b"client : cabinet-01\nclient : cabinet-02\n"),
+                           ("prefixe", b"client : cabinet-012\n"), ("sans-paquet-txt", None)):
+            with self.subTest(nom):
+                archive = self._variante(
+                    nom, **({"supprimer": ("docs/PAQUET.txt",)} if ecrit is None
+                            else {"remplacer": {"docs/PAQUET.txt": ecrit}}))
+                resultat = self.signer(archive, self.liste["cle"])
+                self.assertEqual(resultat.returncode, 1, resultat.stderr)
+                self.assertIn("PAQUET.txt", resultat.stderr)
+                self._aucun_fichier_de_signature(archive)
+
     def test_a15_manifeste_deja_present_n_est_jamais_ecrase(self):
         for suffixe in (OUTIL.SUFFIXE_MANIFESTE, OUTIL.SUFFIXE_SIGNATURE):
             with self.subTest(deja=suffixe):
