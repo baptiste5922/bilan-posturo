@@ -60,6 +60,11 @@ cles-editeur/
 # protocole, qui n'a pas à être publié sans son accord.
 fiche_presentation.html
 
+# Fiches préparées pour des cabinets hors pilote : schéma, thème, logo, identité
+# et aperçus. Tout le dossier reste sur le poste de l'éditeur, jamais dans le
+# dépôt public. Un sous-dossier par client, nommé `cabinet-NN`.
+fiches-privees/
+
 # Sortie par défaut de outils/reference-visuelle/produire.js (PDF et captures
 # d'écran d'un bilan témoin). Ces fichiers ne sont JAMAIS versionnés (C1-T4a,
 # D4) : une capture montre bien plus que le formulaire. `git add -f` reste
