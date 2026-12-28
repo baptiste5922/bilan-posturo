@@ -603,14 +603,14 @@ try {
     assert.strictEqual(rendre(casVersion, contexteMoteur.document, conteneurB).ok, false);
     assert.strictEqual(conteneurB.enfants.length, 0, "aucun nœud inséré malgré le refus (version inconnue)");
 
-    const casTypeEcarte = { version_schema: 1, blocs: [{ cle: "x", champs: [{ cle: "y", type: "liste", libelle: "Y" }] }] };
+    const casTypeEcarte = { version_schema: 1, blocs: [{ cle: "x", champs: [{ cle: "y", type: "nombre", libelle: "Y" }] }] };
     const refusType = validerSchema(casTypeEcarte);
     assert.ok(refusType.some((m) => /règle 7/.test(m)), "type écarté : règle 7 attendue");
     const conteneurC = conteneurVide();
     assert.strictEqual(rendre(casTypeEcarte, contexteMoteur.document, conteneurC).ok, false);
     assert.strictEqual(conteneurC.enfants.length, 0, "aucun nœud inséré malgré le refus (type écarté)");
 
-    console.log("2. trois schémas cassés (clé racine en trop, version inconnue, type « liste ») : "
+    console.log("2. trois schémas cassés (clé racine en trop, version inconnue, type « nombre ») : "
         + "refusés en nommant la règle, aucun nœud inséré");
 
     // --- Constat n°3 de l'audit C1-T3 : un champ sans `cle` ne doit jamais

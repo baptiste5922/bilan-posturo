@@ -154,6 +154,19 @@ textarea {
     overflow-y: hidden;      
 }
 
+/* Menu déroulant (type « liste », C1-T8). */
+select {
+    min-height: 42px;
+    max-width: 400px;
+    padding: 8px 14px;
+    font-size: 15px;
+    font-family: Arial, sans-serif;
+    color: var(--texte);
+    background-color: #FFFFFF;
+    border: 2px solid var(--bordure);
+    border-radius: 6px;
+}
+
 #patient_infos {
     background-color: #E2DDD3;  
     padding: 20px;

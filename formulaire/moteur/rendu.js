@@ -37,6 +37,10 @@
  *     zone-texte  <label class="titre_section" for="CLE">LIBELLE:</label>
  *                 <textarea id="CLE" class="input-auto-grow"></textarea>
  *                 <br>
+ *     liste       (version 3) <label class="titre_section" for="CLE">LIBELLE</label>
+ *                 <select id="CLE"><option value="">INDICATION</option>
+ *                 <option value="VALEUR">OPT_LIBELLE</option>…</select>
+ *                 <br>
  *     case        <label class="checkbox-label"><input type="checkbox"
  *                 id="CLE"><span class="custom-checkbox"></span> LIBELLE</label>
  *                 <br>
@@ -123,14 +127,15 @@
 
 // Versions du format de schéma que ce moteur sait lire (règle 2). La version 1
 // est celle du cabinet pilote et se rend exactement comme avant C1-T6 ; la
-// version 2 ajoute le type "grille". Ajouter une version, c'est une décision
+// version 2 ajoute le type "grille", la version 3 le type "liste". Ajouter une version, c'est une décision
 // de format (docs/schema-formulaire.md §5.1), jamais un détail de ce fichier.
-const VERSIONS_CONNUES = [1, 2];
+const VERSIONS_CONNUES = [1, 2, 3];
 // Les sept types de la version 1 : la liste de référence de la version 1, que
 // le type de la version 2 n'allonge pas (un document de version 1 ne peut pas
 // contenir de grille, règle 16).
 const TYPES_RETENUS = ["texte", "zone-texte", "date", "case", "radio", "tableau", "image-annotable"];
 const TYPES_VERSION_2 = ["grille"];
+const TYPES_VERSION_3 = ["liste"];
 const DISPOSITIONS_FERMEES = ["empilee", "en-ligne", "en-ligne-bas", "atcd", "chaussures"];
 const TITRE_APPARENCES_FERMEES = ["h3", "label", "label_bloc"];
 const APPARENCES_IMAGE_FERMEES = ["squelette", "encadree"];
@@ -140,10 +145,16 @@ const APPARENCES_IMAGE_FERMEES = ["squelette", "encadree"];
 // encre » (`index-v1.html:306-311`). Sans elle, le moteur inversait l'ordre
 // des deux — défaut visible au PDF, constat du 19 octobre 2026.
 const APPARENCES_CASE_FERMEES = ["titre_avant"];
-const TYPES_AVEC_CLE_OBLIGATOIRE = ["texte", "zone-texte", "date", "case", "image-annotable"];
-const TYPES_AVEC_LIBELLE_OBLIGATOIRE = ["texte", "zone-texte", "date", "case", "tableau", "image-annotable"];
+const TYPES_AVEC_CLE_OBLIGATOIRE = ["texte", "zone-texte", "date", "case", "image-annotable", "liste"];
+const TYPES_AVEC_LIBELLE_OBLIGATOIRE = ["texte", "zone-texte", "date", "case", "tableau", "image-annotable", "liste"];
 const TYPES_AVEC_DEFAUT_AUTORISE = ["texte", "zone-texte", "date", "case"];
-const TYPES_AVEC_INDICATION_AUTORISEE = ["texte", "zone-texte"];
+const TYPES_AVEC_INDICATION_AUTORISEE = ["texte", "zone-texte", "liste"];
+
+// Liste (règle 22). Au-delà de trente entrées, un menu ne se parcourt plus au
+// doigt : c'est un champ `texte` qu'il faut.
+const LISTE_VALEURS_MIN = 2;
+const LISTE_VALEURS_MAX = 30;
+const ATTRIBUTS_OPTION_LISTE_CONNUS = new Set(["valeur", "libelle"]);
 
 // Grille (règles 17 à 20). Les bornes sont celles de la page : plus de 12
 // colonnes déborderait de #form-bilan, plus de 20 lignes ferait une grille plus
@@ -389,8 +400,13 @@ function validerChamp(champ, indexBloc, indexChamp, ids, erreurs, version) {
         return;
     }
 
+    if (champ.type === "liste" && version < 3) {
+        erreurs.push("règle 21 : le type « liste » n'existe qu'en version 3 du format, le document est en version " + version + " (" + position + ").");
+        return;
+    }
+
     if (typeof champ.type !== "string" ||
-        (TYPES_RETENUS.indexOf(champ.type) === -1 && TYPES_VERSION_2.indexOf(champ.type) === -1)) {
+        TYPES_RETENUS.concat(TYPES_VERSION_2, TYPES_VERSION_3).indexOf(champ.type) === -1) {
         erreurs.push("règle 7 : type de champ inconnu au " + position + " : " + champ.type);
         return;
     }
@@ -443,6 +459,10 @@ function validerChamp(champ, indexBloc, indexChamp, ids, erreurs, version) {
 
     if (champ.type === "grille") {
         validerGrille(champ, position, ids, erreurs);
+    }
+
+    if (champ.type === "liste") {
+        validerListe(champ, position, erreurs);
     }
 
     // Sur une grille, les trois interdits portent le numéro de la règle 19
@@ -512,6 +532,33 @@ function validerChamp(champ, indexBloc, indexChamp, ids, erreurs, version) {
     connuesIciAussi.add("titre_apparence");
     connuesIciAussi.add("titre_cle");
     avertirAttributsInconnus(champ, connuesIciAussi, position);
+}
+
+/**
+ * Règle 22 : les entrées d'une « liste » (version 3). `valeur` est ce que le
+ * brouillon retient : deux entrées de même valeur s'y confondraient, et la
+ * reprise afficherait la première. La valeur vide est celle de l'option « rien
+ * de choisi », que le rendu pose lui-même : elle est donc refusée ici.
+ */
+function validerListe(champ, position, erreurs) {
+    if (!Array.isArray(champ.valeurs) || champ.valeurs.length < LISTE_VALEURS_MIN || champ.valeurs.length > LISTE_VALEURS_MAX) {
+        erreurs.push("règle 22 : « valeurs » de la liste doit compter de " + LISTE_VALEURS_MIN + " à " + LISTE_VALEURS_MAX + " entrées (" + position + ").");
+        return;
+    }
+    const vues = new Set();
+    champ.valeurs.forEach(function (option, indexOption) {
+        const positionOption = position + ", option " + indexOption;
+        if (!estObjetSimple(option) || typeof option.valeur !== "string" || option.valeur === "" ||
+            typeof option.libelle !== "string" || option.libelle === "") {
+            erreurs.push("règle 22 : option de liste incomplète (" + positionOption + ") : valeur et libelle sont requis, en chaînes non vides.");
+            return;
+        }
+        if (vues.has(option.valeur)) {
+            erreurs.push("règle 22 : « valeur » dupliquée dans la liste (" + positionOption + ") : " + option.valeur);
+        }
+        vues.add(option.valeur);
+        avertirAttributsInconnus(option, ATTRIBUTS_OPTION_LISTE_CONNUS, positionOption);
+    });
 }
 
 /**
@@ -787,10 +834,10 @@ function verifierCleUnique(cle, position, ids, erreurs, regle, genre) {
  * fonctions de rendu savent effectivement construire.
  */
 const TYPES_COMPATIBLES_PAR_DISPOSITION = {
-    "empilee": ["texte", "zone-texte", "date", "case", "radio", "image-annotable"],
+    "empilee": ["texte", "zone-texte", "date", "case", "radio", "image-annotable", "liste"],
     "en-ligne": ["case", "radio"],
-    "en-ligne-bas": ["texte", "zone-texte", "date"],
-    "atcd": ["texte", "zone-texte", "date"],
+    "en-ligne-bas": ["texte", "zone-texte", "date", "liste"],
+    "atcd": ["texte", "zone-texte", "date", "liste"],
     "chaussures": ["texte", "case"]
 };
 
@@ -1094,7 +1141,7 @@ function separer(document, parent) {
     }
 }
 
-/** Contrôle de saisie seul (texte, date ou zone-texte), sans label ni <br>. */
+/** Contrôle de saisie seul (texte, date, zone-texte ou liste), sans label ni <br>. */
 function creerControleSaisie(document, champ) {
     if (champ.type === "zone-texte") {
         const zone = document.createElement("textarea");
@@ -1103,11 +1150,29 @@ function creerControleSaisie(document, champ) {
         if (champ.indication) zone.setAttribute("placeholder", champ.indication);
         return zone;
     }
+    if (champ.type === "liste") return creerListe(document, champ);
     const entree = document.createElement("input");
     entree.setAttribute("type", champ.type === "date" ? "date" : "text");
     entree.setAttribute("id", champ.cle);
     if (champ.indication) entree.setAttribute("placeholder", champ.indication);
     return entree;
+}
+
+/**
+ * Menu déroulant (version 3). La première option, de valeur vide, est l'état
+ * « rien de choisi » : un bilan ne doit jamais partir au nom du premier de la
+ * liste (D4), et `effacerBilan()` (script.js), qui écrit `value = ""`, y revient.
+ */
+function creerListe(document, champ) {
+    const menu = document.createElement("select");
+    menu.setAttribute("id", champ.cle);
+    [{ valeur: "", libelle: champ.indication || "" }].concat(champ.valeurs).forEach(function (option) {
+        const choix = document.createElement("option");
+        choix.setAttribute("value", option.valeur);
+        choix.textContent = option.libelle;
+        menu.appendChild(choix);
+    });
+    return menu;
 }
 
 /** Case à cocher enveloppée dans son label, forme des blocs "en-ligne"/"empilee". */

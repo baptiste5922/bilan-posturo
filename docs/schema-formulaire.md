@@ -1,10 +1,11 @@
 # Spécification du schéma de formulaire — bilan-posturo
 
-**Version du format de schéma : 2**
+**Version du format de schéma : 3**
 
 La version 1 reste acceptée et se rend à l'identique, octet pour octet : la
 version 2 ne fait qu'ajouter un huitième type, `grille` (section 4.1, tâche
-C1-T6). Un document de version 1 ne peut pas en contenir.
+C1-T6). Un document de version 1 ne peut pas en contenir. La version 3 ajoute de
+la même façon un neuvième type, `liste` (tâche C1-T8).
 
 Ce document fige le vocabulaire qui permettra de décrire un bilan
 posturologique par un fichier `schema.json` plutôt que par du HTML écrit à la
@@ -283,7 +284,7 @@ Légende des anomalies, détaillées en section 8 :
 ### 4.1 Types retenus
 
 Sept types en version 1, et pas un de plus (D1) ; la version 2 en ajoute un
-huitième, `grille`, présenté en dernier :
+huitième, `grille`, et la version 3 un neuvième, `liste` :
 
 1. **`texte`** — une ligne de saisie libre. 15 occurrences dans le formulaire
    actuel.
@@ -308,7 +309,11 @@ huitième, `grille`, présenté en dernier :
    plusieurs cases cochées. Aucune occurrence dans le formulaire du cabinet
    pilote, qui reste en version 1. Les cellules à trois états (vide, « + »,
    « − ») ne sont pas retenues : les ajouter serait un changement incompatible,
-   donc une version 3 du format.
+   donc une nouvelle version du format.
+9. **`liste`** — *introduit par la version 3.* Un choix exclusif dans un menu
+   déroulant fermé, pour des options stables et connues de l'utilisateur (le
+   praticien d'un cabinet de groupe). Pour un choix clinique, préférer `radio`,
+   dont toutes les réponses restent visibles à l'écran comme dans le PDF.
 
 Les sept premiers types couvrent 100 % des 53 contrôles de saisie et des 4 images du
 formulaire actuel ; aucun élément n'est « non exprimable ».
@@ -320,10 +325,6 @@ formulaire actuel ; aucun élément n'est « non exprimable ».
   `pointure_sport` ligne 361). Le seul contrôle numérique de tout le fichier
   est `#epaisseur-trait` (ligne 61), un réglage de stylet situé hors du
   formulaire, donc hors du schéma.
-- **`liste`** — zéro `<select>` dans le fichier entier : aucun champ actuel ne
-  requiert une liste déroulante, et en ajouter une « au cas où » créerait un
-  type à maintenir chez tous les clients sans qu'aucun champ existant n'en ait
-  besoin.
 - **`paragraphe`** — le seul texte statique du formulaire restait, avant
   C2-T1, l'identité du cabinet (ancre `#infos_podo`, qui relevait du thème,
   voir le contrat C2-T1 et section 9 ci-dessous) ; cette ancre est désormais
@@ -347,9 +348,9 @@ silencieux au jeu existant : `grille` est ainsi entré avec la version 2.
 }
 ```
 
-`version_schema` (entier, obligatoire, première clé du fichier) vaut `1` ou `2`,
-les deux versions que le moteur sait lire ; `grille` est refusé dans un
-document de version 1 (règle 16). C'est la version du **format de schéma**, distincte du `version: 1` porté par
+`version_schema` (entier, obligatoire, première clé du fichier) vaut `1`, `2` ou
+`3`, les versions que le moteur sait lire ; `grille` est refusé dans un
+document de version 1 (règle 16), `liste` avant la version 3 (règle 21). C'est la version du **format de schéma**, distincte du `version: 1` porté par
 l'enveloppe du brouillon `localStorage` (`script.js:892`) : les deux ne
 décrivent pas la même chose et ne doivent jamais être alignées par
 convention.
@@ -407,12 +408,12 @@ bloc reste une donnée du **schéma**, jamais du thème (revue de C1-T1).
 
 | Attribut | Obligatoire | Description |
 |---|---|---|
-| `type` | oui | Une des valeurs de la section 4.1 : sept en version 1, huit en version 2 (`grille`). |
+| `type` | oui | Une des valeurs de la section 4.1 : sept en version 1, huit en version 2 (`grille`), neuf en version 3 (`liste`). |
 | `cle` | selon le type (voir ci-dessous) | Clé de brouillon, identique à l'`id` actuel (D2). |
 | `libelle` | oui, sauf exception documentée | Texte visible, relevé dans le HTML. |
 | `defaut` | non | Valeur préremplie. **Aucun champ de la V1 n'en porte** (D4) : un champ clinique prérempli est un risque de bilan faux. Le moteur ne préremplit rien en son absence. Interdit sur `radio`, `tableau` et `image-annotable`. |
-| `indication` | non | Amendement D11. Autorisé sur `texte` et `zone-texte` uniquement, émis comme `placeholder`. |
-| `valeurs` | oui pour `radio` uniquement | Liste d'options, chacune `{ "cle": "...", "valeur": "...", "libelle": "..." }`. |
+| `indication` | non | Amendement D11. Autorisé sur `texte` et `zone-texte`, émis comme `placeholder`, et sur `liste`, où il est le texte de l'option vide. |
+| `valeurs` | oui pour `radio` et `liste` | `radio` : options `{ "cle": "...", "valeur": "...", "libelle": "..." }`. `liste` (version 3) : de 2 à 30 entrées `{ "valeur": "...", "libelle": "..." }`, sans `cle`. |
 | `entetes` | oui pour `tableau` uniquement | En-tête de colonnes, partagé par toutes les lignes. |
 | `lignes` | oui pour `tableau` et pour `grille` | `tableau` : liste de `{ "nom": "...", "cle": "...", "colonnes": [{ "valeur": "...", "libelle": "..." }, ...] }`. `grille` (version 2) : de 1 à 20 lignes, chacune `{ "cle": "...", "libelle": "...", "neutralisees": ["cle de colonne", ...] }` ; `neutralisees`, facultatif, désigne les cellules de cette ligne qui n'existent pas (aucun contrôle, fond neutre), et en laisse au moins une active. |
 | `fichier` | oui pour `image-annotable` uniquement | Chemin de l'image à annoter. |
@@ -658,7 +659,27 @@ une cellule neutralisée (version 2 seulement) :
 }
 ```
 
-Ce champ est l'unique champ de son bloc ; les cellules reçoivent les clés
+**`liste`** — un menu de praticiens fictifs (version 3 seulement) :
+
+```json
+{
+  "type": "liste",
+  "cle": "liste-1",
+  "libelle": "Texte 1",
+  "indication": "—",
+  "valeurs": [
+    { "valeur": "ligne-1", "libelle": "Ligne 1" },
+    { "valeur": "ligne-2", "libelle": "Ligne 2" }
+  ]
+}
+```
+
+La `cle` de la liste est l'`id` du menu et sa clé de brouillon ; le brouillon
+retient la `valeur` choisie, jamais son `libelle`. Une `valeur` est donc gelée
+dès qu'un client s'en sert : renommée ou retirée, un brouillon qui la portait
+rouvre sur l'option vide.
+
+Pour la `grille` ci-dessus : ce champ est l'unique champ de son bloc ; les cellules reçoivent les clés
 `grille-1__ligne-1__colonne-1` à `grille-1__ligne-2__colonne-4`, sauf
 `grille-1__ligne-2__colonne-3`, neutralisée (section 6).
 
@@ -736,10 +757,10 @@ la mettre en échec : `tests/test_moteur.js` en éprouve chacune (C7-T2).
    du document, qui doit être le premier de la liste ; toute autre
    configuration est refusée.
 7. Chaque champ porte un `type` parmi ceux retenus en section 4.1 pour la
-   version du document (sept en version 1, huit en version 2). Un
-   type absent du jeu fermé — y compris `nombre`, `liste` ou `paragraphe` —
+   version du document (sept en version 1, huit en version 2, neuf en version 3).
+   Un type absent du jeu fermé — y compris `nombre` ou `paragraphe` —
    est refusé en nommant le type et le bloc où il apparaît.
-8. Pour les types `texte`, `zone-texte`, `date`, `case` et `image-annotable` :
+8. Pour les types `texte`, `zone-texte`, `date`, `case`, `image-annotable` et `liste` :
    la `cle` du champ est obligatoire et unique dans tout le document, tous
    blocs confondus. **Un seul espace d'`id`** (C1-T7) : cette unicité vaut entre
    *tous* les genres de clé que le rendu écrit en `id` — `cle` de bloc,
@@ -766,13 +787,13 @@ la mettre en échec : `tests/test_moteur.js` en éprouve chacune (C7-T2).
     implémentation qui le ferait est non conforme à cette spécification,
     même si elle produit un document JSON valide.
 11. L'attribut facultatif `defaut` n'est autorisé que sur `texte`,
-    `zone-texte`, `date` et `case`. Présent sur `radio`, `tableau` ou
-    `image-annotable`, il est refusé en nommant le champ (sur `grille`, c'est
+    `zone-texte`, `date` et `case`. Présent sur `radio`, `tableau`,
+    `image-annotable` ou `liste`, il est refusé en nommant le champ (sur `grille`, c'est
     la règle 19). De même,
-    l'attribut facultatif `indication` (D11) n'est autorisé que sur `texte`
-    et `zone-texte` ; présent sur tout autre type, il est refusé en nommant
+    l'attribut facultatif `indication` (D11) n'est autorisé que sur `texte`,
+    `zone-texte` et `liste` ; présent sur tout autre type, il est refusé en nommant
     le champ.
-12. `libelle` est obligatoire pour `texte`, `zone-texte`, `date`, `case`,
+12. `libelle` est obligatoire pour `texte`, `zone-texte`, `date`, `case`, `liste`,
     `tableau` (titre du tableau) et `image-annotable` (sert alors de texte
     alternatif). Il est facultatif pour `radio`, dont les options portent
     chacune leur propre `libelle` — un groupe de radios peut n'avoir aucun
@@ -817,6 +838,12 @@ la mettre en échec : `tests/test_moteur.js` en éprouve chacune (C7-T2).
 20. Le bloc d'une `grille` ne porte qu'elle, et ni `titre`, `titre_cle`,
     `titre_apparence`, `disposition` ni `balise` : la table *est* le bloc, ils
     seraient ignorés en silence.
+21. `liste` n'existe qu'en **version 3**. Dans un document de version 1 ou 2,
+    c'est un refus nommé « règle 21 », et non un type inconnu.
+22. Structure d'une `liste` : `valeurs` compte de 2 à 30 entrées, chacune avec
+    une `valeur` et un `libelle` en chaînes non vides ; une `valeur` ne se répète
+    pas dans la liste. La valeur vide est réservée à l'option « rien de choisi »,
+    que le moteur pose en tête. Un attribut inconnu d'une entrée est averti.
 
 ## 8. Anomalies du HTML consignées, non corrigées
 

@@ -686,6 +686,13 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
   `defaut` reste hors périmètre (décision produit, voir C7-T2).
 - **Critères d'acceptation :** voir le contrat.
 
+### C1-T8 — Le type « liste » : un menu déroulant dans le moteur
+
+> **Ouverte le 28 décembre 2026.** Contrat court : `docs/contrats/C1-T8.md`.
+> Implémentée sur la branche `c1-t8-liste`, qui part de `c6-t15-capture-limite` :
+> version 3 du format, règles 21 et 22. Mises en échec :
+> `docs/audits/C1-T8-mises-en-echec.md`. **Audit et revue à faire.**
+
 ## C2 — Identité du cabinet en configuration
 
 **Pourquoi.** Le nom, l'adresse, le courriel et le téléphone de la praticienne

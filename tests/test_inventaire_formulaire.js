@@ -408,7 +408,7 @@ function typesDuMoteur() {
         fs.readFileSync(path.join(__dirname, "..", "formulaire", "moteur", "rendu.js"), "utf-8"),
         contexte, { filename: "rendu.js" }
     );
-    return Array.from(vm.runInContext("TYPES_RETENUS.concat(TYPES_VERSION_2)", contexte));
+    return Array.from(vm.runInContext("TYPES_RETENUS.concat(TYPES_VERSION_2, TYPES_VERSION_3)", contexte));
 }
 
 /** Isole chaque bloc ```json de la spécification et le fait analyser par JSON.parse. */
@@ -557,7 +557,7 @@ try {
     console.log(`3. un exemple JSON valide par type (${exemples.length} blocs analysés)`);
 
     // 4. Aucun type écarté n'est employé comme valeur de "type" dans un exemple.
-    const typesEcartes = ["nombre", "liste", "paragraphe"];
+    const typesEcartes = ["nombre", "paragraphe"];
     const typesEcartesUtilises = typesEcartes.filter(function (t) { return types.has(t); });
     if (typesEcartesUtilises.length > 0) {
         throw new Error(`type(s) écarté(s) employé(s) dans un exemple : ${typesEcartesUtilises.join(", ")}`);

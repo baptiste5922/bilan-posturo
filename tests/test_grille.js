@@ -187,7 +187,8 @@ cas("la version max de la spécification, celle du moteur et celle de la donnée
     const connues = vm.runInContext("VERSIONS_CONNUES", contexte);
     assert.strictEqual(Math.max.apply(null, Array.from(connues)), max,
         "la plus haute version connue du moteur (" + Array.from(connues) + ") doit être celle de la spécification (" + max + ")");
-    assert.strictEqual(donnee.version_schema, max, "la donnée fictive doit être à la version maximale");
+    assert.strictEqual(donnee.version_schema, 2, "la donnée fictive reste en version 2, celle des grilles");
+    assert.ok(Array.from(connues).indexOf(2) !== -1, "la version 2 doit rester acceptée");
     assert.ok(Array.from(connues).indexOf(1) !== -1, "la version 1 doit rester acceptée");
 });
 
@@ -212,9 +213,9 @@ cas("une grille dans un document de version 1 est refusée, nommée « règle 16
     assert.strictEqual(conteneur.enfants.length, 0);
 });
 
-cas("un type réellement inconnu reste une règle 7 en version 2", () => {
-    const schema = schemaUneGrille(function (g) { g.type = "liste"; });
-    exigerRefus(schema, 7, ["liste"], "type inconnu");
+cas("un type réellement inconnu reste une règle 7 dans la dernière version", () => {
+    const schema = schemaUneGrille(function (g) { g.type = "nombre"; });
+    exigerRefus(schema, 7, ["nombre"], "type inconnu");
 });
 
 cas("la spécification annonce les règles 15 à 20 et porte un exemple de grille valide", () => {

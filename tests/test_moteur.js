@@ -1,6 +1,6 @@
 /*
- * Tests du moteur de rendu (C7-T2) : pour chacun des huit types du vocabulaire,
- * le DOM exact que `formulaire/moteur/rendu.js` produit ; pour chacune des vingt
+ * Tests du moteur de rendu (C7-T2) : pour chacun des neuf types du vocabulaire,
+ * le DOM exact que `formulaire/moteur/rendu.js` produit ; pour chacune des vingt-deux
  * règles de la section 7 de `docs/schema-formulaire.md` et chaque refus « sécurité
  * du moteur », un cas de refus qui ne laisse **aucun** nœud dans le conteneur.
  *
@@ -232,7 +232,7 @@ function exigerEnsemblesEgaux(nomA, a, nomB, b) {
         + sansB.join(", ") + "] ; dans " + nomB + " seulement : [" + sansA.join(", ") + "]");
 }
 
-/* ============================ Les huit fiches de type =========================== */
+/* ============================ Les neuf fiches de type =========================== */
 
 const BLOC = "bloc-essai";
 const LIBELLE = "Pédieux à l'écoute <i>x</i> :";
@@ -444,6 +444,32 @@ const FICHES = {
         admet: { defaut: false, indication: false, apparences: [] },
         cleObligatoire: true, libelleObligatoire: true,
         refus: { defaut: 19, indication: 19, apparence: 19, cle: 17, libelle: 17 }
+    },
+    "liste": {
+        version: 3,
+        champ: {
+            type: "liste", cle: "champ-liste", libelle: LIBELLE,
+            valeurs: [{ valeur: "un", libelle: "Premier <b>choix</b>" }, { valeur: "deux", libelle: "Second choix" }]
+        },
+        // L'option vide vient toujours en tête : rien n'est présélectionné (D4).
+        attendu: elt("div", { class: "bloc", id: BLOC }, [
+            elt("label", { class: "titre_section", for: "champ-liste" }, [txt(LIBELLE)]),
+            txt(" "),
+            elt("select", { id: "champ-liste" }, [
+                elt("option", { value: "" }, [txt("")]),
+                elt("option", { value: "un" }, [txt("Premier <b>choix</b>")]),
+                elt("option", { value: "deux" }, [txt("Second choix")])
+            ]),
+            elt("br")
+        ]),
+        signature: [
+            { balise: "select", attributs: { id: "champ-liste" } },
+            { balise: "label", attributs: { for: "champ-liste" } },
+            { balise: "option", attributs: { value: "" } }
+        ],
+        admet: { defaut: false, indication: true, apparences: [] },
+        cleObligatoire: true, libelleObligatoire: true,
+        refus: { defaut: 11, indication: 11, apparence: 13, cle: 8, libelle: 12 }
     }
 };
 
@@ -492,6 +518,11 @@ function champImage(modifier) {
     return champ;
 }
 
+/** `n` entrées de liste valides et distinctes. */
+function nEntrees(n) {
+    return Array.from({ length: n }, function (_, i) { return { valeur: "v" + i, libelle: "L" + i }; });
+}
+
 /** Un cas : le schéma doit être refusé, par la règle `numero`, en nommant `fragments`. */
 function casRegle(numero, nom, schema, fragments) {
     return {
@@ -504,7 +535,7 @@ function casRegle(numero, nom, schema, fragments) {
 
 // Chaque numéro de la section 7 de la spécification doit figurer ici avec au
 // moins un cas (garde A2). Les règles 11, 12, 13 et 19 sont éprouvées en croix
-// sur les huit fiches, plus bas : leurs listes sont complétées avant la garde.
+// sur les neuf fiches, plus bas : leurs listes sont complétées avant la garde.
 const CAS_REGLES = {
     1: [
         casRegle(1, "racine qui n'est pas un objet", [], ["objet JSON"]),
@@ -546,7 +577,7 @@ const CAS_REGLES = {
     ],
     7: [
         casRegle(7, "type inconnu, nommé avec le bloc",
-            schemaV1([{ cle: "a", champs: [{ type: "liste", cle: "x", libelle: "X" }] }]), ["liste", "bloc 0, champ 0"]),
+            schemaV1([{ cle: "a", champs: [{ type: "paragraphe", cle: "x", libelle: "X" }] }]), ["paragraphe", "bloc 0, champ 0"]),
         casRegle(7, "type écarté « nombre »",
             schemaV1([{ cle: "a", champs: [{ type: "nombre", cle: "x", libelle: "X" }] }]), ["nombre"]),
         casRegle(7, "type absent",
@@ -606,7 +637,7 @@ const CAS_REGLES = {
             schemaV1([{ cle: "a", champs: [champTableau(function (c) { delete c.lignes[0].colonnes[1].libelle; })] }]),
             ["colonne incomplète", "colonne 1"])
     ],
-    // 11, 12, 13 : en croix sur les huit fiches (voir `CROISES`).
+    // 11, 12, 13 : en croix sur les neuf fiches (voir `CROISES`).
     11: [],
     12: [],
     13: [],
@@ -654,7 +685,26 @@ const CAS_REGLES = {
         casRegle(20, "grille combinée à un autre champ dans son bloc",
             schemaDeFiche("grille", function (g, bloc) { bloc.champs.push({ type: "texte", cle: "x", libelle: "X" }); }),
             ["unique champ de son bloc", "bloc 0, champ 0"])
-    ]
+    ],
+    21: [1, 2].map(function (version) {
+        return casRegle(21, "liste dans un document de version " + version,
+            { version_schema: version, blocs: [{ cle: "a", champs: [cloner(FICHES.liste.champ)] }] },
+            ["version 3", "en version " + version, "bloc 0, champ 0"]);
+    }),
+    22: [
+        ["sans valeurs", function (c) { delete c.valeurs; }, ["de 2 à 30"]],
+        ["valeurs qui n'est pas un tableau", function (c) { c.valeurs = "un"; }, ["de 2 à 30"]],
+        ["une seule entrée", function (c) { c.valeurs.pop(); }, ["de 2 à 30"]],
+        ["trente et une entrées", function (c) { c.valeurs = nEntrees(31); }, ["de 2 à 30"]],
+        ["entrée nulle", function (c) { c.valeurs[1] = null; }, ["incomplète", "option 1"]],
+        ["entrée sans valeur", function (c) { delete c.valeurs[0].valeur; }, ["incomplète", "option 0"]],
+        ["valeur vide, réservée à « rien de choisi »", function (c) { c.valeurs[0].valeur = ""; }, ["incomplète", "option 0"]],
+        ["valeur numérique", function (c) { c.valeurs[0].valeur = 1; }, ["incomplète", "option 0"]],
+        ["entrée sans libellé", function (c) { delete c.valeurs[1].libelle; }, ["incomplète", "option 1"]],
+        ["valeur dupliquée, citée", function (c) { c.valeurs[1].valeur = "un"; }, ["dupliquée", "option 1", "un"]]
+    ].map(function (c) {
+        return casRegle(22, c[0], schemaDeFiche("liste", c[1]), ["bloc 0, champ 0"].concat(c[2]));
+    })
 };
 
 // Les règles 11, 12, 13 (et 19 sur grille) en croix : pour chaque type, chaque
@@ -836,14 +886,15 @@ const CAS_SECURITE = [
 /* =============================== A. Gardes dérivées ============================= */
 
 cas("A1 : les types des fiches égalent ceux du moteur ET ceux de la spécification (§4.1)", () => {
-    const duMoteur = Array.from(constanteDuMoteur("TYPES_RETENUS")).concat(Array.from(constanteDuMoteur("TYPES_VERSION_2")));
+    const duMoteur = ["TYPES_RETENUS", "TYPES_VERSION_2", "TYPES_VERSION_3"]
+        .reduce(function (tous, nom) { return tous.concat(Array.from(constanteDuMoteur(nom))); }, []);
     const section = specTexte.split("### 4.1")[1].split("### 4.2")[0];
     const deLaSpec = [];
     const motif = /^\d+\. \*\*`([a-z-]+)`\*\*/gm;
     let m;
     while ((m = motif.exec(section)) !== null) deLaSpec.push(m[1]);
-    assert.ok(deLaSpec.length >= 8, "la liste numérotée de la section 4.1 doit compter au moins huit types, lu : " + deLaSpec.join(", "));
-    exigerEnsemblesEgaux("les fiches de ce fichier", TYPES_DES_FICHES, "le moteur (TYPES_RETENUS + TYPES_VERSION_2)", duMoteur);
+    assert.ok(deLaSpec.length >= 9, "la liste numérotée de la section 4.1 doit compter au moins neuf types, lu : " + deLaSpec.join(", "));
+    exigerEnsemblesEgaux("les fiches de ce fichier", TYPES_DES_FICHES, "le moteur (TYPES_RETENUS + versions 2 et 3)", duMoteur);
     exigerEnsemblesEgaux("les fiches de ce fichier", TYPES_DES_FICHES, "la spécification (§4.1)", deLaSpec);
 });
 
@@ -853,7 +904,7 @@ cas("A2 : les règles de la section 7 de la spécification ont chacune au moins 
     const motif = /^(\d+)\. /gm;
     let m;
     while ((m = motif.exec(section)) !== null) deLaSpec.push(m[1]);
-    assert.ok(deLaSpec.length >= 20, "la section 7 doit compter au moins vingt règles, lu : " + deLaSpec.join(", "));
+    assert.ok(deLaSpec.length >= 22, "la section 7 doit compter au moins vingt-deux règles, lu : " + deLaSpec.join(", "));
     exigerEnsemblesEgaux("les cas de ce fichier (règles)", Object.keys(CAS_REGLES), "la section 7 de la spécification", deLaSpec);
     const vides = Object.keys(CAS_REGLES).filter(function (n) { return CAS_REGLES[n].length === 0; });
     assert.deepStrictEqual(vides, [], "règle(s) sans aucun cas : " + vides.join(", "));
@@ -906,6 +957,13 @@ cas("B texte et zone-texte : « indication » devient l'attribut placeholder", (
     const zone = rendreSchema(schemaDeFiche("zone-texte", function (c) { c.indication = "Aide à la saisie"; }), "zone-texte");
     assert.deepStrictEqual(blocsRendus(zone)[0].enfants[2],
         elt("textarea", { class: "input-auto-grow", id: "champ-zone", placeholder: "Aide à la saisie" }));
+});
+
+cas("B liste : « indication » est le texte de l'option vide ; la borne de trente entrées est admise", () => {
+    const menu = blocsRendus(rendreSchema(schemaDeFiche("liste", function (c) { c.indication = "—"; }), "liste"))[0].enfants[2];
+    assert.deepStrictEqual(menu.enfants[0], elt("option", { value: "" }, [txt("—")]));
+    const pleine = rendreSchema(schemaDeFiche("liste", function (c) { c.valeurs = nEntrees(30); }), "liste pleine");
+    assert.strictEqual(blocsRendus(pleine)[0].enfants[2].enfants.length, 31);
 });
 
 cas("B case, apparence « titre_avant » : le libellé précède la case, dans son propre label", () => {
@@ -1020,10 +1078,18 @@ Array.from(constanteDuMoteur("DISPOSITIONS_FERMEES")).forEach(function (disposit
     });
 });
 
-["case", "radio"].forEach(function (type) {
+// Écrit en littéral : le croisement ci-dessus se lit dans la table du moteur, il
+// suivrait sans un mot une disposition ajoutée par mégarde.
+cas("D liste : admise en empilee, en-ligne-bas et atcd, nulle part ailleurs (contrat C1-T8)", () => {
+    const table = constanteDuMoteur("TYPES_COMPATIBLES_PAR_DISPOSITION");
+    const admises = Object.keys(table).filter(function (d) { return Array.from(table[d]).indexOf("liste") !== -1; });
+    exigerEnsemblesEgaux("le moteur", admises, "le contrat", ["empilee", "en-ligne-bas", "atcd"]);
+});
+
+["case", "radio", "liste"].forEach(function (type) {
     cas("D bloc encadré : « " + type + " » est refusé", () => {
-        const champ = type === "case" ? { type: "case", cle: "coche", libelle: "C" } : champRadio("o1", "o2");
-        const schema = schemaV1([{ cle: BLOC, champs: [champImage(function (c) { c.apparence = "encadree"; }), champ] }]);
+        const champ = type === "radio" ? champRadio("o1", "o2") : cloner(FICHES[type].champ);
+        const schema = Object.assign(schemaV1([{ cle: BLOC, champs: [champImage(function (c) { c.apparence = "encadree"; }), champ] }]), { version_schema: 3 });
         exigerRefus(schema, ["sécurité du moteur", "incompatible avec un bloc encadré", "« " + type + " »"], "encadré + " + type);
     });
 });
