@@ -172,8 +172,8 @@ select {
     font-family: Arial, sans-serif;
     color: var(--texte);
     background-color: #FFFFFF;
-    background-image: radial-gradient(circle 6px at 6px 0px, var(--texte) 5px, transparent 6px);
-    background-size: 26px 6px;
+    background-image: radial-gradient(circle 8px at 8px 0px, var(--texte) 7px, transparent 8px);
+    background-size: 28px 8px;
     background-position: 100% 50%;
     background-repeat: no-repeat;
     border: 2px solid var(--bordure);

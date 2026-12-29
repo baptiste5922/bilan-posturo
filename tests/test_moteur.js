@@ -994,6 +994,7 @@ cas("B liste : la largeur de la règle 22 est celle du menu dans style.css", () 
     const px = function (motif) { return motif.exec(regles[0]).slice(1).map(Number); };
     const marges = px(/ padding: \d+px (\d+)px \d+px (\d+)px;/);
     assert.ok(/ box-sizing: border-box;/.test(regles[0]));
+    assert.ok(!/url\(/.test(regles[0]), "une image dans le menu fait échouer la capture sous WebKit");
     assert.strictEqual(constanteDuMoteur("LISTE_LARGEUR_TEXTE_PX"),
         px(/ max-width: (\d+)px;/)[0] - marges[0] - marges[1] - 2 * px(/ border: (\d+)px /)[0]);
     assert.strictEqual(constanteDuMoteur("LISTE_TAILLE_TEXTE_PX"), px(/ font-size: (\d+)px;/)[0]);

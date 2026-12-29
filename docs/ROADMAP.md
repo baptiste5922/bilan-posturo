@@ -691,7 +691,8 @@ l'en-tête ; le moteur de rendu, identique chez tous les clients, produit le DOM
 > **Ouverte le 28 décembre 2026.** Contrat court : `docs/contrats/C1-T8.md`.
 > Implémentée sur la branche `c1-t8-liste`, qui part de `c6-t15-capture-limite` :
 > version 3 du format, règles 21 et 22. Mises en échec :
-> `docs/audits/C1-T8-mises-en-echec.md`. **Audit et revue à faire.**
+> `docs/audits/C1-T8-mises-en-echec.md`. **Auditée** (conforme sous réserve), M1, M2
+> et F1 à F4 corrigés par l'amendement A1 ; **revue et essai sur une vraie tablette à faire.**
 
 ## C2 — Identité du cabinet en configuration
 
