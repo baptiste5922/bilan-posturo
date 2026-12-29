@@ -2546,6 +2546,12 @@ function restaurerBilan(bilan) {
             }
         } else if (Object.prototype.hasOwnProperty.call(bilan.valeurs, cle)) {
             champ.value = bilan.valeurs[cle];
+            // Un menu qui ne propose plus cette valeur n'affiche rien : le
+            // ramener à son option vide (C1-T8). compterPlaces() l'annonce.
+            if (champ.options && champ.value !== bilan.valeurs[cle]) {
+                champ.value = "";
+                return;
+            }
             appliques += 1;
             // Rejouer l'agrandissement automatique des zones de texte
             if (champ.classList.contains("input-auto-grow")) {
@@ -2671,7 +2677,12 @@ function majBarreBrouillon() {
 
 /** Les éléments saisis d'un brouillon, et ceux qui n'ont pas de place dans la page. */
 function compterPlaces(bilan) {
-    const places = new Set(Array.from(champsDuFormulaire()).map(function (champ) {
+    const places = new Set(Array.from(champsDuFormulaire()).filter(function (champ) {
+        // Un menu n'a de place que pour une valeur qu'il propose (C1-T8).
+        return !champ.options || Array.from(champ.options).some(function (option) {
+            return option.value === bilan.valeurs[cleChamp(champ)];
+        });
+    }).map(function (champ) {
         return (champ.type === "checkbox" || champ.type === "radio" ? "coche " : "texte ")
             + cleChamp(champ);
     }));

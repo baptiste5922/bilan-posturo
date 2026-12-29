@@ -102,6 +102,25 @@ function creerElement(balise) {
     return noeud;
 }
 
+/**
+ * Un élément qui lève sur toute propriété posée, hors `textContent`. Sur le double
+ * ordinaire elle le serait sans un mot, et l'arbre comparé ne la montrerait pas :
+ * `menu.selectedIndex = 1` présélectionnerait un praticien sous des tests verts
+ * (audit C1-T8, F3).
+ */
+function creerElementStrict(balise) {
+    const noeud = creerElement(balise);
+    return new Proxy(noeud, {
+        set(cible, nom, valeur) {
+            if (nom !== "textContent") {
+                throw new Error("propriété « " + String(nom) + " » posée sur <" + balise + "> : le moteur construit par setAttribute et textContent seuls");
+            }
+            cible.textContent = valeur;
+            return true;
+        }
+    });
+}
+
 function creerFragment() {
     const enfants = [];
     return {
@@ -119,9 +138,10 @@ function creerFragment() {
     };
 }
 
-function creerDocument() {
+/** `strict` : pour jouer le moteur seul ; une page simulée pose ses propriétés. */
+function creerDocument(strict) {
     return {
-        createElement: creerElement,
+        createElement: strict ? creerElementStrict : creerElement,
         createTextNode: creerNoeudTexte,
         createDocumentFragment: creerFragment
     };

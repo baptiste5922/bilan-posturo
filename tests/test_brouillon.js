@@ -100,6 +100,11 @@ const MUTATIONS = {
           avant: "|| estGarde(ecritContenu)", apres: "" },
     R13: { attendu: "B25", quoi: "le départ par la file n'est pas noté",
           avant: "if (photo) photosExportees.set(cle, photo);", apres: "" },
+    // C1-T8 : un menu n'accepte pas toute valeur.
+    L1: { attendu: "B29", quoi: "un choix disparu du menu compte comme restauré",
+          avant: "return !champ.options || Array.from(", apres: "return true || Array.from(" },
+    L2: { attendu: "B29", quoi: "le menu reste sans aucune option choisie",
+          avant: "if (champ.options && champ.value !== bilan.valeurs[cle]) {", apres: "if (false) {" },
     // Après le second audit.
     R16: { attendu: "B26", quoi: "la photo restaurée ne compte que par son contenu relu",
           avant: "return brut === ecrit || (", apres: "return (" },
@@ -1479,6 +1484,51 @@ cas("B4 aucune place : rien ne bouge ; une partie sans place : l'original reste 
         assert.deepStrictEqual(cote(b), [partiel]);
         assert.strictEqual(barreVisible(b), true);
     }
+});
+
+/** Un `select` : poser une valeur qu'il ne propose pas ne choisit rien. */
+function menu(id, valeurs) {
+    let choisie = 0;
+    const options = [""].concat(valeurs).map((v) => ({ value: v }));
+    return Object.defineProperty(champ("select-one", id, { options: options, choisie: () => choisie }), "value", {
+        get: () => (choisie === -1 ? "" : options[choisie].value),
+        set(v) { choisie = options.findIndex((o) => o.value === String(v)); }
+    });
+}
+
+cas("B29 un choix disparu du menu : « en partie », original gardé ; seul, rien ne bouge", () => {
+    const formulaire = () => [champ("text", "nom"), menu("praticien", ["un", "deux"])];
+    const ouvrirMenu = function (valeurs) {
+        const a = charger({ horloge: true, champs: formulaire(), stockage: faireStockage(photo(valeurs)) });
+        a.c.initSauvegarde();
+        return a;
+    };
+    const present = ouvrirMenu({ nom: "Ancien", praticien: "deux" });
+    restaurer(present);
+    assert.strictEqual(champDe(present, "praticien").value, "deux");
+    assert.strictEqual(dit(present), "Bilan restauré.");
+    const sansChoix = ouvrirMenu({ nom: "Ancien", praticien: "" });
+    restaurer(sansChoix);
+    assert.strictEqual(dit(sansChoix), "Bilan restauré.");
+
+    const parti = ouvrirMenu({ nom: "Ancien", praticien: "parti" });
+    const original = parti.stockage.contenu;
+    restaurer(parti);
+    assert.strictEqual(dit(parti), EN_PARTIE);
+    assert.strictEqual(champDe(parti, "nom").value, "Ancien");
+    assert.strictEqual(champDe(parti, "praticien").choisie(), 0, "le menu doit montrer son option vide");
+    saisir(parti, "nom", "Ancien, suite");
+    parti.avancer(30000);
+    assert.deepStrictEqual(cote(parti), [original]);
+    assert.strictEqual(barreVisible(parti), true);
+
+    const seul = ouvrirMenu({ nom: "", praticien: "parti" });
+    const seulOriginal = seul.stockage.contenu;
+    restaurer(seul);
+    assert.strictEqual(dit(seul), MESSAGE_SANS_CORRESPONDANCE);
+    seul.avancer(60000);
+    assert.strictEqual(seul.stockage.contenu, seulOriginal);
+    assert.strictEqual(barreVisible(seul), true);
 });
 
 cas("B5 restauration interrompue, puis filet : l'original est gardé", () => {

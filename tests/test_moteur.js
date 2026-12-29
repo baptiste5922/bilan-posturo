@@ -70,7 +70,7 @@ function constanteDuMoteur(nom) {
  * panne de construction.
  */
 function creerDocumentTest(surveillant) {
-    const base = dom.creerDocument();
+    const base = dom.creerDocument(true);
     function surveille(nom, fonction) {
         return function () {
             if (surveillant) surveillant(nom);
@@ -701,7 +701,22 @@ const CAS_REGLES = {
         ["valeur vide, réservée à « rien de choisi »", function (c) { c.valeurs[0].valeur = ""; }, ["incomplète", "option 0"]],
         ["valeur numérique", function (c) { c.valeurs[0].valeur = 1; }, ["incomplète", "option 0"]],
         ["entrée sans libellé", function (c) { delete c.valeurs[1].libelle; }, ["incomplète", "option 1"]],
-        ["valeur dupliquée, citée", function (c) { c.valeurs[1].valeur = "un"; }, ["dupliquée", "option 1", "un"]]
+        ["valeur dupliquée, citée", function (c) { c.valeurs[1].valeur = "un"; }, ["dupliquée", "option 1", "un"]],
+        ["valeur d'espaces", function (c) { c.valeurs[1].valeur = " \u00a0"; }, ["incomplète", "option 1"]],
+        ["valeur finie par une espace", function (c) { c.valeurs[1].valeur = "un "; }, ["par une espace", "option 1"]],
+        ["valeur commencée par une espace", function (c) { c.valeurs[1].valeur = " un"; }, ["par une espace", "option 1"]],
+        ["libellé d'espaces", function (c) { c.valeurs[0].libelle = "  "; }, ["incomplète", "option 0"]],
+        ["libellé numérique", function (c) { c.valeurs[0].libelle = 3; }, ["incomplète", "option 0"]],
+        ["libellé répété", function (c) { c.valeurs[0].libelle = "Second choix"; }, ["répété", "option 1", "Second choix"]],
+        ["libellé répété aux espaces et à l'écriture des accents près", function (c) {
+            c.valeurs[0].libelle = "Zoé  Un"; c.valeurs[1].libelle = " Zoe\u0301 Un";
+        }, ["répété", "option 1"]],
+        ["libellé trop long", function (c) { c.valeurs[1].libelle = "Praticien au nom composé très long, pédicure-podologue"; },
+            ["« libelle » trop long", "option 1"]],
+        ["libellé court mais large", function (c) { c.valeurs[1].libelle = "M".repeat(23); }, ["« libelle » trop long", "option 1"]],
+        ["indication trop longue", function (c) { c.indication = "choisir ".repeat(8); }, ["« indication » trop long"]],
+        ["indication égale à un libellé", function (c) { c.indication = " Second  choix"; }, ["« indication » est aussi", "Second  choix"]],
+        ["indication non textuelle", function (c) { c.indication = 5; }, ["« indication »", "une chaîne"]]
     ].map(function (c) {
         return casRegle(22, c[0], schemaDeFiche("liste", c[1]), ["bloc 0, champ 0"].concat(c[2]));
     })
@@ -964,6 +979,36 @@ cas("B liste : « indication » est le texte de l'option vide ; la borne de tren
     assert.deepStrictEqual(menu.enfants[0], elt("option", { value: "" }, [txt("—")]));
     const pleine = rendreSchema(schemaDeFiche("liste", function (c) { c.valeurs = nEntrees(30); }), "liste pleine");
     assert.strictEqual(blocsRendus(pleine)[0].enfants[2].enfants.length, 31);
+});
+
+cas("B liste : un nom suivi d'un titre ordinaire tient dans le menu", () => {
+    ["Prénom Nom-Composé, pédicure-podologue", "PRÉNOM NOM-COMPOSÉ, D.E.", "M".repeat(22)].forEach(function (libelle) {
+        rendreSchema(schemaDeFiche("liste", function (c) { c.valeurs[0].libelle = libelle; }), libelle);
+    });
+});
+
+cas("B liste : la largeur de la règle 22 est celle du menu dans style.css", () => {
+    const css = fs.readFileSync(path.join(__dirname, "..", "formulaire", "style.css"), "utf-8");
+    const regles = css.match(/^select \{[^}]*\}/gm);
+    assert.strictEqual(regles.length, 1, "une seule règle « select » attendue");
+    const px = function (motif) { return motif.exec(regles[0]).slice(1).map(Number); };
+    const marges = px(/ padding: \d+px (\d+)px \d+px (\d+)px;/);
+    assert.ok(/ box-sizing: border-box;/.test(regles[0]));
+    assert.strictEqual(constanteDuMoteur("LISTE_LARGEUR_TEXTE_PX"),
+        px(/ max-width: (\d+)px;/)[0] - marges[0] - marges[1] - 2 * px(/ border: (\d+)px /)[0]);
+    assert.strictEqual(constanteDuMoteur("LISTE_TAILLE_TEXTE_PX"), px(/ font-size: (\d+)px;/)[0]);
+});
+
+cas("B liste : un attribut inconnu d'une entrée est averti, en nommant l'entrée", () => {
+    const dits = [];
+    const avant = contexte.console.warn;
+    contexte.console.warn = function () { dits.push(Array.from(arguments).join(" ")); };
+    try {
+        rendreSchema(schemaDeFiche("liste", function (c) { c.valeurs[1].selected = true; }), "attribut inconnu");
+    } finally {
+        contexte.console.warn = avant;
+    }
+    assert.ok(dits.some(function (d) { return d.includes("selected") && d.includes("option 1"); }), "aucun avertissement : " + dits.join(" | "));
 });
 
 cas("B case, apparence « titre_avant » : le libellé précède la case, dans son propre label", () => {

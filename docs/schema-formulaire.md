@@ -676,8 +676,11 @@ une cellule neutralisée (version 2 seulement) :
 
 La `cle` de la liste est l'`id` du menu et sa clé de brouillon ; le brouillon
 retient la `valeur` choisie, jamais son `libelle`. Une `valeur` est donc gelée
-dès qu'un client s'en sert : renommée ou retirée, un brouillon qui la portait
-rouvre sur l'option vide.
+dès qu'un client s'en sert. Renommée ou retirée, un brouillon qui la portait se
+restaure « en partie » : le menu revient à l'option vide, le message le dit et
+l'original reste proposé. **Une valeur retirée n'est jamais réattribuée** à une
+autre entrée : l'ancien brouillon montrerait un autre choix, sans aucun signe.
+Changer un `libelle` sans changer sa `valeur` est sans risque.
 
 Pour la `grille` ci-dessus : ce champ est l'unique champ de son bloc ; les cellules reçoivent les clés
 `grille-1__ligne-1__colonne-1` à `grille-1__ligne-2__colonne-4`, sauf
@@ -841,9 +844,15 @@ la mettre en échec : `tests/test_moteur.js` en éprouve chacune (C7-T2).
 21. `liste` n'existe qu'en **version 3**. Dans un document de version 1 ou 2,
     c'est un refus nommé « règle 21 », et non un type inconnu.
 22. Structure d'une `liste` : `valeurs` compte de 2 à 30 entrées, chacune avec
-    une `valeur` et un `libelle` en chaînes non vides ; une `valeur` ne se répète
-    pas dans la liste. La valeur vide est réservée à l'option « rien de choisi »,
-    que le moteur pose en tête. Un attribut inconnu d'une entrée est averti.
+    une `valeur` et un `libelle` en chaînes non vides, des espaces seules
+    comptant pour vide ; ni `valeur` ni `libelle` ne se répètent dans la liste, et
+    une `valeur` ne commence ni ne finit par une espace. La valeur vide est
+    réservée à l'option « rien de choisi », que le moteur pose en tête ;
+    `indication`, son texte, est une chaîne différente de tout `libelle`. Un
+    `libelle` ou une `indication` qui pourrait dépasser la largeur du menu est
+    refusé, car il serait coupé dans le PDF : la largeur est comptée par excès,
+    soit une quarantaine de caractères ordinaires, moins en capitales. Un attribut
+    inconnu d'une entrée est averti.
 
 ## 8. Anomalies du HTML consignées, non corrigées
 

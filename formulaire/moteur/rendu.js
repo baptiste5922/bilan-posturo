@@ -155,6 +155,11 @@ const TYPES_AVEC_INDICATION_AUTORISEE = ["texte", "zone-texte", "liste"];
 const LISTE_VALEURS_MIN = 2;
 const LISTE_VALEURS_MAX = 30;
 const ATTRIBUTS_OPTION_LISTE_CONNUS = new Set(["valeur", "libelle"]);
+// Un menu coupe sans un mot, à l'écran comme dans le PDF, un texte plus large
+// que lui. Place du texte et taille des caractères : règle `select` de
+// style.css, tenue égale par tests/test_moteur.js.
+const LISTE_LARGEUR_TEXTE_PX = 348;
+const LISTE_TAILLE_TEXTE_PX = 15;
 
 // Grille (règles 17 à 20). Les bornes sont celles de la page : plus de 12
 // colonnes déborderait de #form-bilan, plus de 20 lignes ferait une grille plus
@@ -250,7 +255,7 @@ const IDS_RESERVES_COQUILLE = new Set([
 /* ========================= Validation (section 7) ========================= */
 
 /**
- * Applique les règles 1 à 20 de `docs/schema-formulaire.md` §7, plus les
+ * Applique les règles 1 à 22 de `docs/schema-formulaire.md` §7, plus les
  * vérifications internes du moteur qui ne portent pas de numéro (le type
  * `tableau` combiné à un autre champ, les clés réservées à la coquille…),
  * et retourne la liste complète des refus (jamais une exception, jamais un
@@ -538,7 +543,10 @@ function validerChamp(champ, indexBloc, indexChamp, ids, erreurs, version) {
  * Règle 22 : les entrées d'une « liste » (version 3). `valeur` est ce que le
  * brouillon retient : deux entrées de même valeur s'y confondraient, et la
  * reprise afficherait la première. La valeur vide est celle de l'option « rien
- * de choisi », que le rendu pose lui-même : elle est donc refusée ici.
+ * de choisi », que le rendu pose lui-même : elle est donc refusée ici. Deux
+ * choix se distinguent à l'écran, aucun ne ressemble au vide, et l'indication
+ * ne se lit pas comme un choix : le bilan porterait un nom que personne n'a
+ * choisi.
  */
 function validerListe(champ, position, erreurs) {
     if (!Array.isArray(champ.valeurs) || champ.valeurs.length < LISTE_VALEURS_MIN || champ.valeurs.length > LISTE_VALEURS_MAX) {
@@ -546,10 +554,11 @@ function validerListe(champ, position, erreurs) {
         return;
     }
     const vues = new Set();
+    const libelles = new Set();
     champ.valeurs.forEach(function (option, indexOption) {
         const positionOption = position + ", option " + indexOption;
-        if (!estObjetSimple(option) || typeof option.valeur !== "string" || option.valeur === "" ||
-            typeof option.libelle !== "string" || option.libelle === "") {
+        if (!estObjetSimple(option) || typeof option.valeur !== "string" || option.valeur.trim() === "" ||
+            typeof option.libelle !== "string" || option.libelle.trim() === "") {
             erreurs.push("règle 22 : option de liste incomplète (" + positionOption + ") : valeur et libelle sont requis, en chaînes non vides.");
             return;
         }
@@ -557,8 +566,58 @@ function validerListe(champ, position, erreurs) {
             erreurs.push("règle 22 : « valeur » dupliquée dans la liste (" + positionOption + ") : " + option.valeur);
         }
         vues.add(option.valeur);
+        if (option.valeur !== option.valeur.trim()) {
+            erreurs.push("règle 22 : « valeur » commence ou finit par une espace (" + positionOption + ") : « " + option.valeur + " ».");
+        }
+        const lu = texteLu(option.libelle);
+        if (libelles.has(lu)) {
+            erreurs.push("règle 22 : « libelle » répété dans la liste (" + positionOption + ") : " + lu);
+        }
+        libelles.add(lu);
+        refuserTexteTropLarge(option.libelle, "« libelle »", positionOption, erreurs);
         avertirAttributsInconnus(option, ATTRIBUTS_OPTION_LISTE_CONNUS, positionOption);
     });
+    if (!("indication" in champ)) return;
+    if (typeof champ.indication !== "string") {
+        erreurs.push("règle 22 : « indication » d'une liste doit être une chaîne (" + position + ").");
+        return;
+    }
+    if (libelles.has(texteLu(champ.indication))) {
+        erreurs.push("règle 22 : « indication » est aussi le libellé d'une entrée (" + position + ") : " + champ.indication);
+    }
+    refuserTexteTropLarge(champ.indication, "« indication »", position, erreurs);
+}
+
+/** Un texte tel que l'œil le lit dans un menu : espaces confondues, accents composés. */
+function texteLu(texte) {
+    return texte.normalize("NFC").replace(/\s+/g, " ").trim();
+}
+
+function refuserTexteTropLarge(texte, nom, position, erreurs) {
+    const largeur = Math.ceil(largeurAuPlus(texte) * LISTE_TAILLE_TEXTE_PX);
+    if (largeur > LISTE_LARGEUR_TEXTE_PX) {
+        erreurs.push("règle 22 : " + nom + " trop long pour le menu, il serait coupé dans le PDF (" + position
+            + ") : jusqu'à " + largeur + " px pour " + LISTE_LARGEUR_TEXTE_PX + " : " + texteLu(texte).slice(0, 60));
+    }
+}
+
+/**
+ * Largeur d'un texte, en cadratins, comptée par excès : le schéma se valide
+ * sans page, et la police n'est pas la même partout (Arial, ou Roboto sur une
+ * tablette Android). Chaque classe porte le plus large de ses caractères dans
+ * ces deux polices ; un caractère imprévu compte pour le plus large de tous.
+ */
+function largeurAuPlus(texte) {
+    let largeur = 0;
+    Array.from(texteLu(texte).normalize("NFD")).forEach(function (c) {
+        if (/[\u0300-\u036f]/.test(c)) return;          // l'accent est sur sa lettre
+        if (/[ .,:;'’!|ijlI]/.test(c)) largeur += 0.3;
+        else if (/[frt()-]/.test(c)) largeur += 0.36;
+        else if (/[a-ln-z0-9/_"«»]/.test(c)) largeur += 0.58;
+        else if (/[A-LN-VX-Z&+]/.test(c)) largeur += 0.78;
+        else largeur += 1.02;
+    });
+    return largeur;
 }
 
 /**
