@@ -1,0 +1,72 @@
+# Répétition des mises à jour (kit pour un PC d'essai). Branche d'outillage, jamais fusionnée.
+name: repetition-maj
+
+on:
+  push:
+    branches: [repetition-mises-a-jour]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m pip install cryptography
+      - run: python -B tests/repetition_maj/fabriquer_kit.py --vers "$RUNNER_TEMP/kit"
+      # Ni clé privée ni configuration : fabriquer_kit.py le contrôle avant de rendre la main.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-repetition
+          path: ${{ runner.temp }}/kit
+          retention-days: 1
+          if-no-files-found: error
+
+  derouler:
+    needs: kit
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      BILAN_CI_WINDOWS_JETABLE: '1'
+      PYTHONUTF8: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit-repetition
+          path: C:\kit
+      # Un poste ordinaire n'a pas les Python du lanceur, qui gêneraient l'installeur.
+      - name: Remove preinstalled Pythons
+        shell: powershell
+        run: |
+          $cles = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          $ordre = 'pip', 'Test Suite', 'Utility', 'Documentation', 'Tcl', 'Standard Library', 'Development', 'Executables', 'Core', 'Launcher'
+          foreach ($passe in 1..3) {
+            Get-ItemProperty $cles | Where-Object { $_.DisplayName -match '^Python' -and $_.PSChildName -like '{*}' } |
+              Sort-Object { $n = $_.DisplayName; $i = 0; foreach ($m in $ordre) { if ($n -match $m) { break }; $i++ }; $i } |
+              ForEach-Object { Start-Process msiexec -ArgumentList '/x', $_.PSChildName, '/qn', '/norestart' -Wait }
+          }
+          Remove-Item HKLM:\SOFTWARE\Python, HKLM:\SOFTWARE\WOW6432Node\Python, HKCU:\SOFTWARE\Python -Recurse -Force -ErrorAction SilentlyContinue
+          exit 0
+      - name: Install Python for all users
+        shell: powershell
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe -OutFile C:\py.exe
+          Start-Process C:\py.exe -ArgumentList '/quiet', 'InstallAllUsers=1', 'Include_test=0' -Wait
+          & "C:\Program Files\Python314\python.exe" -m pip install --target C:\module cryptography
+      - name: Follow the guide
+        shell: powershell
+        run: |
+          $env:PYTHONPATH = "C:\module"
+          & "C:\Program Files\Python314\python.exe" -B -u tests\repetition_maj\derouler_ci.py C:\kit
+          exit $LASTEXITCODE
