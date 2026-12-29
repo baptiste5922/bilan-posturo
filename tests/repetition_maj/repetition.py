@@ -70,7 +70,7 @@ def client_maj(*arguments):
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT,
                               env=dict(os.environ, PYTHONIOENCODING="utf-8"))
-    texte = resultat.stdout.decode("utf-8", "replace")
+    texte = resultat.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
     return resultat.returncode, re.sub(r"(?m)^\d{4}-\d\d-\d\dT[^\n]*\n?", "", texte).strip()
 
 
@@ -229,7 +229,8 @@ def adresse_admise(adresse):
               "except ValueError as e: print(e); sys.exit(1)")
     resultat = subprocess.run([PYTHON, "-B", "-c", script, os.path.join(RACINE, "serveur")],
                               input=(adresse + "\n").encode("utf-8"), stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL)
+                              stderr=subprocess.DEVNULL,
+                              env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     return resultat.returncode == 0, resultat.stdout.decode("utf-8", "replace").strip()
 
 
@@ -331,6 +332,21 @@ def lignes_techniques(nombre=60):
         return "technique.log illisible\n"
 
 
+def conclure(prepare_le, depart_du_compteur, appliquee):
+    """Ce que prouve l'essai du choix 5. Seul un compteur reparti APRÈS la préparation montre
+    que Windows a vu un démarrage : sans cela, une version appliquée l'a été avant l'arrêt."""
+    if depart_du_compteur > prepare_le:
+        if appliquee:
+            return "la mise à jour s'est faite au rallumage."
+        return ("pas appliquée, alors que le compteur est reparti de zéro. Attendre dix minutes "
+                "après le rallumage, puis refaire ce relevé.")
+    if appliquee:
+        return ("ne prouve rien : la version s'est installée sans que Windows ait vu un "
+                "démarrage.")
+    return ("pas appliquée, et le compteur ne s'est pas remis à zéro (PC pas encore arrêté, ou "
+            "effet du Démarrage rapide).")
+
+
 def relever():
     exiger_l_essai()
     maintenant = datetime.datetime.now()
@@ -365,14 +381,10 @@ def relever():
             avant = json.load(f)
         texte += "\nESSAI ARRÊTER PUIS RALLUMER\nAvant : %s\n" % json.dumps(
             avant, ensure_ascii=False)
-        if version_installee() == avant["attendue"]:
-            texte += "Conclusion : la mise à jour s'est faite au rallumage.\n"
-        elif allume >= avant["compteur_s"]:
-            texte += ("Conclusion : pas appliquée, et le compteur ne s'est pas remis à zéro "
-                      "(PC pas encore arrêté, ou effet du Démarrage rapide).\n")
-        else:
-            texte += ("Conclusion : pas appliquée, alors que le compteur est reparti de zéro. "
-                      "Attendre dix minutes après le rallumage, puis refaire ce relevé.\n")
+        texte += "Conclusion : %s\n" % conclure(
+            datetime.datetime.strptime(avant["le"], "%Y-%m-%d %H:%M:%S"),
+            maintenant - datetime.timedelta(seconds=allume),
+            version_installee() == avant["attendue"])
     texte += "\n--- technique.log (fin) ---\n" + lignes_techniques()
     adresse = (lire_config().get("mise_a_jour") or {}).get("adresse")
     if adresse and adresse in texte:
@@ -391,6 +403,9 @@ def relever():
 
 def preparer_l_arret():
     exiger_l_activation()
+    if allume_depuis() <= 1200:
+        raise Arret("PC allumé depuis moins de vingt minutes : la mise à jour pourrait partir "
+                    "avant l'arrêt et fausser l'essai. Attendre un peu, puis refaire le choix 5.")
     recue = recevoir()
     if recue is None:
         raise Arret("Aucune version nouvelle à cette adresse : publier d'abord 3-demarrage.")

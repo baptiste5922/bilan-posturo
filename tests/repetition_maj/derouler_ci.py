@@ -6,6 +6,7 @@ l'hébergement (local, sous une autorité d'essai posée dans le magasin) et l'a
 
 N'imprime ni mot de passe ni adresse. Réservé à un lanceur jetable."""
 
+import datetime
 import os
 import shutil
 import subprocess
@@ -102,7 +103,12 @@ try:
     verifier(outil.appliquer_maintenant() is None, "2-cassee écartée")
 
     publier("3-demarrage")
+    vrai_compteur = outil.allume_depuis
+    outil.allume_depuis = lambda: 600
+    verifier(refuse(outil.preparer_l_arret), "PC à peine allumé : essai refusé")
+    outil.allume_depuis = lambda: 5000
     outil.preparer_l_arret()
+    outil.allume_depuis = vrai_compteur
     allume = outil.allume_depuis()
     print("allumé depuis %d s" % allume)
     subprocess.run(["schtasks", "/Run", "/TN", outil.TACHE_MAJ], check=True)
@@ -116,6 +122,14 @@ try:
     texte = outil.relever()
     verifier("illisible" not in texte, "relevé complet")
     verifier("MAJ_RETOUR" in texte and "ESSAI ARRÊTER" in texte, "relevé parlant")
+    # Ce lanceur n'a pas été éteint : quoi qu'il se soit passé, rien n'est prouvé.
+    verifier("faite au rallumage" not in texte and
+             ("ne prouve rien" in texte or "pas remis à zéro" in texte),
+             "pas de fausse conclusion sans arrêt")
+    avant, apres = datetime.datetime(2026, 1, 1, 18), datetime.datetime(2026, 1, 2, 8)
+    verifier(outil.conclure(avant, apres, True).startswith("la mise à jour s'est faite"),
+             "arrêt vu, version appliquée")
+    verifier("dix minutes" in outil.conclure(avant, apres, False), "arrêt vu, pas appliquée")
     verifier(CHEMIN not in texte and "mot-de-passe" not in texte, "relevé sans adresse ni mot de passe")
 
     outil.retirer(confirme=True)
