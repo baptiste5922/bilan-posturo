@@ -1334,8 +1334,8 @@ const EFFACE_LE = (depuis) => " Il sera effacé le "
 const UN_AUTRE = " Un autre attend ensuite.";
 const RESTAURE = "Bilan restauré.";
 const GARDE = " Celui qui était à l'écran est gardé : touchez « Restaurer » pour y revenir.";
-const EN_PARTIE = "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases. L'original "
-    + "reste proposé en haut de la page.";
+const EN_PARTIE = "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases ou tous "
+    + "ses choix. L'original reste proposé en haut de la page.";
 const PAS_DE_COTE = "Le bilan à l'écran n'a pas pu être mis de côté : rien n'a été restauré. "
     + "Exportez-le, puis touchez « Nouveau bilan ».";
 const PAS_RESTAURE = "La sauvegarde sur la tablette ne fonctionne pas : rien n'a été restauré.";

@@ -80,3 +80,25 @@ jetables. Les trois mutations que l'audit laissait vertes (présélection par
   présentes des deux côtés (l'export n'est pas déterministe, constat C1-T4a).
 
 Reste dû : un iPad réel, et Chrome sur une tablette Android.
+
+## Après la revue (29 décembre 2026)
+
+Largeur comptée au plus : comparée à la chasse réelle de 931 caractères latins et
+de ponctuation, en Arial et en Roboto, mesurée dans Chrome : aucun n'est
+sous-compté.
+
+| Mutation | Résultat |
+|---|---|
+| témoin (aucune mutation) | vert |
+| poids 0,3 baissé à 0,27 | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| poids 0,36 baissé à 0,33 | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| poids 0,58 baissé à 0,55 | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| poids 0,79 baissé à 0,76 | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| poids 1,02 baissé à 0,98 | rouge — test_moteur 2 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| caractère imprévu compté 1,02 | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| « w » compté comme une minuscule ordinaire | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| corne et caron ignorés | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| toutes les espaces réduites à une | rouge — test_moteur 1 : B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractèr |
+| `appearance: none` retiré | rouge — test_moteur 1 : B liste : la largeur de la règle 22 est celle du menu dans style.css |
+| `-webkit-appearance` retiré | rouge — test_moteur 1 : B liste : la largeur de la règle 22 est celle du menu dans style.css |
+| image dans la règle `select` | rouge — test_moteur 1 : B liste : la largeur de la règle 22 est celle du menu dans style.css |

@@ -2376,8 +2376,8 @@ const MESSAGE_BROUILLON_SANS_CORRESPONDANCE =
 const MESSAGE_RESTAURATION_ECHOUEE =
     "La restauration du brouillon a échoué : la saisie peut être incomplète.";
 const MESSAGE_RESTAURATION_PARTIELLE =
-    "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases. L'original "
-    + "reste proposé en haut de la page.";
+    "Bilan restauré en partie : ce formulaire n'a pas toutes ses cases ou tous "
+    + "ses choix. L'original reste proposé en haut de la page.";
 const MESSAGE_PAS_DE_COTE =
     "Le bilan à l'écran n'a pas pu être mis de côté : rien n'a été restauré. "
     + "Exportez-le, puis touchez « Nouveau bilan ».";

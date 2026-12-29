@@ -659,6 +659,10 @@ une cellule neutralisée (version 2 seulement) :
 }
 ```
 
+Ce champ est l'unique champ de son bloc ; les cellules reçoivent les clés
+`grille-1__ligne-1__colonne-1` à `grille-1__ligne-2__colonne-4`, sauf
+`grille-1__ligne-2__colonne-3`, neutralisée (section 6).
+
 **`liste`** — un menu de praticiens fictifs (version 3 seulement) :
 
 ```json
@@ -680,11 +684,8 @@ dès qu'un client s'en sert. Renommée ou retirée, un brouillon qui la portait 
 restaure « en partie » : le menu revient à l'option vide, le message le dit et
 l'original reste proposé. **Une valeur retirée n'est jamais réattribuée** à une
 autre entrée : l'ancien brouillon montrerait un autre choix, sans aucun signe.
-Changer un `libelle` sans changer sa `valeur` est sans risque.
-
-Pour la `grille` ci-dessus : ce champ est l'unique champ de son bloc ; les cellules reçoivent les clés
-`grille-1__ligne-1__colonne-1` à `grille-1__ligne-2__colonne-4`, sauf
-`grille-1__ligne-2__colonne-3`, neutralisée (section 6).
+Si ce choix était la seule saisie, rien n'est restauré ni effacé. Changer un
+`libelle` sans changer sa `valeur` est sans risque.
 
 ## 6. Règle de stabilité des clés
 

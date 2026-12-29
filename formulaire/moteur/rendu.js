@@ -594,28 +594,32 @@ function texteLu(texte) {
 }
 
 function refuserTexteTropLarge(texte, nom, position, erreurs) {
-    const largeur = Math.ceil(largeurAuPlus(texte) * LISTE_TAILLE_TEXTE_PX);
+    const largeur = largeurAuPlus(texte) * LISTE_TAILLE_TEXTE_PX;
     if (largeur > LISTE_LARGEUR_TEXTE_PX) {
         erreurs.push("règle 22 : " + nom + " trop long pour le menu, il serait coupé dans le PDF (" + position
-            + ") : jusqu'à " + largeur + " px pour " + LISTE_LARGEUR_TEXTE_PX + " : " + texteLu(texte).slice(0, 60));
+            + ") : jusqu'à " + Math.ceil(largeur) + " px pour " + LISTE_LARGEUR_TEXTE_PX + " : " + texteLu(texte).slice(0, 60));
     }
 }
 
 /**
  * Largeur d'un texte, en cadratins, comptée par excès : le schéma se valide
  * sans page, et la police n'est pas la même partout (Arial, ou Roboto sur une
- * tablette Android). Chaque classe porte le plus large de ses caractères dans
- * ces deux polices ; un caractère imprévu compte pour le plus large de tous.
+ * tablette Android). Chaque classe porte plus que le plus large de ses
+ * caractères dans ces deux polices, mesurées dans Chrome ; un caractère imprévu
+ * compte pour plus large que tous. Seuls les blancs ordinaires se réduisent à
+ * un : le navigateur affiche toutes les autres espaces.
  */
 function largeurAuPlus(texte) {
     let largeur = 0;
-    Array.from(texteLu(texte).normalize("NFD")).forEach(function (c) {
-        if (/[\u0300-\u036f]/.test(c)) return;          // l'accent est sur sa lettre
-        if (/[ .,:;'’!|ijlI]/.test(c)) largeur += 0.3;
+    Array.from(texte.replace(/[\t\n\f\r ]+/g, " ").normalize("NFD")).forEach(function (c) {
+        if (/[\u0300-\u0308\u030a\u0327]/.test(c)) return;   // l'accent est sur sa lettre
+        if (/[\u0309-\u036f]/.test(c)) largeur += 0.3;        // corne ou caron : à côté, parfois
+        else if (/[ \u00a0.,:;'’!|ijlI]/.test(c)) largeur += 0.3;
         else if (/[frt()-]/.test(c)) largeur += 0.36;
-        else if (/[a-ln-z0-9/_"«»]/.test(c)) largeur += 0.58;
-        else if (/[A-LN-VX-Z&+]/.test(c)) largeur += 0.78;
-        else largeur += 1.02;
+        else if (/[a-ln-vx-z0-9/_"«»]/.test(c)) largeur += 0.58;
+        else if (/[A-LN-VX-Zw&+]/.test(c)) largeur += 0.79;
+        else if (/[mMW@%œæŒÆ–—…]/.test(c)) largeur += 1.02;
+        else largeur += 1.4;
     });
     return largeur;
 }

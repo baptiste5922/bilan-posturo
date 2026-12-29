@@ -987,6 +987,26 @@ cas("B liste : un nom suivi d'un titre ordinaire tient dans le menu", () => {
     });
 });
 
+// La chasse la plus large d'Arial et de Roboto, en millièmes de cadratin, mesurée
+// dans Chrome et écrite en littéral : au moins un caractère par classe du moteur,
+// et ceux que la revue a trouvés sous-comptés.
+const CHASSES = {
+    "I": 278, "\u00a0": 278, "(": 342, "r": 339, "b": 562, "w": 751, "O": 778, "Q": 778,
+    "W": 944, "@": 1015, "\u2003": 1000, "\u2001": 1000, "‱": 1378, "ď": 637, "ơ": 656, "Ư": 854
+};
+
+cas("B liste : un texte qui déborderait vraiment est refusé, quel que soit son caractère", () => {
+    const place = constanteDuMoteur("LISTE_LARGEUR_TEXTE_PX") / constanteDuMoteur("LISTE_TAILLE_TEXTE_PX");
+    Object.keys(CHASSES).forEach(function (c) {
+        // Le poids d'abord : les deux « a » plus bas masqueraient un léger sous-compte.
+        const comptee = constanteDuMoteur("largeurAuPlus(" + JSON.stringify(c.repeat(3)) + ")");
+        assert.ok(comptee * 1000 >= 3 * CHASSES[c], "U+" + c.codePointAt(0).toString(16) + " sous-compté : " + comptee);
+        const nombre = Math.floor(place * 1000 / CHASSES[c]) + 1;
+        const schema = schemaDeFiche("liste", function (l) { l.valeurs[0].libelle = "a" + c.repeat(nombre) + "a"; });
+        exigerRefus(schema, ["règle 22", "trop long", "option 0"], "U+" + c.codePointAt(0).toString(16));
+    });
+});
+
 cas("B liste : la largeur de la règle 22 est celle du menu dans style.css", () => {
     const css = fs.readFileSync(path.join(__dirname, "..", "formulaire", "style.css"), "utf-8");
     const regles = css.match(/^select \{[^}]*\}/gm);
@@ -994,6 +1014,9 @@ cas("B liste : la largeur de la règle 22 est celle du menu dans style.css", () 
     const px = function (motif) { return motif.exec(regles[0]).slice(1).map(Number); };
     const marges = px(/ padding: \d+px (\d+)px \d+px (\d+)px;/);
     assert.ok(/ box-sizing: border-box;/.test(regles[0]));
+    // Sans les deux, Safari ignore min-height : 24 px au lieu de 42, trop peu au doigt.
+    assert.ok(/ -webkit-appearance: none;/.test(regles[0]) && /\n +appearance: none;/.test(regles[0]), "« appearance: none » attendu");
+    assert.ok(px(/ min-height: (\d+)px;/)[0] >= 42);
     assert.ok(!/url\(/.test(regles[0]), "une image dans le menu fait échouer la capture sous WebKit");
     assert.strictEqual(constanteDuMoteur("LISTE_LARGEUR_TEXTE_PX"),
         px(/ max-width: (\d+)px;/)[0] - marges[0] - marges[1] - 2 * px(/ border: (\d+)px /)[0]);
