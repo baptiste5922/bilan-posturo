@@ -156,6 +156,9 @@ textarea {
 
 /* Menu déroulant (type « liste », C1-T8). `appearance: none` : sans elle, Safari
    ignore la hauteur, trop petite au doigt ; la flèche est donc dessinée ici.
+   Un dégradé, jamais une image : dans WebKit, une image en `data:` a rendu la
+   capture du PDF illisible (« The operation is insecure »). Et une seule, placée
+   en pourcentage : html2canvas ne lit pas les positions en calc().
    max-width, padding, border et font-size fixent la longueur permise d'un
    libellé (règle 22, LISTE_LARGEUR_TEXTE_PX dans moteur/rendu.js). */
 select {
@@ -169,7 +172,8 @@ select {
     font-family: Arial, sans-serif;
     color: var(--texte);
     background-color: #FFFFFF;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E");
+    background-image: radial-gradient(circle 6px at 6px 0px, var(--texte) 5px, transparent 6px);
+    background-size: 26px 6px;
     background-position: 100% 50%;
     background-repeat: no-repeat;
     border: 2px solid var(--bordure);
